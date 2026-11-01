@@ -6,6 +6,7 @@ import { ConnLease } from "./do/conn-lease";
 import { UserHub } from "./do/user-hub";
 import type { Env } from "./env";
 import { runScheduled } from "./jobs/cron";
+import { consumeJobs, type JobMessage } from "./jobs/messages";
 import { BackupWorkflow } from "./workflows/backup";
 import { KeyRotationWorkflow } from "./workflows/key-rotation";
 import { PurgeWorkflow } from "./workflows/purge";
@@ -28,6 +29,9 @@ export default {
     await runScheduled(env);
   },
 
-  // `JOBS` queue consumer. Typed messages land with the queue card.
-  async queue(_batch: MessageBatch<unknown>, _env: Env): Promise<void> {},
+  // `JOBS` queue consumer. Handler bodies land with their own cards. The
+  // batch arrives untyped; unknown variants throw inside the consumer.
+  async queue(batch: MessageBatch, env: Env): Promise<void> {
+    await consumeJobs(batch as MessageBatch<JobMessage>, env);
+  },
 } satisfies ExportedHandler<Env>;

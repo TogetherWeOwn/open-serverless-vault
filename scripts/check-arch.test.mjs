@@ -137,6 +137,41 @@ test("jobs may import workflows, http may not", () => {
   );
 });
 
+// Platform bindings: workflows validate the "objectKey" step-output field
+// kind against the managed storage-key shapes, so jobs/ may import
+// storage/keys — but not storage/store (R2 streaming stays behind
+// services/).
+test("jobs may import storage keys but not the store", () => {
+  expectPass("jobs-storage-keys", {
+    [`${SRC_PREFIX}storage/keys.ts`]: `export function isManagedKey(k) {\n return k.startsWith("att/");\n}\n`,
+    [`${SRC_PREFIX}workflows/step-output.ts`]: `import { isManagedKey } from "../storage/keys";\nexport const ok = isManagedKey("att/x");\n`,
+  });
+  expectPass("storage-internal", {
+    [`${SRC_PREFIX}storage/keys.ts`]: `export function isManagedKey(k) {\n return k.startsWith("att/");\n}\n`,
+    [`${SRC_PREFIX}storage/store.ts`]: `import { isManagedKey } from "./keys";\nexport const ok = isManagedKey("att/x");\n`,
+  });
+  expectPass("services-storage-store", {
+    [`${SRC_PREFIX}storage/store.ts`]: `export function getBlob(k) {\n return k;\n}\n`,
+    [`${SRC_PREFIX}services/vault.ts`]: `import { getBlob } from "../storage/store";\nexport const g = getBlob;\n`,
+  });
+  expectFail(
+    "jobs-storage-store",
+    {
+      [`${SRC_PREFIX}storage/store.ts`]: `export function getBlob(k) {\n return k;\n}\n`,
+      [`${SRC_PREFIX}jobs/backup.ts`]: `import { getBlob } from "../storage/store";\nexport const g = getBlob;\n`,
+    },
+    /jobs\/ must not import storage\/store/,
+  );
+  expectFail(
+    "http-storage",
+    {
+      [`${SRC_PREFIX}storage/keys.ts`]: `export function isManagedKey(k) {\n return k.startsWith("att/");\n}\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `import { isManagedKey } from "../storage/keys";\nconsole.log(isManagedKey("att/x"));\n`,
+    },
+    /http\/ must not import storage\/keys/,
+  );
+});
+
 test("import type of a top-level file stays exempt", () => {
   expectPass("import-type-top-level", {
     [`${SRC_PREFIX}helpers.ts`]: `export interface H { x: number }\n`,

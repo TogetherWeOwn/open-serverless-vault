@@ -126,7 +126,9 @@ const IMPORT_ALLOW = {
   // (rule 3). No upward imports.
   db: new Set(["policy", "db"]),
   // storage/: R2 streaming only. Must not issue presigned URLs (rule 5).
-  storage: new Set([]),
+  // Targets resolve at one level of granularity (like db/services), so the
+  // self-grant keeps intra-module imports (store -> keys) working.
+  storage: new Set(["storage"]),
   // notify/: ids only, must not carry vault data (reviewed, not greppable).
   notify: new Set([]),
   // mail/: typed templates, must not receive secrets (reviewed, not greppable).
@@ -135,10 +137,12 @@ const IMPORT_ALLOW = {
   // write D1 (rule 2 covers it).
   do: new Set(["notify"]),
   // jobs/: Cron handlers, queue consumer, Workflows; may import services/*,
-  // db/*, workflows/*. Must not return row data from Workflow steps
-  // (reviewed at review time; the R6 step allow-list test lands with the
-  // backup card).
-  jobs: new Set(["services", "db", "workflows"]),
+  // db/*, workflows/*, and storage/keys only. The storage/keys grant is for
+  // the pure key-shape predicates (used by the Workflow step-output
+  // "objectKey" field kind); storage/store (R2 streaming) stays behind
+  // services/. Must not return row data from Workflow steps (reviewed at
+  // review time; the R6 step allow-list test lands with the backup card).
+  jobs: new Set(["services", "db", "workflows", "storage/keys"]),
   // crypto/: WebCrypto wrappers only. Must not contain any decryption path
   // for user data (rule 7 covers it). No internal imports at all.
   crypto: new Set([]),
@@ -322,8 +326,9 @@ function resolveInternalTarget(fromFile, spec) {
   const [first, second] = rel.split("/");
   // Unknown directory: no boundary row yet — fail closed, never <root>.
   if (!KNOWN_MODULES.has(first)) return `<unknown>/${first}`;
-  // Keep one level of granularity so policy/ can allow db/read but not db/write.
-  if (first === "db" || first === "services")
+  // Keep one level of granularity so policy/ can allow db/read but not
+  // db/write, and jobs/ can allow storage/keys but not storage/store.
+  if (first === "db" || first === "services" || first === "storage")
     return `${first}/${second.replace(SOURCE_EXT_RE, "")}`;
   return first;
 }

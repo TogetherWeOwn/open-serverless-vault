@@ -60,5 +60,8 @@ integration id. Keep `strict_required_status_checks_policy: false` and
 - Contract suite: done (`contract` job). The differential run against the oracle is
   `.github/workflows/differential.yml`: nightly, on demand, and on PRs that touch
   `oracle/` or `tools/contract/`. It is not a required check and never in a deploy path.
+- Client lab: `.github/workflows/lab.yml` runs R3 scenario 1 with the BCS-1 clients
+  against local OSV, plus a one-off KVM probe for the Android emulator, on demand and
+  on PRs that touch `tools/lab/`. It is not a required check (see `tools/lab/README.md`).
 - Built-bundle gitleaks scan: extend the `gitleaks` job once a build produces
   bundles to scan.

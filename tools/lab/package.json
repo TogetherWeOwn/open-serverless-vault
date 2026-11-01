@@ -1,0 +1,22 @@
+{
+  "name": "@osv/lab",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "description": "Client lab: unmodified official clients against local OSV and the oracle. Test tooling only: never a server dependency.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "lab": "node src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "playwright-core": "1.64.1",
+    "typescript": "5.9.3",
+    "vitest": "5.0.5"
+  }
+}

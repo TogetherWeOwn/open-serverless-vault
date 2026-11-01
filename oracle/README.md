@@ -26,6 +26,7 @@ Behaviour depends on startup configuration, so each profile is its own container
 | `flags`   | 8181 | as default, plus experimental client flags and onboarding suppression |
 | `closed`  | 8182 | sign-ups closed, mail configured (a reserved host; no mail is sent)   |
 | `subpath` | 8183 | `DOMAIN=https://h.example.test/vw` (served under `/vw`)               |
+| `lab`     | 8188 | `DOMAIN=https://localhost:8444`, the client lab's TLS front; only with `--profile lab` (`tools/lab`) |
 
 `tools/contract/src/profiles.ts` holds the same list for the runner.
 

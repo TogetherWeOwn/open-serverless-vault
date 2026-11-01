@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Runtime for the official Linux desktop client (extracted AppImage) under Xvfb.
+# The client itself is not in the image: it is mounted read-only from the lab cache,
+# where it was verified against the BCS-1 manifest sha256. Lab use only.
+FROM ubuntu@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
+RUN apt-get update \
+  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    xvfb xauth dbus-x11 libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 \
+    libsecret-1-0 libnotify4 libxtst6 libatspi2.0-0t64 libdrm2 ca-certificates fonts-dejavu-core \
+  && rm -rf /var/lib/apt/lists/*
+RUN useradd --create-home --uid 1000 --non-unique lab
+USER lab
+ENTRYPOINT ["xvfb-run", "-a", "-s", "-screen 0 1280x900x24"]

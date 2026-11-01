@@ -11,6 +11,17 @@ import { isMain, readText, report, repoTextFiles } from "./lib/repo.mjs";
 export const REVIEWED_BUILDS = ["esbuild", "workerd"];
 export const MIN_RELEASE_AGE_MINUTES = 1440;
 
+/** Packages exempt from the minimum release age. Empty: no exemptions reviewed. */
+export const MINIMUM_RELEASE_AGE_EXCLUDE_ALLOWLIST = [];
+
+/** Top-level pnpm-workspace.yaml keys the guard understands. Anything else fails closed. */
+export const PNPM_WORKSPACE_SAFE_KEYS = new Set([
+  "packages",
+  "onlyBuiltDependencies",
+  "minimumReleaseAge",
+  "strictDepBuilds",
+]);
+
 /** Triggers that run in a safe context. Everything else is rejected. */
 export const ALLOWED_TRIGGERS = [
   "pull_request",
@@ -25,6 +36,7 @@ const PNPM_POLICY_KEYS = [
   "onlyBuiltDependencies",
   "neverBuiltDependencies",
   "onlyBuiltDependenciesFile",
+  "allowBuilds",
   "dangerouslyAllowAllBuilds",
   "minimumReleaseAge",
   "minimumReleaseAgeExclude",
@@ -43,9 +55,25 @@ export function checkPnpmPolicy(workspaceYaml) {
   const ageExcludeProblems =
     ageExclude === undefined
       ? []
-      : !Array.isArray(ageExclude) || ageExclude.some((n) => !REVIEWED_BUILDS.includes(n))
+      : !Array.isArray(ageExclude) ||
+          ageExclude.some((n) => !MINIMUM_RELEASE_AGE_EXCLUDE_ALLOWLIST.includes(n))
         ? ['"*" or unreviewed entries in minimumReleaseAgeExclude bypass the release age']
         : [];
+  const allowBuilds = ws.allowBuilds;
+  const allowBuildsProblems =
+    allowBuilds === undefined
+      ? []
+      : allowBuilds !== null && typeof allowBuilds === "object" && !Array.isArray(allowBuilds)
+        ? Object.entries(allowBuilds)
+            .filter(([, v]) => v)
+            .map(
+              ([n]) =>
+                !REVIEWED_BUILDS.includes(n) &&
+                `"${n}" in allowBuilds may run build scripts unreviewed`,
+            )
+            .filter(Boolean)
+        : ["allowBuilds must not be enabled; list builds in onlyBuiltDependencies"];
+  const unknownKeys = Object.keys(ws).filter((k) => !PNPM_WORKSPACE_SAFE_KEYS.has(k));
   return [
     !(ws.minimumReleaseAge >= MIN_RELEASE_AGE_MINUTES) &&
       `minimumReleaseAge must be >= ${MIN_RELEASE_AGE_MINUTES}`,
@@ -60,6 +88,10 @@ export function checkPnpmPolicy(workspaceYaml) {
     ws.onlyBuiltDependenciesFile !== undefined &&
       "onlyBuiltDependenciesFile must not be used; list builds in onlyBuiltDependencies",
     ...ageExcludeProblems,
+    ...allowBuildsProblems,
+    ...unknownKeys.map(
+      (k) => `unknown top-level key "${k}" is not allow-listed; remove it or extend the guard`,
+    ),
   ]
     .filter(Boolean)
     .map((p) => `pnpm-workspace.yaml: ${p}`);
@@ -92,7 +124,8 @@ export function checkNpmrcPolicy(npmrcText) {
       .split(/[\s=:]+/)[0]
       .trim()
       .toLowerCase()
-      .replace(/[-_.]/g, "");
+      .replace(/[-_.]/g, "")
+      .replace(/\[\]$/, "");
     if (NPMRC_POLICY_KEYS.has(key)) {
       problems.push(
         `.npmrc: ${stripped.split(/[\s=:]+/)[0].trim()} must live in pnpm-workspace.yaml`,

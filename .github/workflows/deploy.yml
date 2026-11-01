@@ -19,6 +19,14 @@ on:
         description: "Skip the on-demand pre-migration backup trigger"
         type: boolean
         default: false
+      rl_global_id:
+        description: "Rate-limit namespace id for RL_GLOBAL (positive integer, unique on the account; not a secret)"
+        type: string
+        default: ""
+      rl_client_id:
+        description: "Rate-limit namespace id for RL_CLIENT (positive integer, unique on the account; not a secret)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -55,6 +63,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ADMIN_SETUP_TOKEN: ${{ secrets.ADMIN_SETUP_TOKEN }}
+          RL_GLOBAL_ID: ${{ inputs.rl_global_id }}
+          RL_CLIENT_ID: ${{ inputs.rl_client_id }}
+        # Only the skip_backup boolean is interpolated above: free-text inputs
+        # stay in env and are validated by the script (^[1-9][0-9]{0,9}$).
         run: >-
           node scripts/deploy.mjs --target remote
           ${{ inputs.skip_backup && '--skip-backup' || '' }}

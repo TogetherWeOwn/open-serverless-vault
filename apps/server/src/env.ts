@@ -32,7 +32,11 @@ export interface Env {
   AUTH_KEK?: string;
   /** Row 4: `<kid>.<key>` root format. Unused before M2 (decoys). */
   PRELOGIN_KEY?: string;
-  /** Configured origin host (`vault.example.com`), never the request Host. */
+  /**
+   * Configured origin host (`vault.example.com`), never the request Host.
+   * Deploy tooling sets it; client first-contact also reads it (no default,
+   * fails closed when unset).
+   */
   DOMAIN?: string;
   /** Displayed on the diagnostics row; deploy tooling sets all three. */
   APP_VERSION?: string;
@@ -42,4 +46,13 @@ export interface Env {
   MAX_UPLOAD_BYTES?: string;
   /** Zone body limit in bytes for the Files row (default 100 MB). */
   ZONE_BODY_LIMIT?: string;
+  /**
+   * Client first-contact settings (`[vars]` in `wrangler.jsonc`). All optional:
+   * an absent var falls back to the code default (`services/config`).
+   */
+  SIGNUPS_ALLOWED?: string;
+  CLIENT_SUPPRESS_ONBOARDING?: string;
+  EXPERIMENTAL_CLIENT_FEATURE_FLAGS?: string;
+  SERVER_VERSION?: string;
+  GIT_HASH?: string;
 }

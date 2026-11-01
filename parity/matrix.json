@@ -3068,7 +3068,7 @@
       "domain": "OSV-WEB",
       "side": "S",
       "scope": "in (OD-4)",
-      "status": "Specified",
+      "status": "Integration-tested",
       "evidence": "V",
       "reference_version": "1.37.4 @ 7c188967",
       "sources": [
@@ -3083,7 +3083,12 @@
       "crypto": "Build integrity is part of the trust boundary (brief §15)",
       "supported_clients": "pending R3",
       "implementation_owner": "Software Engineer 1",
-      "test_coverage": [],
+      "test_coverage": [
+        {
+          "kind": "integration",
+          "path": "apps/server/test/first-contact.test.ts"
+        }
+      ],
       "security_review": "Not started",
       "known_limitations": "—",
       "parity_measure": "baseline-1.37.4",
@@ -4278,7 +4283,7 @@
       "domain": "OSV-CONFIG",
       "side": "S",
       "scope": "in",
-      "status": "Specified",
+      "status": "Integration-tested",
       "evidence": "V",
       "reference_version": "1.37.4 @ 7c188967",
       "sources": ["SRC api/core/mod.rs @1.37.4"],
@@ -4288,7 +4293,12 @@
       "crypto": "None",
       "supported_clients": "pending R3",
       "implementation_owner": "Software Engineer 1",
-      "test_coverage": [],
+      "test_coverage": [
+        {
+          "kind": "integration",
+          "path": "apps/server/test/first-contact.test.ts"
+        }
+      ],
       "security_review": "Not started",
       "known_limitations": "The reported version must be chosen per baseline. Clients cache it for about 1 h",
       "parity_measure": "baseline-1.37.4",
@@ -4306,7 +4316,7 @@
       "domain": "OSV-CONFIG",
       "side": "S",
       "scope": "in (OD-5)",
-      "status": "Specified",
+      "status": "Integration-tested",
       "evidence": "V",
       "reference_version": "1.37.4 @ 7c188967",
       "sources": ["ENV EXPERIMENTAL_CLIENT_FEATURE_FLAGS lines 389–403", "SRC config.rs"],
@@ -4316,7 +4326,12 @@
       "crypto": "None",
       "supported_clients": "pending R3",
       "implementation_owner": "Software Engineer 1",
-      "test_coverage": [],
+      "test_coverage": [
+        {
+          "kind": "integration",
+          "path": "apps/server/test/first-contact.test.ts"
+        }
+      ],
       "security_review": "Not started",
       "known_limitations": "Which flags VW always switches on is UNVERIFIED (Q10)",
       "parity_measure": "baseline-1.37.4",
@@ -4334,7 +4349,7 @@
       "domain": "OSV-CONFIG",
       "side": "S",
       "scope": "in",
-      "status": "Specified",
+      "status": "Integration-tested",
       "evidence": "V",
       "reference_version": "1.37.4 @ 7c188967",
       "sources": ["SRC api/core/mod.rs, api/web.rs"],
@@ -4344,7 +4359,12 @@
       "crypto": "None",
       "supported_clients": "pending R3",
       "implementation_owner": "Software Engineer 1",
-      "test_coverage": [],
+      "test_coverage": [
+        {
+          "kind": "integration",
+          "path": "apps/server/test/first-contact.test.ts"
+        }
+      ],
       "security_review": "Not started",
       "known_limitations": "—",
       "parity_measure": "baseline-1.37.4",
@@ -4361,7 +4381,7 @@
       "domain": "OSV-CONFIG",
       "side": "S",
       "scope": "in",
-      "status": "Specified",
+      "status": "Integration-tested",
       "evidence": "V",
       "reference_version": "1.37.4 @ 7c188967",
       "sources": ["ENV DOMAIN", "RN-1.31.0 #4500"],
@@ -4371,7 +4391,12 @@
       "crypto": "—",
       "supported_clients": "pending R3",
       "implementation_owner": "Software Engineer 1",
-      "test_coverage": [],
+      "test_coverage": [
+        {
+          "kind": "integration",
+          "path": "apps/server/test/first-contact.test.ts"
+        }
+      ],
       "security_review": "Not started",
       "known_limitations": "—",
       "parity_measure": "baseline-1.37.4",
@@ -4388,7 +4413,7 @@
       "domain": "OSV-CONFIG",
       "side": "S",
       "scope": "in",
-      "status": "Specified",
+      "status": "Integration-tested",
       "evidence": "V",
       "reference_version": "1.37.4 @ 7c188967",
       "sources": ["SRC config.rs", "RN-1.35.0 #6229", "RN-1.37.0 #7061"],
@@ -4398,7 +4423,12 @@
       "crypto": "—",
       "supported_clients": "pending R3",
       "implementation_owner": "Software Engineer 1",
-      "test_coverage": [],
+      "test_coverage": [
+        {
+          "kind": "integration",
+          "path": "apps/server/test/first-contact.test.ts"
+        }
+      ],
       "security_review": "Not started",
       "known_limitations": "—",
       "parity_measure": "baseline-1.37.4",
@@ -4469,7 +4499,7 @@
       "domain": "OSV-CONFIG",
       "side": "S",
       "scope": "in",
-      "status": "Specified",
+      "status": "Integration-tested",
       "evidence": "V",
       "reference_version": "1.37.4 @ 7c188967",
       "sources": ["ENV CLIENT_SUPPRESS_ONBOARDING"],
@@ -4479,7 +4509,12 @@
       "crypto": "—",
       "supported_clients": "pending R3",
       "implementation_owner": "Software Engineer 1",
-      "test_coverage": [],
+      "test_coverage": [
+        {
+          "kind": "integration",
+          "path": "apps/server/test/first-contact.test.ts"
+        }
+      ],
       "security_review": "Not started",
       "known_limitations": "—",
       "parity_measure": "baseline-1.37.4",

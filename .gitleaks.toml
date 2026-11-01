@@ -27,3 +27,13 @@ paths = ['''apps/server/test/migrations/fixtures/v[0-9]+\.sql''']
 [[allowlists]]
 description = "superseded-commit synthetic test token, history only"
 commits = ['''450a2c69f826ce315f504311279dfa1e74f09d8e''']
+# The Android `apk-key-hash` facet in `app-id.json`
+# (apps/server/src/http/first-contact.ts) is a public signing-certificate hash
+# the official clients pin — observed black-box behaviour, not a secret — so
+# the `generic-api-key` finding on that exact literal is a false positive.
+# The regex names the full literal and targets the line, so the rule stays on
+# for this file and every other secret shape.
+[[allowlists]]
+description = "public Android signing-cert hash pinned in app-id.json, not a secret"
+regexTarget = "line"
+regexes = ['''android:apk-key-hash:dUGFzUzf3lmHSLBDBIv\+WaFyZMI''']

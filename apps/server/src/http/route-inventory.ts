@@ -21,9 +21,27 @@ export interface RouteAuthEntry {
   auth: AuthClass;
 }
 
-/** The full route inventory. One entry per served route. */
+/**
+ * The full route inventory. One entry per served route: the client
+ * first-contact slice (M1-9) plus the admin slice (M1-10); authenticated
+ * routes land with their own cards.
+ */
 export const ROUTE_INVENTORY: readonly RouteAuthEntry[] = [
   { method: "GET", path: "/alive", auth: "public" },
+  { method: "HEAD", path: "/alive", auth: "public" },
+  { method: "GET", path: "/api/alive", auth: "public" },
+  { method: "OPTIONS", path: "/api/alive", auth: "public" },
+  { method: "GET", path: "/api/now", auth: "public" },
+  { method: "OPTIONS", path: "/api/now", auth: "public" },
+  { method: "GET", path: "/api/version", auth: "public" },
+  { method: "OPTIONS", path: "/api/version", auth: "public" },
+  { method: "GET", path: "/api/config", auth: "public" },
+  { method: "OPTIONS", path: "/api/config", auth: "public" },
+  { method: "GET", path: "/", auth: "public" },
+  { method: "HEAD", path: "/", auth: "public" },
+  { method: "GET", path: "/index.html", auth: "public" },
+  { method: "GET", path: "/app-id.json", auth: "public" },
+  { method: "GET", path: "/.well-known/apple-app-site-association", auth: "public" },
   { method: "GET", path: "/admin/setup", auth: "public" },
   { method: "POST", path: "/admin/setup", auth: "public" },
   // SI-06 404s: every extra `/admin/setup*` shape the router serves.

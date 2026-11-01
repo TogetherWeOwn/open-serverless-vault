@@ -198,7 +198,9 @@ export function admissionGuard(
   const routeName = `${entry.method} ${entry.path}`;
   return async (c, next) => {
     const nowMs = Date.now();
-    c.header("Cache-Control", "no-store");
+    // Baseline cache-control for dynamic responses; handlers serving
+    // immutable or public content overwrite it (M1-9 first contact).
+    c.header("Cache-Control", "no-cache, no-store, max-age=0");
 
     // Step 1: global rate limit.
     if (!(await checkLimit(c.env.RL_GLOBAL, "g:api", nowMs, GLOBAL_LIMIT, GLOBAL_WINDOW_MS))) {

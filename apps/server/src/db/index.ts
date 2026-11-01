@@ -27,6 +27,7 @@ export {
   type RefreshGrantInput,
   type RevocationInput,
 } from "./batches";
+export { readConfigOverrides } from "./config";
 export {
   type BatchPart,
   compareAndSwapGuardPart,

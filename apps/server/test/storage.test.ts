@@ -59,9 +59,16 @@ describe("storage keys", () => {
 
   it("maps a managed key to trash exactly once", () => {
     const key = attachmentKey(CIPHER_ID, ATTACHMENT_ID);
-    expect(trashKeyFor(key)).toBe(`trash/${key}`);
-    expect(() => trashKeyFor(`trash/${key}`)).toThrow(InvalidBlobKeyError);
+    const deletionId = "55555555-5555-4555-8555-555555555555";
+    expect(trashKeyFor(key, deletionId)).toBe(`trash/${deletionId}/${key}`);
+    expect(() => trashKeyFor(`trash/${deletionId}/${key}`)).toThrow(InvalidBlobKeyError);
     expect(() => trashKeyFor("custom/path")).toThrow(InvalidBlobKeyError);
+    expect(() => trashKeyFor(key, "not-a-uuid")).toThrow(InvalidBlobKeyError);
+  });
+
+  it("gives every deletion a distinct trash key", () => {
+    const key = backupKey("run-repeat");
+    expect(trashKeyFor(key)).not.toBe(trashKeyFor(key));
   });
 
   it("recognizes only builder-shaped keys", () => {
@@ -69,8 +76,14 @@ describe("storage keys", () => {
     expect(isManagedKey("att/not-a-uuid/x")).toBe(false);
     expect(isManagedKey("custom/path")).toBe(false);
     expect(isManagedKey("")).toBe(false);
+    const deletionId = "55555555-5555-4555-8555-555555555555";
+    const key = attachmentKey(CIPHER_ID, ATTACHMENT_ID);
+    expect(isManagedKey(`trash/${deletionId}/${key}`)).toBe(true);
+    expect(isManagedKey(`trash/not-a-uuid/${key}`)).toBe(false);
+    expect(isManagedKey(`trash/${key}`)).toBe(false);
     // The sweeper must never see a nested trash key.
     expect(isManagedKey(`trash/trash/att/${CIPHER_ID}/${ATTACHMENT_ID}`)).toBe(false);
+    expect(isManagedKey(`trash/${deletionId}/trash/${deletionId}/${key}`)).toBe(false);
   });
 });
 
@@ -111,12 +124,28 @@ describe("storage store", () => {
     const key = attachmentKey(CIPHER_ID, ATTACHMENT_ID);
     await putBlob(env.BLOBS, key, "to be trashed");
     const trashKey = await moveBlobToTrash(env.BLOBS, key);
-    expect(trashKey).toBe(`trash/${key}`);
+    expect(trashKey).toMatch(/^trash\/[0-9a-f-]{36}\/att\//);
+    expect(isManagedKey(trashKey)).toBe(true);
     await expect(getBlob(env.BLOBS, key)).resolves.toBeNull();
     const trashed = await getBlob(env.BLOBS, trashKey);
     await expect(trashed?.text()).resolves.toBe("to be trashed");
     expect((await headBlob(env.BLOBS, trashKey))?.customMetadata?.trashedAt).toBeDefined();
     await deleteBlob(env.BLOBS, trashKey);
+  });
+
+  it("keeps both trash copies when a reused key is trashed twice", async () => {
+    const key = backupKey("repeat-probe");
+    await putBlob(env.BLOBS, key, "version A");
+    const firstTrash = await moveBlobToTrash(env.BLOBS, key);
+    await putBlob(env.BLOBS, key, "version B");
+    const secondTrash = await moveBlobToTrash(env.BLOBS, key);
+    expect(secondTrash).not.toBe(firstTrash);
+    await expect(getBlob(env.BLOBS, firstTrash)?.then((b) => b?.text())).resolves.toBe("version A");
+    await expect(getBlob(env.BLOBS, secondTrash)?.then((b) => b?.text())).resolves.toBe(
+      "version B",
+    );
+    await deleteBlob(env.BLOBS, firstTrash);
+    await deleteBlob(env.BLOBS, secondTrash);
   });
 
   it("throws BlobNotFoundError when trashing a missing key", async () => {

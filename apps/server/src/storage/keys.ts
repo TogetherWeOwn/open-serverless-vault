@@ -47,13 +47,19 @@ export function backupKey(name: string): string {
   return `backup/${name}`;
 }
 
-/** Delayed-delete location for a managed key. Swept by a later Cron job. */
-export function trashKeyFor(key: string): string {
+/**
+ * Delayed-delete location for a managed key. Swept by a later Cron job. Each
+ * deletion gets its own `deletionId` segment so trashing a reused source key
+ * (for example a repeated `backup/<name>`) never overwrites an earlier trash
+ * copy still waiting for its sweep.
+ */
+export function trashKeyFor(key: string, deletionId: string = crypto.randomUUID()): string {
   assertManagedKey(key);
+  assertUuid(deletionId, "deletion id");
   if (key.startsWith("trash/")) {
     throw new InvalidBlobKeyError("key is already trashed");
   }
-  return `trash/${key}`;
+  return `trash/${deletionId}/${key}`;
 }
 
 /** True when the key has the exact shape one of the builders produces. */
@@ -67,12 +73,18 @@ export function isManagedKey(key: string): boolean {
     return parts.length === 2 && BACKUP_NAME_RE.test(parts[1] ?? "");
   }
   if (head === "trash") {
-    // The sweeper must never see a nested trash key: `trashKeyFor` refuses to
-    // create one, and the trash branch refuses to recognize one.
-    if (parts[1] === "trash") {
+    // `trash/<deletion-id>/<managed-key>`: the deletion id keeps every trash
+    // copy distinct. The sweeper must never see a nested trash key:
+    // `trashKeyFor` refuses to create one, and the trash branch refuses to
+    // recognize one.
+    if (parts.length < 4 || !UUID_RE.test(parts[1] ?? "")) {
       return false;
     }
-    return parts.length > 2 && isManagedKey(parts.slice(1).join("/"));
+    const inner = parts.slice(2).join("/");
+    if (inner.startsWith("trash/")) {
+      return false;
+    }
+    return isManagedKey(inner);
   }
   return false;
 }

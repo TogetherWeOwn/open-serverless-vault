@@ -77,6 +77,20 @@ describe("cron registry", () => {
     expect(order).toEqual(["ok", "failing"]);
   });
 
+  it("derives the duration from a single finish timestamp", async () => {
+    // The clock advances while the record is booked: the duration must match
+    // `finishedAt`, not a later read.
+    const reads = [5_000, 5_020, 5_021];
+    let next = 0;
+    const record = await runCronJob(
+      { name: "probe-clock", description: "probe", run: async () => {} },
+      env,
+      () => reads[Math.min(next++, reads.length - 1)] ?? 0,
+    );
+    expect(record.finishedAt).toBe(5_020);
+    expect(record.durationMs).toBe(20);
+  });
+
   it("caps last-run error text so diagnostics cannot persist row contents", async () => {
     const big = "x".repeat(500);
     const record = await runCronJob(
@@ -109,9 +123,14 @@ describe("jobs queue consumer", () => {
     expect(retried).toEqual([]);
   });
 
-  it("retries and throws on unknown wire payloads", async () => {
-    const { batch, retried } = fakeBatch([{ type: "nope" } as unknown as JobMessage]);
-    await expect(consumeJobs(batch, env)).rejects.toThrow("unknown job type");
+  it("retries unknown payloads without aborting the rest of the batch", async () => {
+    const bodies = [
+      { type: "nope" },
+      { type: "email", messageId: "m1", template: "welcome" },
+    ] as unknown as JobMessage[];
+    const { batch, acked, retried } = fakeBatch(bodies);
+    await expect(consumeJobs(batch, env)).resolves.toBeUndefined();
     expect(retried).toEqual(["nope"]);
+    expect(acked).toEqual(["email"]);
   });
 });

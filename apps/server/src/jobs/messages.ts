@@ -16,7 +16,9 @@ export type JobMessage =
 /**
  * `JOBS` queue consumer stub. Dispatches on the message type with an
  * exhaustive switch so adding a variant without a handler is a type error.
- * Unknown wire payloads throw so the message is retried, not dropped.
+ * Unknown wire payloads are requeued for redelivery without throwing, so the
+ * remaining messages in the batch are still acked instead of burning retry
+ * attempts alongside the poison message.
  */
 export async function consumeJobs(batch: MessageBatch<JobMessage>, _env: Env): Promise<void> {
   for (const message of batch.messages) {
@@ -30,8 +32,9 @@ export async function consumeJobs(batch: MessageBatch<JobMessage>, _env: Env): P
         break;
       default: {
         const unknownType = (message.body as { type?: unknown }).type;
+        console.error(`unknown job type: ${String(unknownType)}`);
         message.retry();
-        throw new Error(`unknown job type: ${String(unknownType)}`);
+        break;
       }
     }
   }

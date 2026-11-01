@@ -114,6 +114,40 @@ describe("workflow step allow-list schemas", () => {
     ).toThrow(StepOutputError);
   });
 
+  it("rejects inherited property names as unknown fields", () => {
+    expect(() =>
+      assertStepOutput("backup.page", { ...validBackupPage(), constructor: 1 }, BACKUP_PAGE_SCHEMA),
+    ).toThrow(StepOutputError);
+  });
+
+  it("matches short denylist fragments on whole tokens, not substrings", () => {
+    const schema = {
+      cutoffTimestamp: "count",
+      snapshotPath: "hash",
+    } as const satisfies StepOutputSchema;
+    expect(() =>
+      assertStepOutput(
+        "purge.run",
+        { cutoffTimestamp: 1730000000, snapshotPath: "9f2c4a01" },
+        schema,
+      ),
+    ).not.toThrow();
+    // The sensitive halves still fail: `security` + `stamp`, bare `otp`.
+    expect(() => assertStepOutput("purge.run", { securityStamp: "x" })).toThrow(StepOutputError);
+    expect(() => assertStepOutput("purge.run", { otp: "123456" })).toThrow(StepOutputError);
+    expect(() => assertStepOutput("purge.run", { cutoffTimestamp: 1, mfa: true }, schema)).toThrow(
+      StepOutputError,
+    );
+  });
+
+  it("rejects RSA-style EncStrings with no pipe", () => {
+    const rsa = `4.${"a".repeat(344)}`;
+    expect(() => assertStepOutput("keyrot.stage", { blob: rsa })).toThrow(StepOutputError);
+    expect(() =>
+      assertStepOutput("backup.page", { ...validBackupPage(), cursor: rsa }, BACKUP_PAGE_SCHEMA),
+    ).toThrow(StepOutputError);
+  });
+
   it("rejects user/device/key material the denylist used to miss", () => {
     // EncString payload (protected symmetric key) in any field.
     expect(() => assertStepOutput("keyrot.stage", { cursor: "2.aGk6bW9|Y3Q=|bWFj" })).toThrow(

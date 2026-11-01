@@ -36,19 +36,43 @@ const MIN_HASH_LENGTH = 4;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH_RE = /^[A-Za-z0-9+/=_-]{4,256}$/;
 /**
- * EncString shape (`2.iv|ct|mac`, `0....|...`, ...): a protected payload that
- * must never persist as Workflow instance state. Rejected at any depth,
- * whatever the field name.
+ * EncString shape (`2.iv|ct|mac`, `0....|...`, RSA `4.<base64>` with no pipe):
+ * a protected payload that must never persist as Workflow instance state.
+ * Rejected at any depth, whatever the field name.
  */
-const ENCSTRING_RE = /^\d\.[A-Za-z0-9+/=_-]*\|/;
+const ENCSTRING_RE = /^\d\.(?:[A-Za-z0-9+/=_-]*\||[A-Za-z0-9+/=_-]{16,}$)/;
+
+/**
+ * Short fragments matched against whole camelCase/underscore tokens rather
+ * than raw substrings, so ordinary words keep working: `cutoffTimestamp` and
+ * `snapshotPath` pass, while `securityStamp` (`security` + `stamp`) and a
+ * bare `otp` field still fail.
+ */
+const TOKEN_MATCHED_STEP_FIELDS: ReadonlySet<string> = new Set([
+  "stamp",
+  "salt",
+  "kdf",
+  "jwt",
+  "otp",
+  "mfa",
+]);
+
+/** Split a field name into lowercase tokens on case, digit and separator edges. */
+function splitFieldTokens(field: string): string[] {
+  return field
+    .split(/(?=[A-Z])|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])|[^A-Za-z0-9]+/)
+    .map((token) => token.toLowerCase())
+    .filter((token) => token.length > 0);
+}
 
 /**
  * Credential-shaped field fragments that must never appear in persisted
- * step output. Each property name is lowercased and rejected when it merely
- * contains a sensitive fragment, so `passwordHash` and `deviceTokenHash`
- * fail too. Bare `key`, `hash`, `id`, `count` and `cursor` stay allowed in
- * un-schematized values: those are exactly what steps are for — but under a
- * schema even those must be declared with an explicit kind.
+ * step output. Longer fragments reject on substring so `passwordHash` and
+ * `deviceTokenHash` fail too; short fragments from
+ * {@link TOKEN_MATCHED_STEP_FIELDS} match whole tokens only. Bare `key`,
+ * `hash`, `id`, `count` and `cursor` stay allowed in un-schematized values:
+ * those are exactly what steps are for — but under a schema even those must
+ * be declared with an explicit kind.
  */
 const SENSITIVE_STEP_FIELDS: ReadonlySet<string> = new Set([
   "email",
@@ -75,8 +99,13 @@ const SENSITIVE_STEP_FIELDS: ReadonlySet<string> = new Set([
 
 function isSensitiveField(field: string): boolean {
   const lowered = field.toLowerCase();
+  const tokens = splitFieldTokens(field);
   for (const sensitive of SENSITIVE_STEP_FIELDS) {
-    if (lowered.includes(sensitive)) {
+    if (TOKEN_MATCHED_STEP_FIELDS.has(sensitive)) {
+      if (tokens.includes(sensitive)) {
+        return true;
+      }
+    } else if (lowered.includes(sensitive)) {
       return true;
     }
   }
@@ -237,7 +266,11 @@ function checkObjectWithSchema(
     if (isSensitiveField(field)) {
       throw new StepOutputError(`${step}: sensitive field "${field}" at ${path}`);
     }
-    const fieldSchema = schema[field];
+    // Own-property lookup: an inherited name (`constructor`, `toString`)
+    // must fail as an unknown field, not resolve to `Object.prototype`.
+    const fieldSchema = Object.hasOwn(schema, field)
+      ? schema[field as keyof typeof schema]
+      : undefined;
     if (fieldSchema === undefined) {
       throw new StepOutputError(`${step}: unknown field "${field}" at ${path}`);
     }
@@ -254,7 +287,7 @@ function checkObjectWithSchema(
   }
   // Required-field presence: every non-optional declared field must exist.
   for (const [field, fieldSchema] of Object.entries(schema)) {
-    if (!isOptionalSchema(fieldSchema) && !(field in value)) {
+    if (!isOptionalSchema(fieldSchema) && !Object.hasOwn(value, field)) {
       throw new StepOutputError(`${step}: missing required field "${field}" at ${path}`);
     }
   }

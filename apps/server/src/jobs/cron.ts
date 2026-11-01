@@ -54,20 +54,22 @@ export async function runCronJob(
   const start = now();
   try {
     await job.run(env);
+    const finishedAt = now();
     const record: CronLastRun = {
       name: job.name,
-      finishedAt: now(),
+      finishedAt,
       ok: true,
-      durationMs: Math.max(0, now() - start),
+      durationMs: Math.max(0, finishedAt - start),
     };
     lastRuns.set(job.name, record);
     return record;
   } catch (error) {
+    const finishedAt = now();
     const record: CronLastRun = {
       name: job.name,
-      finishedAt: now(),
+      finishedAt,
       ok: false,
-      durationMs: Math.max(0, now() - start),
+      durationMs: Math.max(0, finishedAt - start),
       error: sanitizeCronError(error),
     };
     lastRuns.set(job.name, record);

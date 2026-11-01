@@ -7,12 +7,14 @@
  */
 import { env } from "cloudflare:test";
 import migration0001 from "../../migrations/0001_initial.sql?raw";
+import migration0002 from "../../migrations/0002_admin_audit.sql?raw";
 import manifestJson from "../../migrations/manifest.json";
 import releasesJson from "../../migrations/releases.json";
 import snapshotSql from "../../schema/schema.snapshot.sql?raw";
 import type { Env } from "../../src/env";
 import { CRYPTO_MIGRATION_ALLOWLIST, ENCRYPTED_COLUMNS } from "./fixtures";
 import fixtureV0001 from "./fixtures/v0001.sql?raw";
+import fixtureV0002 from "./fixtures/v0002.sql?raw";
 
 export interface Manifest {
   version: number;
@@ -26,11 +28,16 @@ export interface MigrationFile {
 }
 
 /** Ordered migration chain. Add a static import per new migration file. */
-export const MIGRATION_FILES: MigrationFile[] = [{ name: "0001_initial.sql", sql: migration0001 }];
+export const MIGRATION_FILES: MigrationFile[] = [
+  { name: "0001_initial.sql", sql: migration0001 },
+  { name: "0002_admin_audit.sql", sql: migration0002 },
+];
 
 export const SCHEMA_SNAPSHOT_SQL: string = snapshotSql;
 export const FIXTURE_SQL_BY_VERSION: Record<string, string> = {
   "0001": fixtureV0001,
+  // 0002 adds only the empty admin_audit table, so its fixture is byte-identical.
+  "0002": fixtureV0002,
 };
 export const RELEASES: { released: string[] } = releasesJson;
 

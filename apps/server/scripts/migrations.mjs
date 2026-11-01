@@ -34,13 +34,14 @@ const repoRoot = join(root, "..", "..");
 const MIGRATION_FILENAME = /^\d{4}_[a-z0-9_]+\.sql$/;
 
 /**
- * Fixture versions generateFixtureSql() emits. v0001 is the only schema
- * version, so it is the only mapped version; adding a version means teaching
- * the generator to emit per-version bytes, comparing per version in check
- * (c) below, and listing the version here — otherwise check fails closed on
+ * Fixture versions generateFixtureSql() emits. v0002 adds only the empty
+ * admin_audit table (no seed rows), so the generator emits the same bytes
+ * for it as for v0001; a version that adds seed rows means teaching the
+ * generator to emit per-version bytes, comparing per version in check (c)
+ * below, and listing the version here — otherwise check fails closed on
  * the unmapped fixture file.
  */
-const FIXTURE_GENERATOR_VERSIONS = ["0001"];
+const FIXTURE_GENERATOR_VERSIONS = ["0001", "0002"];
 
 /** Must match normalizeSql() in test/migrations/harness.ts. */
 function normalizeSql(text) {
@@ -114,9 +115,11 @@ function doSnapshot() {
 
 async function doFixture() {
   const sql = await buildFixture();
-  const dest = join(root, "test", "migrations", "fixtures", "v0001.sql");
-  writeFileSync(dest, sql);
-  console.log(`fixtures/v0001.sql: ${sql.length} bytes`);
+  for (const version of FIXTURE_GENERATOR_VERSIONS) {
+    const dest = join(root, "test", "migrations", "fixtures", `v${version}.sql`);
+    writeFileSync(dest, sql);
+    console.log(`fixtures/v${version}.sql: ${sql.length} bytes`);
+  }
 }
 
 /** Files harness.ts statically imports from ../../migrations/ (the MT path). */

@@ -63,7 +63,10 @@ describe("MT-2 upgrade path", () => {
     if (RELEASES.released.length === 0) {
       // Pre-release: nothing released, nothing to upgrade. The wiring above
       // proves the loader works; releases.json pins the activation point.
-      expect(MIGRATION_FILES.map((f) => f.name)).toEqual(["0001_initial.sql"]);
+      expect(MIGRATION_FILES.map((f) => f.name)).toEqual([
+        "0001_initial.sql",
+        "0002_admin_audit.sql",
+      ]);
       return;
     }
     for (const version of RELEASES.released) {

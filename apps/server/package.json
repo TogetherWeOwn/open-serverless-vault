@@ -13,6 +13,7 @@
     "test:migrations": "vitest run test/migrations",
     "migrations:regen": "node scripts/migrations.mjs all",
     "migrations:check": "node scripts/migrations.mjs check",
+    "admin:recover": "node scripts/admin-recover.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

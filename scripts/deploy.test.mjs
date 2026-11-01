@@ -759,6 +759,13 @@ describe("local rehearsal", () => {
       });
       assert.notEqual(result.status, 0);
       assert.match(`${result.stdout}\n${result.stderr}`, /D202/);
+      // A bad env id must print the single scrubbed OSV-D202 line, not an
+      // unhandled-rejection stack trace (effectiveRatelimits throws before
+      // the step-1 try block unless main wraps it).
+      assert.ok(
+        !`${result.stdout}\n${result.stderr}`.includes("at effectiveRatelimits"),
+        "invalid RL env id leaked a stack trace instead of the scrubbed D202 line",
+      );
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }

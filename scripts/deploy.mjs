@@ -1492,13 +1492,17 @@ async function main() {
     health: null,
     deployedUrl: null,
   };
-  ctx.wrangler = findWrangler({ ...args, appDir: ctx.appDir });
-  const ratelimits = effectiveRatelimits(args.setRatelimit);
-  if (Object.keys(ratelimits).length > 0) {
-    ctx.configPath = overlayConfig(ctx.appDir, ratelimits);
-  }
   const outcome = "success";
   try {
+    // findWrangler (D101) and effectiveRatelimits/overlayConfig (D202) throw
+    // DeployError, so they run inside the try: otherwise an invalid
+    // RL_GLOBAL_ID / RL_CLIENT_ID escapes as an unhandled rejection instead
+    // of the single scrubbed OSV-Dnnn line.
+    ctx.wrangler = findWrangler({ ...args, appDir: ctx.appDir });
+    const ratelimits = effectiveRatelimits(args.setRatelimit);
+    if (Object.keys(ratelimits).length > 0) {
+      ctx.configPath = overlayConfig(ctx.appDir, ratelimits);
+    }
     if (args.command === "rollback") {
       commandRollback(ctx, args);
       return;

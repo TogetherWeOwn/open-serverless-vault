@@ -1,0 +1,8 @@
+packages:
+  - "apps/*"
+
+# Dependency lifecycle scripts run only for this allowlist.
+onlyBuiltDependencies:
+  - esbuild
+  - workerd
+strictDepBuilds: true

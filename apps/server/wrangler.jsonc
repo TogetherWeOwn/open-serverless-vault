@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// One Worker for the whole app. Resource IDs are omitted on purpose: wrangler and the
+// Deploy button auto-provision D1, R2 and Queues on the first deploy, named after the Worker.
+// Durable Objects come from the class migrations below; Workflows are declared inline.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "osv-server",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-23",
+  "limits": { "cpu_ms": 10000 },
+  "d1_databases": [{ "binding": "DB", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "BLOBS" }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "USER_HUB", "class_name": "UserHub" },
+      { "name": "AUTH_REQUEST_HUB", "class_name": "AuthRequestHub" },
+      { "name": "CONN_LEASE", "class_name": "ConnLease" }
+    ]
+  },
+  "queues": {
+    "producers": [{ "binding": "JOBS", "queue": "jobs" }],
+    "consumers": [{ "queue": "jobs", "max_batch_size": 10 }]
+  },
+  "workflows": [
+    { "name": "osv-backup", "binding": "BACKUP_WF", "class_name": "BackupWorkflow" },
+    { "name": "osv-purge", "binding": "PURGE_WF", "class_name": "PurgeWorkflow" },
+    { "name": "osv-key-rotation", "binding": "KEYROT_WF", "class_name": "KeyRotationWorkflow" }
+  ],
+  // Rate-limit namespaces cannot auto-provision: wrangler requires a `namespace_id`,
+  // so these are placeholders owned by deploy tooling (its card provisions the real
+  // namespaces and fills them in). No real IDs are committed. Limits are placeholders
+  // until the rate-limit numbers card sets them.
+  "ratelimits": [
+    {
+      "name": "RL_GLOBAL",
+      "namespace_id": "unprovisioned",
+      "simple": { "limit": 1000, "period": 60 }
+    },
+    {
+      "name": "RL_CLIENT",
+      "namespace_id": "unprovisioned",
+      "simple": { "limit": 100, "period": 10 }
+    }
+  ],
+  "triggers": { "crons": ["0 3 * * *"] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserHub", "AuthRequestHub", "ConnLease"] }]
+}

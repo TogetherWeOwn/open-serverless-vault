@@ -1,0 +1,15 @@
+# Local-dev placeholder values ONLY. Never put real secrets here or in the repo.
+# Every value below is deliberately malformed: the Worker refuses to start with a
+# published example value, and deploy tooling generates real ones instead.
+# Copy to .dev.vars (gitignored) for `wrangler dev`; values there stay on your machine.
+#
+# Root format (real values only): <kid>.<key> — kid is 8 chars [a-z0-9], key is 32 random
+# bytes base64url without padding (43 chars). Generate one per root, e.g.:
+#   node -e "console.log(require('crypto').randomBytes(4).toString('hex') + '.' + require('crypto').randomBytes(32).toString('base64url'))"
+JWT_KEY_WRAP=generate-with-command-above
+AUTH_KEK=generate-with-command-above
+PRELOGIN_KEY=generate-with-command-above
+# Setup token format (real values only): 20 Crockford base32 characters, shown as 5 groups
+# of 4. Generate locally, e.g.:
+#   node -e "const a='0123456789ABCDEFGHJKMNPQRSTVWXYZ';let s='';for(let i=0;i<20;i++)s+=a[Math.floor(Math.random()*32)];console.log(s)"
+ADMIN_SETUP_TOKEN=EXAMPLE-TOKEN-DO-NOT-USE

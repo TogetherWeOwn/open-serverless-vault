@@ -55,8 +55,10 @@
  *     (`subtle["decrypt"]`), library (`compactDecrypt`, `*_open`) and
  *     key-usage (`keyUsages: ["decrypt"]`) forms all fail. Explicitly
  *     reviewed server-secret exceptions (e.g. unwrapping a wrapped API
- *     key) must be recorded in `scripts/arch-allowlist.json` with a
- *     non-empty justification; anything unlisted (or unjustified) fails.
+ *     key) must be recorded in `scripts/arch-allowlist.json` pinned to the
+ *     exact 1-based source line with a non-empty justification; anything
+ *     unlisted, unjustified, unpinned, or on a different line fails, so a
+ *     later decrypt call in an excepted file is still caught.
  *
  * Usage: `node scripts/check-arch.mjs` (exit 0 = clean, 1 = violations).
  * `CHECK_ARCH_ROOT` overrides the repo root (used by the self-test
@@ -418,8 +420,10 @@ const GREP_RULES = [
 ];
 
 // AN-ZK-02: no server code path can decrypt user data. Any match below must
-// be recorded in scripts/arch-allowlist.json with a justification, otherwise
-// the lint fails. The allowlist is for explicitly reviewed server-secret
+// be recorded in scripts/arch-allowlist.json pinned to its exact 1-based
+// source line with a justification, otherwise the lint fails. Line-pinning
+// keeps an exception from covering later decrypt calls in the same file.
+// The allowlist is for explicitly reviewed server-secret
 // operations only (e.g. unwrapping a wrapped API key under its Worker
 // secret) — never for user, org, cipher, attachment or Send keys.
 // One case-insensitive alternation, no leading-dot requirement: catches
@@ -481,6 +485,22 @@ function stripComments(src) {
 function main() {
   const { sources: files, nonSources, symlinks } = listSourceFiles(SRC);
   const allowlist = JSON.parse(readFileSync(ALLOWLIST_PATH, "utf8"));
+
+  // Fail closed on malformed exceptions: an entry without an exact
+  // 1-based `line` would otherwise match nothing (per-line lookup below)
+  // while looking reviewed, so reject it here with a pointer at the file.
+  for (const [n, e] of (allowlist.exceptions ?? []).entries()) {
+    if (
+      typeof e?.file !== "string" ||
+      typeof e?.pattern !== "string" ||
+      !Number.isInteger(e?.line) ||
+      e.line < 1
+    ) {
+      violations.push(
+        `scripts/arch-allowlist.json: exception #${n} must pin {file, pattern, line} (line is the 1-based source line of the reviewed call): a file+pattern entry would also cover later decrypt calls in the same file`,
+      );
+    }
+  }
 
   for (const abs of nonSources) {
     const rel = relative(ROOT, abs).split(sep).join("/");
@@ -568,11 +588,13 @@ function main() {
           violations.push(`${rel}:${i + 1}: [${rule.id}] ${rule.message}`);
         }
       }
-      // 7. AN-ZK-02 no-decrypt-path.
+      // 7. AN-ZK-02 no-decrypt-path. Exceptions are pinned to the exact
+      // 1-based source line, so a later decrypt call in an excepted file
+      // still fails.
       for (const dp of DECRYPT_PATTERNS) {
         if (dp.test(line)) {
           const entry = (allowlist.exceptions ?? []).find(
-            (e) => e.file === rel && e.pattern === dp.source,
+            (e) => e.file === rel && e.pattern === dp.source && e.line === i + 1,
           );
           if (!entry) {
             violations.push(

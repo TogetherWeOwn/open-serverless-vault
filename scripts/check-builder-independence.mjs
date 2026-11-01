@@ -67,8 +67,19 @@ export function findManifestViolations(manifests) {
 }
 
 /**
+ * The package name in a `packages:`/`snapshots:` key (`name@version...` or
+ * `@scope/name@version...`). The key may be YAML-quoted; tarball versions may
+ * contain `://`, so the name is everything before the version's `@`.
+ */
+export function lockKeyName(key) {
+  const at = key.startsWith("@") ? key.indexOf("@", 1) : key.indexOf("@");
+  return at < 0 ? key : key.slice(0, at);
+}
+
+/**
  * pnpm-lock.yaml entries that install a denylisted product, transitively included.
  * Checks `packages:`/`snapshots:` keys (`name@version`) and importer dependency names.
+ * Scoped keys are YAML-quoted (`'@scope/name@version':`); the quotes are stripped.
  */
 export function findLockfileViolations(lockText) {
   const problems = [];
@@ -76,13 +87,12 @@ export function findLockfileViolations(lockText) {
   let section = "";
   for (const [i, line] of lockText.split("\n").entries()) {
     if (/^ {0,2}\S[^:]*:$/.test(line) && !line.startsWith(" ")) section = line.slice(0, -1);
-    const pkgKey = line.match(/^ {2}((?:@[^/\s@]+\/)?[^/\s@:]+)@[^:]*:$/);
+    const pkgKey = line.match(/^ {2}'?([^'"]+?)'?:$/);
     if (pkgKey && (section === "packages" || section === "snapshots")) {
-      problems.push(
-        ...matchAll(DENYLIST, `pnpm-lock.yaml:${i + 1}: package "${pkgKey[1]}"`, pkgKey[1]),
-      );
+      const name = lockKeyName(pkgKey[1]);
+      problems.push(...matchAll(DENYLIST, `pnpm-lock.yaml:${i + 1}: package "${name}"`, name));
     }
-    const importerDep = line.match(/^ {6}([^ :]+):$/);
+    const importerDep = line.match(/^ {6}'?([^ :'"]+)'?:$/);
     if (importerDep && section === "importers") {
       problems.push(
         ...matchAll(
@@ -99,15 +109,15 @@ export function findLockfileViolations(lockText) {
 const CODE_EXT = /\.[cm]?[jt]sx?$/;
 const CONFIG_EXT = /\.(?:json|jsonc|ya?ml|toml)$/;
 
-/** Module specifiers in static/dynamic imports and require() calls. */
+/** Module specifiers in static, side-effect and dynamic imports, and require() calls. */
 export function findImportViolations(files) {
   const problems = [];
   const specifier =
-    /(?:\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"])/g;
+    /(?:\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\brequire\s*\(\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"])/g;
   for (const { path, text } of files) {
     if (!CODE_EXT.test(path)) continue;
     for (const m of text.matchAll(specifier)) {
-      const name = m[1] ?? m[2] ?? m[3];
+      const name = m[1] ?? m[2] ?? m[3] ?? m[4];
       problems.push(...matchAll(DENYLIST, `${path}: import "${name}"`, name));
     }
   }

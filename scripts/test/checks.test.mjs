@@ -43,6 +43,7 @@ describe("builder-independence", () => {
 
   it("flags a denylisted lockfile entry, including transitive packages", () => {
     const bad = join("node", "warden-client");
+    const scopedBad = `@${join("vault", "warden")}/${join("cli", "proxy")}-shim`;
     const lock = [
       "lockfileVersion: '9.0'",
       "",
@@ -52,6 +53,8 @@ describe("builder-independence", () => {
       "    resolution: {integrity: sha512-abc}",
       `  ${bad}@2.0.0:`,
       "    resolution: {integrity: sha512-def}",
+      `  '${scopedBad}@1.0.0':`,
+      "    resolution: {integrity: sha512-xyz}",
       "",
       "snapshots:",
       "",
@@ -65,10 +68,17 @@ describe("builder-independence", () => {
       "      hono:",
       "        specifier: 4.13.14",
       "        version: 4.13.14",
+      `      '${scopedBad}':`,
+      "        specifier: 1.0.0",
+      "        version: 1.0.0",
     ].join("\n");
     const problems = findLockfileViolations(lock);
     assert.ok(
       problems.some((p) => p.includes(bad)),
+      problems.join("\n"),
+    );
+    assert.ok(
+      problems.some((p) => p.includes(scopedBad)),
       problems.join("\n"),
     );
     assert.ok(!problems.some((p) => p.includes("hono@")), problems.join("\n"));
@@ -81,11 +91,13 @@ describe("builder-independence", () => {
   it("flags denylisted module specifiers but not relative or platform imports", () => {
     const badSpec = join("vault", "warden-sync");
     const badSdk = join("cli", "proxy-sdk");
+    const bareBad = join("hind", "sight-agent");
     const files = [
       {
         path: "src/db.ts",
         text: [
           `import { x } from "${badSpec}";`,
+          `import "${bareBad}";`,
           `import { y } from "../lib/y";`,
           `import { z } from "node:fs";`,
           `const w = await import("${badSdk}");`,
@@ -93,7 +105,7 @@ describe("builder-independence", () => {
       },
     ];
     const problems = findImportViolations(files);
-    assert.equal(problems.length, 2);
+    assert.equal(problems.length, 3);
   });
 
   it("ignores clean-room prose and agent model routes", () => {

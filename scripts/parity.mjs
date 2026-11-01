@@ -45,7 +45,7 @@ const PARITY_MEASURE = /^(baseline-1\.37\.4|crp-[0-9A-Za-z.-]+)$/;
 const UX_REF = /^(WV|AD)-\d{2}$/;
 const MILESTONE = /^M\d+$/;
 // Any token shaped like an ID counts as a citation, so a typo is caught, not skipped.
-export const CITATION = /\bOSV-[A-Z]+-\d{3}\b/g;
+export const CITATION = /\bOSV-[A-Za-z]+-\d+\b/g;
 
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 const TEST_DIRS = new Set(["test", "tests", "e2e", "contract", "contracts"]);
@@ -54,6 +54,7 @@ const TEXT_FILE = /\.([cm]?[jt]sx?|json|ya?ml|txt|md)$/;
 
 const isText = (v) => typeof v === "string" && v.trim() !== "";
 const isList = (v) => Array.isArray(v);
+const isObject = (v) => typeof v === "object" && v !== null && !isList(v);
 
 /** Validates the matrix document. Returns a list of error strings. */
 export function validateMatrix(doc) {
@@ -61,10 +62,18 @@ export function validateMatrix(doc) {
   const err = (where, msg) => errors.push(`${where}: ${msg}`);
 
   if (doc.schema_version !== 1) err("matrix", "schema_version must be 1");
-  const domains = new Set((doc.domains ?? []).map((d) => d.prefix));
+  if (!isList(doc.domains) || !doc.domains.every(isObject)) {
+    err("matrix", "domains must be a list of objects");
+    return errors;
+  }
+  const domains = new Set(doc.domains.map((d) => d.prefix));
   if (domains.size === 0) err("matrix", "domains is empty");
-  if (!isList(doc.features)) {
-    err("matrix", "features must be a list");
+  if (!isList(doc.features) || !doc.features.every(isObject)) {
+    err("matrix", "features must be a list of objects");
+    return errors;
+  }
+  if (doc.deviations !== undefined && !(isList(doc.deviations) && doc.deviations.every(isObject))) {
+    err("matrix", "deviations must be a list of objects");
     return errors;
   }
 

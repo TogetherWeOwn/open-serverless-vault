@@ -72,6 +72,21 @@ describe("feature-ID citations in tests", () => {
     );
   });
 
+  it("fails on an ID with the wrong number of digits or a lowercase domain", () => {
+    const dir = fixture();
+    mkdirSync(join(dir, "test"));
+    const bad = [
+      id("OSV", "CONFIG", "0001"),
+      id("OSV", "CONFIG", "01"),
+      id("OSV", "Config", "001"),
+    ];
+    writeFileSync(join(dir, "test", "a.test.ts"), bad.map((b) => `// ${b}\n`).join(""));
+    assert.deepEqual(
+      check(dir),
+      bad.map((b, i) => `test/a.test.ts:${i + 1}: cites unknown feature ID ${b}`),
+    );
+  });
+
   it("accepts known feature and deviation IDs", () => {
     const dir = fixture();
     mkdirSync(join(dir, "contracts"));
@@ -131,6 +146,21 @@ describe("schema validation", () => {
     mutate(doc);
     return validateMatrix(doc).join("\n");
   };
+
+  it("reports malformed lists instead of throwing", () => {
+    assert.match(
+      errorsFor((d) => d.features.push(null)),
+      /features must be a list of objects/,
+    );
+    assert.match(
+      errorsFor((d) => (d.domains = "OSV-CONFIG")),
+      /domains must be a list of objects/,
+    );
+    assert.match(
+      errorsFor((d) => (d.deviations = [null])),
+      /deviations must be a list of objects/,
+    );
+  });
 
   it("rejects duplicate IDs", () => {
     assert.match(

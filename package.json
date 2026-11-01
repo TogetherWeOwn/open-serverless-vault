@@ -18,7 +18,8 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
-    "format": "biome format --write ."
+    "format": "biome format --write .",
+    "contract": "pnpm --filter @osv/contract contract"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",

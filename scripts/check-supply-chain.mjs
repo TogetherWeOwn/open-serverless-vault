@@ -63,14 +63,13 @@ export function checkPnpmPolicy(workspaceYaml) {
   const allowBuildsProblems =
     allowBuilds === undefined
       ? []
-      : allowBuilds !== null &&
-          typeof allowBuilds === "object" &&
-          !Array.isArray(allowBuilds)
+      : allowBuilds !== null && typeof allowBuilds === "object" && !Array.isArray(allowBuilds)
         ? Object.entries(allowBuilds)
             .filter(([, v]) => v)
             .map(
               ([n]) =>
-                !REVIEWED_BUILDS.includes(n) && `"${n}" in allowBuilds may run build scripts unreviewed`,
+                !REVIEWED_BUILDS.includes(n) &&
+                `"${n}" in allowBuilds may run build scripts unreviewed`,
             )
             .filter(Boolean)
         : ["allowBuilds must not be enabled; list builds in onlyBuiltDependencies"];
@@ -90,7 +89,9 @@ export function checkPnpmPolicy(workspaceYaml) {
       "onlyBuiltDependenciesFile must not be used; list builds in onlyBuiltDependencies",
     ...ageExcludeProblems,
     ...allowBuildsProblems,
-    ...unknownKeys.map((k) => `unknown top-level key "${k}" is not allow-listed; remove it or extend the guard`),
+    ...unknownKeys.map(
+      (k) => `unknown top-level key "${k}" is not allow-listed; remove it or extend the guard`,
+    ),
   ]
     .filter(Boolean)
     .map((p) => `pnpm-workspace.yaml: ${p}`);

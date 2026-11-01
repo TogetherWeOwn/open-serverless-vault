@@ -48,6 +48,39 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm test
 
+  docker-profile:
+    # M1-12: the evaluation profile (A1 §5.7) builds, serves the M1 slice, and
+    # keeps D1/R2/DO state across a restart and a down/up cycle.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and start the evaluation profile
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Serve the M1 slice
+        run: curl -fsS http://127.0.0.1:8787/alive
+      - name: State persists across restart and recreate
+        run: |
+          snapshot() {
+            docker compose exec -T osv find /data/miniflare/v3/d1 /data/miniflare/v3/r2 /data/miniflare/v3/do \
+              -type f -name "*.sqlite" ! -name "*-wal" ! -name "*-shm" ! -name "*-journal" \
+              -exec sha256sum {} + | sort
+          }
+          before="$(snapshot)"
+          test -n "$before"
+          docker compose restart osv
+          docker compose up -d --wait --wait-timeout 180
+          curl -fsS http://127.0.0.1:8787/alive
+          test "$(snapshot)" = "$before"
+          docker compose down
+          docker compose up -d --wait --wait-timeout 180
+          curl -fsS http://127.0.0.1:8787/alive
+          test "$(snapshot)" = "$before"
+      - name: Tear down the profile
+        if: always()
+        run: docker compose down -v
+
   builder-independence:
     runs-on: ubuntu-latest
     steps:

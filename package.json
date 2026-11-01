@@ -16,12 +16,15 @@
   "scripts": {
     "dev": "pnpm --filter @osv/server dev",
     "test": "pnpm -r test",
+    "test:guards": "node --test \"scripts/test/*.test.mjs\"",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
-    "format": "biome format --write ."
+    "format": "biome format --write .",
+    "check": "node scripts/check-builder-independence.mjs && node scripts/check-supply-chain.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "yaml": "2.9.1"
   }
 }

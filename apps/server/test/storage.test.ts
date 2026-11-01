@@ -69,6 +69,8 @@ describe("storage keys", () => {
     expect(isManagedKey("att/not-a-uuid/x")).toBe(false);
     expect(isManagedKey("custom/path")).toBe(false);
     expect(isManagedKey("")).toBe(false);
+    // The sweeper must never see a nested trash key.
+    expect(isManagedKey(`trash/trash/att/${CIPHER_ID}/${ATTACHMENT_ID}`)).toBe(false);
   });
 });
 

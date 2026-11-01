@@ -68,13 +68,30 @@ describe("cron registry", () => {
       () => now,
     );
     expect(failRecord.ok).toBe(false);
-    expect(failRecord.error).toBe("boom");
+    expect(failRecord.error).toBe("Error: boom");
     expect(failRecord.durationMs).toBe(25);
 
     const runs = getCronLastRun();
     expect(runs.find((run) => run.name === "probe-ok")?.ok).toBe(true);
-    expect(runs.find((run) => run.name === "probe-fail")?.error).toBe("boom");
+    expect(runs.find((run) => run.name === "probe-fail")?.error).toBe("Error: boom");
     expect(order).toEqual(["ok", "failing"]);
+  });
+
+  it("caps last-run error text so diagnostics cannot persist row contents", async () => {
+    const big = "x".repeat(500);
+    const record = await runCronJob(
+      {
+        name: "probe-big-error",
+        description: "probe",
+        run: async () => {
+          throw new Error(big);
+        },
+      },
+      env,
+    );
+    expect(record.ok).toBe(false);
+    expect(record.error?.length).toBeLessThanOrEqual(200);
+    expect(record.error?.startsWith("Error: ")).toBe(true);
   });
 });
 

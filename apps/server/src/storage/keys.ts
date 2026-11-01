@@ -67,6 +67,11 @@ export function isManagedKey(key: string): boolean {
     return parts.length === 2 && BACKUP_NAME_RE.test(parts[1] ?? "");
   }
   if (head === "trash") {
+    // The sweeper must never see a nested trash key: `trashKeyFor` refuses to
+    // create one, and the trash branch refuses to recognize one.
+    if (parts[1] === "trash") {
+      return false;
+    }
     return parts.length > 2 && isManagedKey(parts.slice(1).join("/"));
   }
   return false;

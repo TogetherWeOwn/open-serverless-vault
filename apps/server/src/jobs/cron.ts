@@ -24,6 +24,20 @@ export interface CronLastRun {
   readonly error?: string;
 }
 
+/**
+ * Error text is capped so the diagnostics surface (M1-10) can never persist
+ * row contents smuggled through an error message (R6 §5: no row contents in
+ * `step.do` errors; the same reasoning covers cron records). Only the error
+ * class and message are kept.
+ */
+const MAX_CRON_ERROR_LENGTH = 200;
+
+function sanitizeCronError(error: unknown): string {
+  const name = error instanceof Error ? error.name : "Error";
+  const message = error instanceof Error ? error.message : String(error);
+  return `${name}: ${message}`.slice(0, MAX_CRON_ERROR_LENGTH);
+}
+
 const lastRuns = new Map<string, CronLastRun>();
 
 /** Snapshot of the last run of every job that has run since isolate start. */
@@ -54,7 +68,7 @@ export async function runCronJob(
       finishedAt: now(),
       ok: false,
       durationMs: Math.max(0, now() - start),
-      error: error instanceof Error ? error.message : String(error),
+      error: sanitizeCronError(error),
     };
     lastRuns.set(job.name, record);
     return record;

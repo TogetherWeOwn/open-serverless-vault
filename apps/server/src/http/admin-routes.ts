@@ -12,6 +12,7 @@
 
 import type { Handler } from "hono";
 import {
+  type AdminSite,
   adminSetupWildcard,
   handleAdminGet,
   handleDiagnosticsGet,
@@ -31,16 +32,17 @@ import { parseDomainVar } from "../services/config";
 import type { GuardedEnv } from "./router";
 
 // biome-ignore lint/suspicious/noExplicitAny: handler contexts vary by route.
-type AnyHandler = (c: any, env: Env, siteOrigin: string | null) => Response | Promise<Response>;
+type AnyHandler = (c: any, env: Env, site: AdminSite | null) => Response | Promise<Response>;
 
 /**
- * The serving origin (scheme, host and port) from `DOMAIN`, without its path
- * prefix: what a same-origin browser sends as `Origin`. Null when `DOMAIN` is
- * invalid, so the handlers' Origin checks fail closed.
+ * The serving site from `DOMAIN`: its origin (scheme, host and port, what a
+ * same-origin browser sends as `Origin`) and its path prefix. Null when
+ * `DOMAIN` is invalid, so the handlers' Origin checks fail closed.
  */
-function siteOrigin(env: Env): string | null {
+function adminSite(env: Env): AdminSite | null {
   try {
-    return parseDomainVar(env.DOMAIN).origin;
+    const { origin, basePath } = parseDomainVar(env.DOMAIN);
+    return { origin, basePath };
   } catch {
     return null;
   }
@@ -49,7 +51,7 @@ function siteOrigin(env: Env): string | null {
 function wrap(fn: AnyHandler): Handler<GuardedEnv> {
   return (c) => {
     const env = c.env as Env;
-    return fn(c, env, siteOrigin(env));
+    return fn(c, env, adminSite(env));
   };
 }
 

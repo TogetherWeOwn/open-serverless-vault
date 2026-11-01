@@ -7,7 +7,7 @@
  * no committed file ever holds one. PBKDF2 runs are real (600k) but rare —
  * tests that never verify seed a dummy verifier row by SQL instead.
  */
-import { env } from "cloudflare:test";
+import { createExecutionContext, env } from "cloudflare:test";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import migration0001 from "../../migrations/0001_initial.sql?raw";
 import migration0002 from "../../migrations/0002_admin_audit.sql?raw";
@@ -18,6 +18,7 @@ import { generateToken, generationHash } from "../../src/auth/admin-token";
 import { readCounter, recordLoginAttempt, recordSetupFailure } from "../../src/db/admin";
 import type { Env } from "../../src/env";
 import { clearFallbackLimits } from "../../src/http/admission";
+import worker from "../../src/index";
 import { applySqlScript } from "../migrations/harness";
 
 const HOST = "vault.example";
@@ -704,6 +705,53 @@ describe("Origin matches the origin parsed from DOMAIN", () => {
     const res = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp(), ORIGIN);
     expect(res.status).toBe(403);
     expect(res.body).toMatchObject({ reason: "origin" });
+  });
+});
+
+describe("a path-prefixed DOMAIN works through the Worker edge", () => {
+  const BASE = "https://example.com/vault";
+  const edge = (e: Env, url: string, init?: RequestInit) =>
+    worker.fetch(new Request(url, init), e, createExecutionContext());
+
+  it("serves prefixed pages and assets, seals at the prefixed setup path, 404s unprefixed", async () => {
+    const e = testEnv({ DOMAIN: BASE });
+
+    const login = await edge(e, `${BASE}/admin/login`);
+    expect(login.status).toBe(200);
+    expect(await login.text()).toContain(`${BASE}/admin/setup`);
+
+    const page = await edge(e, `${BASE}/admin/setup`);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain('data-base="/vault"');
+    expect(html).toContain('src="/vault/admin/app.js"');
+    expect(html).toContain('href="/vault/admin/styles.css"');
+
+    const js = await edge(e, `${BASE}/admin/app.js`);
+    expect(js.status).toBe(200);
+    expect(js.headers.get("Content-Type")).toContain("text/javascript");
+
+    expect((await edge(e, "https://example.com/admin/setup")).status).toBe(404);
+
+    const sealed = await edge(e, `${BASE}/admin/setup`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": freshIp(),
+        Origin: "https://example.com",
+      },
+      body: JSON.stringify({ code: TOKEN, passphrase: PASS, confirm: PASS }),
+    });
+    expect(sealed.status).toBe(200);
+  }, 30_000);
+
+  it("local http DOMAIN: guidance names the http setup address", async () => {
+    const e = testEnv({ DOMAIN: "http://localhost:8787" });
+    const login = await edge(e, "http://localhost:8787/admin/login");
+    expect(login.status).toBe(200);
+    const html = await login.text();
+    expect(html).toContain("http://localhost:8787/admin/setup");
+    expect(html).not.toContain("https://localhost");
   });
 });
 

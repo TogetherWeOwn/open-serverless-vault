@@ -1,0 +1,209 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# CI baseline. One job per required check; the default-branch ruleset requires every
+# job in this file (see docs/ci.md for the list and for how to add a check).
+# Every `uses:` is pinned by commit SHA, enforced by the supply-chain job; top-level
+# permissions are read-only and no job grants write.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Manual fallback: pull_request events occasionally fail to schedule (observed on
+  # PR #7), so an allow-listed dispatch trigger lets anyone re-run CI on a branch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm lint
+
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm typecheck
+
+  unit:
+    # Runs `pnpm -r test`: the server suite executes in the Workers pool (workerd)
+    # via @cloudflare/vitest-plugin.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm test
+
+  docker-profile:
+    # M1-12: the evaluation profile (A1 §5.7) builds, serves the M1 slice, and
+    # keeps D1 state across a restart and a down/up cycle. The M1 slice serves
+    # /alive only, so no app route writes to storage yet: the job writes a real
+    # row itself through the same local D1 path the entrypoint migrates, then
+    # reads it back after each cycle. R2 and DO stores live in the same
+    # osv-data volume (same persistence mechanism) but no M1 route writes to
+    # them yet; content verification for those bindings lands with the first
+    # routes that use them.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and start the evaluation profile
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Serve the M1 slice
+        run: curl -fsS http://127.0.0.1:8787/alive
+      - name: D1 schema is applied on boot
+        # The entrypoint runs `wrangler d1 migrations apply` before `wrangler
+        # dev`; listing from the same --persist-to dir must show 0001 applied.
+        run: |
+          out="$(docker compose exec -T osv npx wrangler d1 migrations list DB --local --persist-to /data/miniflare)"
+          echo "$out"
+          # `migrations list` prints only unapplied files ("Migrations to be
+          # applied:") or "No migrations to apply!" when clean.
+          echo "$out" | grep -q "No migrations to apply" || {
+            echo "expected 0001_initial.sql to be applied on boot"; exit 1;
+          }
+      - name: State persists across restart and recreate
+        run: |
+          # config_overrides is a real app table (0001_initial.sql): inserting
+          # proves the schema is applied, not just that files exist. Byte-
+          # comparing store files cannot prove this: Miniflare pre-creates
+          # empty files on boot. Only the query rows are compared: the --json
+          # envelope carries a timing-dependent meta.duration.
+          readback() {
+            docker compose exec -T osv npx wrangler d1 execute DB \
+              --local --persist-to /data/miniflare --json --command "$1" \
+            | node -e "let s='';process.stdin.on('data',(d)=>(s+=d)).on('end',()=>{try{console.log(JSON.stringify(JSON.parse(s.slice(s.indexOf('['),s.lastIndexOf(']')+1))[0].results))}catch(e){console.error('unparsable d1 output: '+s);process.exit(1)}})"
+          }
+          readback "INSERT OR REPLACE INTO config_overrides (key, value, updated_at) VALUES ('ci_persistence_probe', 'probe-value-1', 1761984000000000)"
+          before="$(readback "SELECT value FROM config_overrides WHERE key = 'ci_persistence_probe'")"
+          test "$before" = '[{"value":"probe-value-1"}]'
+          docker compose restart osv
+          docker compose up -d --wait --wait-timeout 180
+          curl -fsS http://127.0.0.1:8787/alive
+          test "$(readback "SELECT value FROM config_overrides WHERE key = 'ci_persistence_probe'")" = "$before"
+          docker compose down
+          docker compose up -d --wait --wait-timeout 180
+          curl -fsS http://127.0.0.1:8787/alive
+          test "$(readback "SELECT value FROM config_overrides WHERE key = 'ci_persistence_probe'")" = "$before"
+      - name: Tear down the profile
+        if: always()
+        run: docker compose down -v
+
+  migrations:
+    # Rule-3 pin gate plus the real wrangler apply path, both --local only.
+    # fetch-depth: 0 so the check can read the merge-base manifest on origin/main.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @osv/server migrations:check
+
+  contract:
+    # The contract suite (tools/contract) against local OSV Workers, one per config
+    # profile. No oracle here: the cases carry the expected behaviour. Cases on
+    # tools/contract/pending.json must fail; one that passes fails the job.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm contract check --target osv --start --out "$RUNNER_TEMP/contract"
+      - if: always()
+        run: cat "$RUNNER_TEMP/contract/check-osv.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: contract-report
+          path: ${{ runner.temp }}/contract
+          retention-days: 14
+
+  builder-independence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: node scripts/check-builder-independence.mjs # imports, URLs, env names
+      - name: Test suite with only documented env vars
+        run: env -i PATH="$PATH" HOME="$HOME" CI=true pnpm test
+
+  supply-chain:
+    # AT-73: fails on an unpinned Action, a missing lockfile or a new install script.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: node --test "scripts/test/*.test.mjs" # the guards verify themselves
+      - run: node scripts/check-supply-chain.mjs # pins, pnpm/Renovate policy
+
+  dependency-scan:
+    # AT-75: zero known critical/high at release (or a documented exception).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm audit --prod --audit-level high
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+      - name: gitleaks (git history)
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts=HEAD .'
+      # Built-bundle scan lands with the deploy dry-run that produces bundles.
+
+  sbom:
+    # AT-74: an SBOM is generated on every run and uploaded as an artifact, so each
+    # release can attach the SBOM built from its own commit.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          path: ./
+          format: cyclonedx-json
+          output-file: sbom.cyclonedx.json
+          upload-artifact: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cyclonedx.json
+          retention-days: 90

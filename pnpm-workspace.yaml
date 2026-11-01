@@ -1,8 +1,14 @@
 packages:
   - "apps/*"
+  - "tools/*"
 
 # Dependency lifecycle scripts run only for this allowlist.
 onlyBuiltDependencies:
   - esbuild
   - workerd
+
+# Supply chain: pnpm resolves only versions published at least a day ago (minutes),
+# and fails the install if a dependency outside the allowlist above wants to run a
+# build script.
+minimumReleaseAge: 1440
 strictDepBuilds: true

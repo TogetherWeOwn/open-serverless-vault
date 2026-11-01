@@ -137,6 +137,24 @@ test("jobs may import workflows, http may not", () => {
   );
 });
 
+// Platform bindings: workflows validate the "objectKey" step-output field
+// kind against the managed storage-key shapes, so jobs/ may import
+// storage/keys. Streaming itself stays behind services/.
+test("jobs may import storage keys, http may not", () => {
+  expectPass("jobs-storage-keys", {
+    [`${SRC_PREFIX}storage/keys.ts`]: `export function isManagedKey(k) {\n return k.startsWith("att/");\n}\n`,
+    [`${SRC_PREFIX}workflows/step-output.ts`]: `import { isManagedKey } from "../storage/keys";\nexport const ok = isManagedKey("att/x");\n`,
+  });
+  expectFail(
+    "http-storage",
+    {
+      [`${SRC_PREFIX}storage/keys.ts`]: `export function isManagedKey(k) {\n return k.startsWith("att/");\n}\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `import { isManagedKey } from "../storage/keys";\nconsole.log(isManagedKey("att/x"));\n`,
+    },
+    /http\/ must not import storage/,
+  );
+});
+
 test("import type of a top-level file stays exempt", () => {
   expectPass("import-type-top-level", {
     [`${SRC_PREFIX}helpers.ts`]: `export interface H { x: number }\n`,

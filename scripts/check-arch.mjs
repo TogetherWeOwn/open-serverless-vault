@@ -135,10 +135,12 @@ const IMPORT_ALLOW = {
   // write D1 (rule 2 covers it).
   do: new Set(["notify"]),
   // jobs/: Cron handlers, queue consumer, Workflows; may import services/*,
-  // db/*, workflows/*. Must not return row data from Workflow steps
-  // (reviewed at review time; the R6 step allow-list test lands with the
-  // backup card).
-  jobs: new Set(["services", "db", "workflows"]),
+  // db/*, workflows/*, storage/*. The storage/ grant is for the pure
+  // key-shape predicates (storage/keys, used by the Workflow step-output
+  // "objectKey" field kind); R2 streaming itself stays behind services/.
+  // Must not return row data from Workflow steps (reviewed at review time;
+  // the R6 step allow-list test lands with the backup card).
+  jobs: new Set(["services", "db", "workflows", "storage"]),
   // crypto/: WebCrypto wrappers only. Must not contain any decryption path
   // for user data (rule 7 covers it). No internal imports at all.
   crypto: new Set([]),

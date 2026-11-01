@@ -29,11 +29,11 @@ describe("oracle isolation", () => {
     expect(hits.map((f) => relative(ROOT, f))).toEqual([]);
   });
 
-  it("only the contract workflows start the oracle", () => {
+  it("only the differential workflow starts the oracle", () => {
     const dir = join(ROOT, ".github", "workflows");
     const workflows = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
     const users = workflows.filter((f) => /oracle\//.test(readFileSync(join(dir, f), "utf8")));
-    expect(users.every((f) => /^(contract|differential)\.ya?ml$/.test(f))).toBe(true);
+    expect(users).toEqual(["differential.yml"]);
   });
 
   it("no workflow that uses the oracle can deploy", () => {

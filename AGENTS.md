@@ -20,3 +20,9 @@
 - `tools/contract/` is the contract and differential test runner; `oracle/` runs the
   reference instance it compares against. Both are test tooling: nothing in `apps/` may
   import or call them.
+
+## CI
+
+- `docs/ci.md` is the required-check list. Adding a check is one job in
+  `.github/workflows/ci.yml` plus one ruleset entry; the `supply-chain` job rejects
+  unpinned Actions, write permissions and `pull_request_target`.

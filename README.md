@@ -23,11 +23,15 @@ pnpm --dir apps/server exec wrangler login
 # Set "DOMAIN" in apps/server/wrangler.jsonc to the https address the server will answer on,
 # for example https://osv-server.<your-subdomain>.workers.dev
 
-# Read-only check first, then the deploy. The two IDs are your rate-limit namespaces (below).
+# Your two rate-limit namespace IDs (below). Left empty, the deploy stops at OSV-D202.
+RL_GLOBAL_ID=
+RL_CLIENT_ID=
+
+# Read-only check first, then the deploy.
 pnpm deploy:cloudflare validate --target remote \
-  --set-ratelimit RL_GLOBAL=<id> --set-ratelimit RL_CLIENT=<id>
+  --set-ratelimit "RL_GLOBAL=$RL_GLOBAL_ID" --set-ratelimit "RL_CLIENT=$RL_CLIENT_ID"
 pnpm deploy:cloudflare --target remote \
-  --set-ratelimit RL_GLOBAL=<id> --set-ratelimit RL_CLIENT=<id>
+  --set-ratelimit "RL_GLOBAL=$RL_GLOBAL_ID" --set-ratelimit "RL_CLIENT=$RL_CLIENT_ID"
 ```
 
 One script does the whole deploy, in eight steps. It checks your environment first, then

@@ -23,7 +23,7 @@
     "contract": "pnpm --filter @osv/contract contract",
     "check": "node scripts/check-builder-independence.mjs && node scripts/check-supply-chain.mjs",
     "lint:arch": "node scripts/check-arch.mjs",
-    "lint:arch:test": "node --test scripts/check-arch.test.mjs",
+    "lint:arch:test": "node --test scripts/check-arch.test.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",

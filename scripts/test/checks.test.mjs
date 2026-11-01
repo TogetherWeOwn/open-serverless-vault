@@ -15,7 +15,9 @@ import {
   findUrlViolations,
 } from "../check-builder-independence.mjs";
 import {
+  checkNpmrcPolicy,
   checkPins,
+  checkPnpmPackagePolicy,
   checkPnpmPolicy,
   checkRenovatePolicy,
   checkWorkflow,
@@ -164,9 +166,91 @@ describe("supply-chain", () => {
     assert.ok(problems.some((p) => p.includes("minimumReleaseAge")));
   });
 
+  it("rejects build-script bypass flags in the workspace", () => {
+    const base = [
+      "packages:",
+      "  - 'apps/*'",
+      "onlyBuiltDependencies:",
+      "  - esbuild",
+      "  - workerd",
+      "minimumReleaseAge: 1440",
+      "strictDepBuilds: true",
+    ].join("\n");
+    assert.ok(
+      checkPnpmPolicy(`${base}\ndangerouslyAllowAllBuilds: true\n`).some((p) =>
+        p.includes("dangerouslyAllowAllBuilds"),
+      ),
+    );
+    assert.ok(
+      checkPnpmPolicy(`${base}\nminimumReleaseAgeExclude:\n  - '*'\n`).some((p) =>
+        p.includes("minimumReleaseAgeExclude"),
+      ),
+    );
+    assert.ok(
+      checkPnpmPolicy(`${base}\nminimumReleaseAgeExclude:\n  - some-unreviewed-pkg\n`).some((p) =>
+        p.includes("minimumReleaseAgeExclude"),
+      ),
+    );
+    assert.deepEqual(checkPnpmPolicy(`${base}\nminimumReleaseAgeExclude: []\n`), []);
+    assert.ok(
+      checkPnpmPolicy(`${base}\nonlyBuiltDependenciesFile: ./allowlist\n`).some((p) =>
+        p.includes("onlyBuiltDependenciesFile"),
+      ),
+    );
+  });
+
+  it("rejects pnpm build/age keys in package.json and .npmrc", () => {
+    assert.deepEqual(checkPnpmPackagePolicy(JSON.stringify({ name: "x" })), []);
+    assert.deepEqual(checkPnpmPackagePolicy(null), []);
+    assert.ok(
+      checkPnpmPackagePolicy(JSON.stringify({ pnpm: { onlyBuiltDependencies: ["esbuild"] } })).some(
+        (p) => p.includes("onlyBuiltDependencies"),
+      ),
+    );
+    assert.ok(
+      checkPnpmPackagePolicy(JSON.stringify({ pnpm: { minimumReleaseAgeExclude: ["*"] } })).some(
+        (p) => p.includes("minimumReleaseAgeExclude"),
+      ),
+    );
+    assert.deepEqual(checkNpmrcPolicy(null), []);
+    assert.deepEqual(checkNpmrcPolicy("registry=https://registry.npmjs.org/\n"), []);
+    assert.ok(
+      checkNpmrcPolicy("dangerously-allow-all-builds=true\n").some((p) => p.includes(".npmrc")),
+    );
+    assert.ok(
+      checkNpmrcPolicy("minimum-release-age-exclude=*\n").some((p) => p.includes(".npmrc")),
+    );
+  });
+
   it("requires a Renovate minimum age", () => {
     assert.deepEqual(checkRenovatePolicy(JSON.stringify({ minimumReleaseAge: "3 days" })), []);
     assert.equal(checkRenovatePolicy("{}").length, 1);
+  });
+
+  it("rejects privileged triggers and accepts the allow-list", () => {
+    const good = {
+      on: { pull_request: null, push: null },
+      permissions: { contents: "read" },
+      jobs: {},
+    };
+    assert.deepEqual(checkWorkflow("ci.yml", JSON.stringify(good)), []);
+    for (const trigger of [
+      join("pull_request", "_target"),
+      join("work", "flow_run"),
+      join("issue", "_comment"),
+      join("pull_request", "_review"),
+      join("pull_request_review", "_comment"),
+      join("discussion", "_comment"),
+    ]) {
+      const problems = checkWorkflow(
+        "ci.yml",
+        JSON.stringify({ on: trigger, permissions: { contents: "read" }, jobs: {} }),
+      );
+      assert.ok(
+        problems.some((p) => p.includes(trigger)),
+        `expected ${trigger} to be rejected: ${problems.join("\n")}`,
+      );
+    }
   });
 
   it("rejects pull_request_target, loose permissions and unpinned actions", () => {

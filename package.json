@@ -24,8 +24,6 @@
     "format": "biome format --write .",
     "contract": "pnpm --filter @osv/contract contract",
     "check": "node scripts/check-builder-independence.mjs && node scripts/check-supply-chain.mjs",
-    "lint:arch": "node scripts/check-arch.mjs",
-    "lint:arch:test": "node --test scripts/check-arch.test.mjs",
     "parity:generate": "node scripts/parity.mjs generate",
     "parity:check": "node scripts/parity.mjs check",
     "test:parity": "node --test scripts/*.test.mjs"

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Supply-chain policy (threat model C-SUPPLY; R9 AT-73): a reviewed build-script
 // allow-list, a minimum release age in pnpm and Renovate, and workflows that pin every
-// action by commit SHA, default to read-only permissions and never use
-// `pull_request_target`.
+// action by commit SHA, default to read-only permissions and run only on
+// allow-listed triggers.
 import { readdirSync } from "node:fs";
 import { parse } from "yaml";
 import { isMain, readText, report, repoTextFiles } from "./lib/repo.mjs";
@@ -11,9 +11,41 @@ import { isMain, readText, report, repoTextFiles } from "./lib/repo.mjs";
 export const REVIEWED_BUILDS = ["esbuild", "workerd"];
 export const MIN_RELEASE_AGE_MINUTES = 1440;
 
+/** Triggers that run in a safe context. Everything else is rejected. */
+export const ALLOWED_TRIGGERS = [
+  "pull_request",
+  "push",
+  "merge_group",
+  "schedule",
+  "workflow_dispatch",
+];
+
+/** pnpm settings that control install scripts or release age (workspace + package.json). */
+const PNPM_POLICY_KEYS = [
+  "onlyBuiltDependencies",
+  "neverBuiltDependencies",
+  "onlyBuiltDependenciesFile",
+  "dangerouslyAllowAllBuilds",
+  "minimumReleaseAge",
+  "minimumReleaseAgeExclude",
+  "strictDepBuilds",
+];
+
+/** Normalized .npmrc keys for the same settings (kebab-case, no separators). */
+const NPMRC_POLICY_KEYS = new Set(
+  PNPM_POLICY_KEYS.map((k) => k.toLowerCase().replace(/[-_.]/g, "")),
+);
+
 export function checkPnpmPolicy(workspaceYaml) {
   const ws = parse(workspaceYaml ?? "") ?? {};
   const builds = ws.onlyBuiltDependencies;
+  const ageExclude = ws.minimumReleaseAgeExclude;
+  const ageExcludeProblems =
+    ageExclude === undefined
+      ? []
+      : !Array.isArray(ageExclude) || ageExclude.some((n) => !REVIEWED_BUILDS.includes(n))
+        ? ['"*" or unreviewed entries in minimumReleaseAgeExclude bypass the release age']
+        : [];
   return [
     !(ws.minimumReleaseAge >= MIN_RELEASE_AGE_MINUTES) &&
       `minimumReleaseAge must be >= ${MIN_RELEASE_AGE_MINUTES}`,
@@ -22,9 +54,52 @@ export function checkPnpmPolicy(workspaceYaml) {
     ...(builds ?? []).map(
       (n) => !REVIEWED_BUILDS.includes(n) && `"${n}" may run build scripts unreviewed`,
     ),
+    ws.dangerouslyAllowAllBuilds !== undefined &&
+      ws.dangerouslyAllowAllBuilds !== false &&
+      "dangerouslyAllowAllBuilds must not be enabled",
+    ws.onlyBuiltDependenciesFile !== undefined &&
+      "onlyBuiltDependenciesFile must not be used; list builds in onlyBuiltDependencies",
+    ...ageExcludeProblems,
   ]
     .filter(Boolean)
     .map((p) => `pnpm-workspace.yaml: ${p}`);
+}
+
+/** The root package.json must not carry pnpm build/age keys; the workspace owns them. */
+export function checkPnpmPackagePolicy(packageJsonText) {
+  if (packageJsonText == null) return [];
+  let json;
+  try {
+    json = JSON.parse(packageJsonText);
+  } catch {
+    return ["package.json: invalid JSON"];
+  }
+  const pnpm = json?.pnpm;
+  if (pnpm == null) return [];
+  return PNPM_POLICY_KEYS.filter((k) => pnpm[k] !== undefined).map(
+    (k) => `package.json: pnpm.${k} must live in pnpm-workspace.yaml, not package.json`,
+  );
+}
+
+/** A repo .npmrc must not carry pnpm build/age keys; the workspace owns them. */
+export function checkNpmrcPolicy(npmrcText) {
+  if (npmrcText == null) return [];
+  const problems = [];
+  for (const line of npmrcText.split("\n")) {
+    const stripped = line.split("#")[0].trim();
+    if (!stripped) continue;
+    const key = stripped
+      .split(/[\s=:]+/)[0]
+      .trim()
+      .toLowerCase()
+      .replace(/[-_.]/g, "");
+    if (NPMRC_POLICY_KEYS.has(key)) {
+      problems.push(
+        `.npmrc: ${stripped.split(/[\s=:]+/)[0].trim()} must live in pnpm-workspace.yaml`,
+      );
+    }
+  }
+  return problems;
 }
 
 export function checkRenovatePolicy(renovateJson) {
@@ -43,7 +118,11 @@ export function checkWorkflow(path, text) {
   const problems = [];
   const on = wf.on ?? {};
   const triggers = typeof on === "string" ? [on] : Array.isArray(on) ? on : Object.keys(on);
-  if (triggers.includes("pull_request_target")) problems.push(`${path}: uses pull_request_target`);
+  for (const trigger of triggers) {
+    if (!ALLOWED_TRIGGERS.includes(trigger)) {
+      problems.push(`${path}: trigger "${trigger}" is not allow-listed`);
+    }
+  }
   if (JSON.stringify(wf.permissions) !== '{"contents":"read"}') {
     problems.push(`${path}: top-level permissions must be exactly "contents: read"`);
   }
@@ -79,6 +158,8 @@ if (isMain(import.meta.url)) {
   );
   report("supply-chain", [
     ...checkPnpmPolicy(readText("pnpm-workspace.yaml") ?? ""),
+    ...checkPnpmPackagePolicy(readText("package.json")),
+    ...checkNpmrcPolicy(readText(".npmrc")),
     ...checkRenovatePolicy(readText("renovate.json")),
     ...workflows.flatMap((f) => checkWorkflow(`${dir}/${f}`, readText(`${dir}/${f}`) ?? "")),
     ...actions.flatMap((f) => checkPins(f.path, parse(f.text))),

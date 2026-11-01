@@ -37,6 +37,9 @@ jobs:
         run: pnpm --filter @osv/lab exec playwright-core install --with-deps chromium
       - name: Scenario 1 against local OSV
         run: xvfb-run -a -s "-screen 0 1280x900x24" pnpm lab run --target osv --out "$RUNNER_TEMP/lab"
+      - name: Desktop log on failure
+        if: failure()
+        run: tail -n 60 "$RUNNER_TEMP"/lab/*/LNX/desktop.log || true
       - name: Summary
         if: always()
         run: cat "$RUNNER_TEMP/lab/report.md" >> "$GITHUB_STEP_SUMMARY" || true
@@ -51,6 +54,7 @@ jobs:
             ${{ runner.temp }}/lab/*/*/*.png
             ${{ runner.temp }}/lab/*/*/*.txt
             ${{ runner.temp }}/lab/*/*/*.json
+            ${{ runner.temp }}/lab/*/*/*.log
           retention-days: 14
 
   kvm-probe:

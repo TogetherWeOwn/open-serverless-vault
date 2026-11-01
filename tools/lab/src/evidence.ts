@@ -72,13 +72,14 @@ export function judge(
   const checks: Check[] = [];
   const s = client.state;
 
-  const uiSaved = client.ui
-    ? client.ui.savedToast && client.ui.regionLabel === "self-hosted"
-    : true;
-  const cliSaved = client.cli ? client.cli.savedServer : true;
+  // The CLI is judged on its commands, every other family on its UI; a missing result fails.
+  const isCli = client.family === "CLI";
+  const clientSaved = isCli
+    ? client.cli?.savedServer === true
+    : client.ui?.savedToast === true && client.ui.regionLabel === "self-hosted";
   checks.push({
     id: "saved",
-    pass: s.baseUrl === target.url && uiSaved && cliSaved,
+    pass: s.baseUrl === target.url && clientSaved,
     detail: `client state base URL ${JSON.stringify(s.baseUrl)}${client.ui ? `; UI toast ${client.ui.savedToast}, selector shows ${JSON.stringify(client.ui.regionLabel)}` : ""}${client.cli ? `; \`bw config server\` saved ${client.cli.savedServer}` : ""}`,
   });
 
@@ -101,12 +102,14 @@ export function judge(
   const identityHits = identityPath
     ? mine.filter((e) => e.path.startsWith(`${identityPath}/`))
     : [];
-  const uiSignIn = client.ui ? client.ui.signInStep : true;
+  const clientSignIn = isCli ? client.cli !== undefined : client.ui?.signInStep === true;
   checks.push({
     id: "signIn",
     pass:
-      identityBase?.startsWith(`${target.url}/`) === true && identityHits.length > 0 && uiSignIn,
-    detail: `identity URL ${JSON.stringify(identityBase)}; first identity request ${identityHits[0] ? `${identityHits[0].method} ${identityHits[0].path} -> ${identityHits[0].status}` : "none"}${client.ui ? `; master-password step shown ${client.ui.signInStep}` : `; \`bw login\` exit ${client.cli?.loginExit}`}`,
+      identityBase?.startsWith(`${target.url}/`) === true &&
+      identityHits.length > 0 &&
+      clientSignIn,
+    detail: `identity URL ${JSON.stringify(identityBase)}; first identity request ${identityHits[0] ? `${identityHits[0].method} ${identityHits[0].path} -> ${identityHits[0].status}` : "none"}${isCli ? `; \`bw login\` exit ${client.cli?.loginExit}` : `; master-password step shown ${client.ui?.signInStep ?? false}`}`,
   });
 
   const allOnTarget = resolved.every(

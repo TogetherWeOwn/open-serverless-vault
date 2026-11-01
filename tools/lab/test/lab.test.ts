@@ -129,6 +129,18 @@ describe("scenario 1 verdict", () => {
     expect(check(judge(target, cliRun(), "2026.10.1", log, broken), "resolve")).toBe(false);
   });
 
+  it("fails a UI client that has no UI result, whatever the log shows", () => {
+    const log = [
+      entry("/api/config", "GET", 200, "desktop"),
+      entry("/identity/accounts/prelogin/password", "POST", 200, "desktop"),
+    ];
+    const { cli: _cli, ...rest } = cliRun();
+    const desktop: ClientRun = { ...rest, family: "LNX", clientName: "desktop" };
+    const cell = judge(target, desktop, "2026.10.1", log, resolvedOk);
+    expect(check(cell, "saved")).toBe(false);
+    expect(check(cell, "signIn")).toBe(false);
+  });
+
   it("reports a client error as a failed run check", () => {
     const run = { ...cliRun(), error: "boom" };
     const cell = judge(target, run, "2026.10.1", [], resolvedOk);

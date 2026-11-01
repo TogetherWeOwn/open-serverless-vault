@@ -287,7 +287,12 @@ export async function runDesktop(
     out.error = firstLine(err);
   } finally {
     const logs = spawnSync("docker", ["logs", name], { encoding: "utf8" });
-    writeFileSync(join(dir, "desktop.log"), `${logs.stdout}${logs.stderr}`);
+    const state = spawnSync(
+      "docker",
+      ["inspect", "--format", "container {{.State.Status}}, exit {{.State.ExitCode}}", name],
+      { encoding: "utf8" },
+    );
+    writeFileSync(join(dir, "desktop.log"), `${logs.stdout}${logs.stderr}\n${state.stdout}`);
     spawnSync("docker", ["rm", "--force", name], { stdio: "ignore" });
   }
   writeFileSync(join(dir, "client-state.json"), `${JSON.stringify(out.state, null, 2)}\n`);

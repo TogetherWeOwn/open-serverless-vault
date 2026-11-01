@@ -10,4 +10,6 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 1000 --non-unique lab
 USER lab
-ENTRYPOINT ["xvfb-run", "-a", "-s", "-screen 0 1280x900x24"]
+# Host networking shares the abstract X socket namespace with the host, where the lab's
+# own xvfb-run usually holds :99. Start from :150 so the two servers never collide.
+ENTRYPOINT ["xvfb-run", "-a", "-n", "150", "-s", "-screen 0 1280x900x24"]

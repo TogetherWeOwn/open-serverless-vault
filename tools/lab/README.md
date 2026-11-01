@@ -3,11 +3,11 @@
 Unmodified official Bitwarden clients driven against local OSV and the oracle on Linux,
 at $0. M1 covers scenario 1 ("Initial connection") on three client families:
 
-| Family | Client | How it is driven |
-| ------ | ------ | ---------------- |
-| CLI | `bw` standalone binary | Scripted: `bw config server`, `bw status`, `bw login` |
-| CHR | Chrome extension, unpacked `dist-chrome` zip | Playwright's Chromium with the extension loaded; the popup is opened in a tab |
-| LNX | Linux desktop, AppImage | Extracted and run in a container under Xvfb, driven by Playwright over the Chrome DevTools Protocol |
+| Family | Client                                       | How it is driven                                                                                    |
+| ------ | -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| CLI    | `bw` standalone binary                       | Scripted: `bw config server`, `bw status`, `bw login`                                               |
+| CHR    | Chrome extension, unpacked `dist-chrome` zip | Playwright's Chromium with the extension loaded; the popup is opened in a tab                       |
+| LNX    | Linux desktop, AppImage                      | Extracted and run in a container under Xvfb, driven by Playwright over the Chrome DevTools Protocol |
 
 ## The client set (BCS-1)
 
@@ -54,12 +54,12 @@ evidence. It logs metadata only: method, path, status, origin, user agent and th
 A cell passes on client behaviour plus server-side evidence, never on an HTTP status
 alone:
 
-| Check | Client side | Server side |
-| ----- | ----------- | ----------- |
-| `saved` | The client's own state holds the target as its self-hosted base URL. In the UI clients, the "Environment URLs saved" toast appears and the selector reads "self-hosted". In the CLI, `bw config server` saves it | — |
-| `config` | The client cached the target's config (`version`, `server.name`, `environment`) | The request log shows this client (by `Bitwarden-Client-Name` and version) doing `GET /api/config` with a 200 |
-| `signIn` | The UI clients reach the master-password step. The CLI attempts a login | The client's first identity request goes to the identity URL the target advertised |
-| `resolve` | — | Every URL in the config the client cached is on the target and answers over TLS. Any status below 500 counts; a connection or TLS error does not |
+| Check     | Client side                                                                                                                                                                                                      | Server side                                                                                                                                      |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `saved`   | The client's own state holds the target as its self-hosted base URL. In the UI clients, the "Environment URLs saved" toast appears and the selector reads "self-hosted". In the CLI, `bw config server` saves it | —                                                                                                                                                |
+| `config`  | The client cached the target's config (`version`, `server.name`, `environment`)                                                                                                                                  | The request log shows this client (by `Bitwarden-Client-Name` and version) doing `GET /api/config` with a 200                                    |
+| `signIn`  | The UI clients reach the master-password step. The CLI attempts a login                                                                                                                                          | The client's first identity request goes to the identity URL the target advertised                                                               |
+| `resolve` | —                                                                                                                                                                                                                | Every URL in the config the client cached is on the target and answers over TLS. Any status below 500 counts; a connection or TLS error does not |
 
 Evidence per cell (`<target>/<family>/`): numbered screenshots of each UI step, or
 `transcript.txt` for the CLI; `client-state.json`; and `cdp-version.json` plus
@@ -94,5 +94,10 @@ none is created.
   `POST /identity/accounts/prelogin/password`. It is not in the M1 route slice, so OSV
   answers 404 and the clients fall through to the master-password step anyway. The
   oracle answers 200.
-- **R3 Q4 (KVM on hosted runners):** see the `kvm-probe` job in
-  `.github/workflows/lab.yml` and the answer recorded below.
+- **R3 Q4 (KVM on hosted runners): yes.** On a standard GitHub-hosted `ubuntu-latest`
+  runner (image `ubuntu26` 20261026.180.1, this private repo, 2026-11-01), `/dev/kvm`
+  is present (`crw-rw---- root:kvm`; the job opens it to the runner user with the udev
+  rule GitHub documents). The Android emulator's `-accel-check` reports "KVM (version 12)
+  is installed and usable". The emulator itself is not on the image, so the job installs
+  it with `sdkmanager`. The `kvm-probe` job in `.github/workflows/lab.yml` repeats the
+  check. The M2 Android lane can use hosted runners; no extra runner is needed.

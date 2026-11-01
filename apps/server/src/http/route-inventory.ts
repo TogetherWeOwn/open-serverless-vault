@@ -29,8 +29,9 @@ export const ROUTE_INVENTORY: readonly RouteAuthEntry[] = [
 ];
 
 /**
- * Completeness gate. `false` while only the scaffold router exists: the test
- * verifies listed routes but tolerates unlisted ones. The authentication
- * framework card flips this to `true` and nothing else changes.
+ * Completeness gate. `true` since the authentication framework landed: the
+ * test verifies listed routes and rejects any served route the inventory
+ * does not declare. Every route is registered through `registerRoute`,
+ * which is the only way to serve one.
  */
-export const INVENTORY_STRICT = false;
+export const INVENTORY_STRICT = true;

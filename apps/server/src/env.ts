@@ -16,4 +16,6 @@ export interface Env {
   KEYROT_WF: Workflow;
   RL_GLOBAL: RateLimit;
   RL_CLIENT: RateLimit;
+  /** ADR-008 root secret (root format `<kid>.<key>`); Worker secret, never in repo. */
+  JWT_KEY_WRAP?: string;
 }

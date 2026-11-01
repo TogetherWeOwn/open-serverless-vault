@@ -51,6 +51,62 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm test
 
+  docker-profile:
+    # M1-12: the evaluation profile (A1 §5.7) builds, serves the M1 slice, and
+    # keeps D1 state across a restart and a down/up cycle. The M1 slice serves
+    # /alive only, so no app route writes to storage yet: the job writes a real
+    # row itself through the same local D1 path the entrypoint migrates, then
+    # reads it back after each cycle. R2 and DO stores live in the same
+    # osv-data volume (same persistence mechanism) but no M1 route writes to
+    # them yet; content verification for those bindings lands with the first
+    # routes that use them.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and start the evaluation profile
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Serve the M1 slice
+        run: curl -fsS http://127.0.0.1:8787/alive
+      - name: D1 schema is applied on boot
+        # The entrypoint runs `wrangler d1 migrations apply` before `wrangler
+        # dev`; listing from the same --persist-to dir must show 0001 applied.
+        run: |
+          out="$(docker compose exec -T osv npx wrangler d1 migrations list DB --local --persist-to /data/miniflare)"
+          echo "$out"
+          # `migrations list` prints only unapplied files ("Migrations to be
+          # applied:") or "No migrations to apply!" when clean.
+          echo "$out" | grep -q "No migrations to apply" || {
+            echo "expected 0001_initial.sql to be applied on boot"; exit 1;
+          }
+      - name: State persists across restart and recreate
+        run: |
+          # config_overrides is a real app table (0001_initial.sql): inserting
+          # proves the schema is applied, not just that files exist. Byte-
+          # comparing store files cannot prove this: Miniflare pre-creates
+          # empty files on boot. Only the query rows are compared: the --json
+          # envelope carries a timing-dependent meta.duration.
+          readback() {
+            docker compose exec -T osv npx wrangler d1 execute DB \
+              --local --persist-to /data/miniflare --json --command "$1" \
+            | node -e "let s='';process.stdin.on('data',(d)=>(s+=d)).on('end',()=>{try{console.log(JSON.stringify(JSON.parse(s.slice(s.indexOf('['),s.lastIndexOf(']')+1))[0].results))}catch(e){console.error('unparsable d1 output: '+s);process.exit(1)}})"
+          }
+          readback "INSERT OR REPLACE INTO config_overrides (key, value, updated_at) VALUES ('ci_persistence_probe', 'probe-value-1', 1761984000000000)"
+          before="$(readback "SELECT value FROM config_overrides WHERE key = 'ci_persistence_probe'")"
+          test "$before" = '[{"value":"probe-value-1"}]'
+          docker compose restart osv
+          docker compose up -d --wait --wait-timeout 180
+          curl -fsS http://127.0.0.1:8787/alive
+          test "$(readback "SELECT value FROM config_overrides WHERE key = 'ci_persistence_probe'")" = "$before"
+          docker compose down
+          docker compose up -d --wait --wait-timeout 180
+          curl -fsS http://127.0.0.1:8787/alive
+          test "$(readback "SELECT value FROM config_overrides WHERE key = 'ci_persistence_probe'")" = "$before"
+      - name: Tear down the profile
+        if: always()
+        run: docker compose down -v
+
   migrations:
     # Rule-3 pin gate plus the real wrangler apply path, both --local only.
     # fetch-depth: 0 so the check can read the merge-base manifest on origin/main.
@@ -82,6 +138,18 @@ jobs:
           name: contract-report
           path: ${{ runner.temp }}/contract
           retention-days: 14
+
+  parity:
+    # Parity matrix (parity/README.md): matrix.json schema, MATRIX.md regenerated
+    # in sync, and every feature ID cited by a test exists. Then the checker's tests.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm parity:check
+      - run: pnpm test:parity
 
   builder-independence:
     runs-on: ubuntu-latest

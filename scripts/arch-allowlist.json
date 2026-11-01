@@ -11,7 +11,7 @@
     {
       "file": "apps/server/src/auth/keys.ts",
       "pattern": "decrypt|decipher|unwrapkey|_open\\b",
-      "line": 203,
+      "line": 207,
       "justification": "ADR-008 server-secrets only: AES-256-GCM open of server_keys private halves under the JWT_KEY_WRAP sub-key. Never user, org, cipher, attachment or Send key material.",
       "reviewedBy": "S0 review of ADR-008"
     }

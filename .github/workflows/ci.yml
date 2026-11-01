@@ -9,6 +9,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Manual fallback: pull_request events occasionally fail to schedule (observed on
+  # PR #7), so an allow-listed dispatch trigger lets anyone re-run CI on a branch.
+  workflow_dispatch:
 
 permissions:
   contents: read

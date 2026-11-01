@@ -66,8 +66,12 @@ owns the client scenarios, this profile only serves them.
 ## For CI
 
 The `docker-profile` CI job builds this file, waits for the healthcheck,
-serves the slice, then proves persistence by snapshotting the D1/R2/DO store
-files, restarting, running `down`/`up`, and comparing. See
+serves the slice, then proves persistence with real data: it asserts the boot
+migration applied (`migrations list` shows nothing pending), writes a probe
+row to a real app table, and reads it back after a restart and after
+`down`/`up`. R2 and DO stores ride the same volume but no M1 route writes to
+them yet, so the job does not claim their contents persist — that check lands
+with the first routes that use those bindings. See
 `.github/workflows/ci.yml` and `docs/ci.md`.
 
 ## Troubleshooting
@@ -77,7 +81,10 @@ files, restarting, running `down`/`up`, and comparing. See
   published mapping, the container listener and the healthcheck all follow
   `$PORT` together (see `compose.yaml`).
 - **Stale state after pulling new migrations**: `docker compose down -v` and
-  start fresh; local Miniflare applies `apps/server/migrations/` on boot.
+  start fresh. The entrypoint applies `apps/server/migrations/` on every boot
+  (`wrangler d1 migrations apply` before `wrangler dev` — `wrangler dev`
+  itself never runs migrations); forward-only local state that cannot follow a
+  rewritten history needs a fresh volume.
 - **Lost setup token**: it is printed only on first start. If you missed it,
   reset state (above) to generate a new one.
 - **Rebuilding after dependency changes**: `docker compose up --build`

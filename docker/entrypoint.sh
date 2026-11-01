@@ -26,6 +26,13 @@ set -a
 . "$SECRETS_FILE"
 set +a
 
+# `wrangler dev` does not run D1 migrations itself: apply any pending local
+# migrations to the persisted Miniflare state before booting, so the Worker
+# serves the schema in apps/server/migrations/. Same --persist-to directory as
+# the dev server below, so both resolve the same local D1 database. CI=true
+# (Dockerfile) keeps the confirm step non-interactive; a no-op when applied.
+npx wrangler d1 migrations apply DB --local --persist-to "$PERSIST_DIR"
+
 exec npx wrangler dev \
   --ip 0.0.0.0 \
   --port "$PORT" \

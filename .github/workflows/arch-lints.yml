@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Architecture boundary lints: A1 §1.3 dependency rules, no direct DB/storage
+# access, no withSession/BEGIN, presigned-URL and policy-purity rules, the
+# AN-ZK-02 no-decrypt-path rule, and the route auth-class inventory test.
+name: arch-lints
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  arch-lints:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Setup pnpm
+        uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Architecture boundary + no-decrypt-path lint
+        run: node scripts/check-arch.mjs
+      - name: Route auth-class inventory test
+        run: pnpm --filter @osv/server exec vitest run test/route-inventory.test.ts

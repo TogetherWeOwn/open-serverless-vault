@@ -6,23 +6,23 @@ Baseline: Vaultwarden 1.37.4 (`7c188967`). 177 feature rows, 14 deviation rows. 
 
 ## Status by domain
 
-| Domain | Rows | Not researched | Specified | In development |
-|---|---|---|---|---|
-| `OSV-VAULT` Personal vault items and operations | 28 |  | 28 |  |
-| `OSV-AUTH` Auth: accounts, sessions, devices | 25 |  | 25 |  |
-| `OSV-MFA` Auth: two-factor (MFA) | 9 |  | 9 |  |
-| `OSV-CRYPTO` Crypto and keys | 13 |  | 13 |  |
-| `OSV-ORG` Orgs, collections, groups, roles, policies | 27 |  | 27 |  |
-| `OSV-EA` Emergency access | 8 | 1 | 7 |  |
-| `OSV-SEND` Send | 6 |  | 6 |  |
-| `OSV-NOTIF` Notifications and push | 6 | 1 | 5 |  |
-| `OSV-WEB` Web vault (client-side features) | 13 |  | 13 |  |
-| `OSV-ADMIN` Admin | 8 |  | 8 |  |
-| `OSV-EMAIL` Email | 4 |  | 4 |  |
-| `OSV-IMPEX` Import/export | 18 | 3 | 15 |  |
-| `OSV-BACKUP` Backup | 4 | 1 | 3 |  |
-| `OSV-CONFIG` Config and feature flags | 8 |  | 7 | 1 |
-| **Total** | **177** | 6 | 170 | 1 |
+| Domain | Rows | Not researched | Specified | In development | Integration-tested |
+|---|---|---|---|---|---|
+| `OSV-VAULT` Personal vault items and operations | 28 |  | 28 |  |  |
+| `OSV-AUTH` Auth: accounts, sessions, devices | 25 |  | 25 |  |  |
+| `OSV-MFA` Auth: two-factor (MFA) | 9 |  | 9 |  |  |
+| `OSV-CRYPTO` Crypto and keys | 13 |  | 13 |  |  |
+| `OSV-ORG` Orgs, collections, groups, roles, policies | 27 |  | 27 |  |  |
+| `OSV-EA` Emergency access | 8 | 1 | 7 |  |  |
+| `OSV-SEND` Send | 6 |  | 6 |  |  |
+| `OSV-NOTIF` Notifications and push | 6 | 1 | 5 |  |  |
+| `OSV-WEB` Web vault (client-side features) | 13 |  | 12 |  | 1 |
+| `OSV-ADMIN` Admin | 8 |  | 8 |  |  |
+| `OSV-EMAIL` Email | 4 |  | 4 |  |  |
+| `OSV-IMPEX` Import/export | 18 | 3 | 15 |  |  |
+| `OSV-BACKUP` Backup | 4 | 1 | 3 |  |  |
+| `OSV-CONFIG` Config and feature flags | 8 |  | 1 | 1 | 6 |
+| **Total** | **177** | 6 | 163 | 1 | 7 |
 
 Baseline parity and current-release parity are separate measures. Rows by `parity_measure`: `baseline-1.37.4` 177.
 
@@ -30,16 +30,16 @@ Baseline parity and current-release parity are separate measures. Rows by `parit
 
 | ID | Name | Status now | Target | Owner | Tests | Note |
 |---|---|---|---|---|---|---|
-| `OSV-WEB-001` | Web vault hosting and security headers | Specified | Integration-tested | Software Engineer 1 | 0 | Placeholder vault shell; the real vault starts in M2 |
+| `OSV-WEB-001` | Web vault hosting and security headers | Integration-tested | Integration-tested | Software Engineer 1 | 1 | Placeholder vault shell; the real vault starts in M2 |
 | `OSV-ADMIN-001` | Admin authentication | Specified | Integration-tested | Software Engineer 1 | 0 | Intended deviation OSV-DELTA-001 |
 | `OSV-ADMIN-007` | Diagnostics and support string | Specified | Integration-tested | Software Engineer 1 | 0 | Subset: what exists in M1 |
-| `OSV-CONFIG-001` | Server config endpoint for clients | Specified | Client-verified | Software Engineer 1 | 0 | R3 scenario 1 (initial connection) |
-| `OSV-CONFIG-002` | Experimental client feature flags | Specified | Integration-tested | Software Engineer 1 | 0 | Server side only |
-| `OSV-CONFIG-003` | Liveness, time and version endpoints | Specified | Client-verified | Software Engineer 1 | 0 |  |
-| `OSV-CONFIG-004` | DOMAIN (origin and path prefix) | Specified | Integration-tested | Software Engineer 1 | 0 |  |
-| `OSV-CONFIG-005` | Config precedence and validation | Specified | Integration-tested | Software Engineer 1 | 0 |  |
+| `OSV-CONFIG-001` | Server config endpoint for clients | Integration-tested | Client-verified | Software Engineer 1 | 1 | R3 scenario 1 (initial connection) |
+| `OSV-CONFIG-002` | Experimental client feature flags | Integration-tested | Integration-tested | Software Engineer 1 | 1 | Server side only |
+| `OSV-CONFIG-003` | Liveness, time and version endpoints | Integration-tested | Client-verified | Software Engineer 1 | 1 |  |
+| `OSV-CONFIG-004` | DOMAIN (origin and path prefix) | Integration-tested | Integration-tested | Software Engineer 1 | 1 |  |
+| `OSV-CONFIG-005` | Config precedence and validation | Integration-tested | Integration-tested | Software Engineer 1 | 1 |  |
 | `OSV-CONFIG-006` | Scheduled jobs | In development | Implemented | Software Engineer 1 | 0 | Framework only; parity jobs land with their features |
-| `OSV-CONFIG-008` | Client onboarding suppression | Specified | Integration-tested | Software Engineer 1 | 0 |  |
+| `OSV-CONFIG-008` | Client onboarding suppression | Integration-tested | Integration-tested | Software Engineer 1 | 1 |  |
 
 ## Intended deviations (Δ parity)
 
@@ -232,7 +232,7 @@ Columns not shown take these values on every row unless the row says otherwise: 
 
 | ID | Name | Side | Scope | Status | Ev | Owner | Tests | Security | Measure | UX | Δ | Depends on | API endpoints (candidate) | Expected behaviour | Authorization | Crypto | Known limitations | Sources |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `OSV-WEB-001` | Web vault hosting and security headers | S | in (OD-4) | Specified | V | Software Engineer 1 | none | Not started | baseline-1.37.4 | — | — | — | GET /, /index.html, /<path>, /app-id.json, /.well-known/apple-app-site-association, /vw_static/* | VW serves a patched build of the official Bitwarden web vault (v2026.7.0) with a strict CSP. OSV serves its own vault (brief §15) and must keep app-id.json and the Apple association file for the clients | Anonymous (static) | Build integrity is part of the trust boundary (brief §15) | — | SRC api/web.rs; ENV WEB_VAULT_ENABLED, ALLOWED_IFRAME_ANCESTORS, ALLOWED_CONNECT_SRC; RN-1.37.0 #7191; docker/DockerSettings.yaml (vault v2026.7.0) |
+| `OSV-WEB-001` | Web vault hosting and security headers | S | in (OD-4) | Integration-tested | V | Software Engineer 1 | integration: `apps/server/test/first-contact.test.ts` | Not started | baseline-1.37.4 | — | — | — | GET /, /index.html, /<path>, /app-id.json, /.well-known/apple-app-site-association, /vw_static/* | VW serves a patched build of the official Bitwarden web vault (v2026.7.0) with a strict CSP. OSV serves its own vault (brief §15) and must keep app-id.json and the Apple association file for the clients | Anonymous (static) | Build integrity is part of the trust boundary (brief §15) | — | SRC api/web.rs; ENV WEB_VAULT_ENABLED, ALLOWED_IFRAME_ANCESTORS, ALLOWED_CONNECT_SRC; RN-1.37.0 #7191; docker/DockerSettings.yaml (vault v2026.7.0) |
 | `OSV-WEB-002` | Login, registration, unlock, lock and logout UI | C | in | Specified | V | unassigned | none | Not started | baseline-1.37.4 | WV-01, WV-02, WV-03, WV-10, WV-11, WV-12 | — | OSV-AUTH-001, OSV-AUTH-002, OSV-AUTH-003, OSV-AUTH-004, OSV-AUTH-005, OSV-CRYPTO-001, OSV-CRYPTO-002, OSV-CRYPTO-003, OSV-CRYPTO-004 | — | Client-side key derivation and unlock. Keys are held in memory only | — | Client KDF + decryption | — | brief §15; WIKI Home |
 | `OSV-WEB-003` | Vault browsing: search, filter and sort | C | in | Specified | V | unassigned | none | Not started | baseline-1.37.4 | WV-16, WV-17, WV-18 | — | OSV-VAULT-020 | — | Done entirely on decrypted data in the client | — | — | — | brief §7 ('no plaintext server-side search') |
 | `OSV-WEB-004` | Item editor for every type (custom fields, URIs and match rules, reprompt, favourites, folders, clone, move, archive, trash) | C | in | Specified | U | unassigned | none | Not started | baseline-1.37.4 | WV-19, WV-20, WV-21, WV-22, WV-23, WV-24, WV-25, WV-26, WV-27, WV-36 | — | OSV-VAULT-001, OSV-VAULT-002, OSV-VAULT-003, OSV-VAULT-004, OSV-VAULT-005, OSV-VAULT-006, OSV-VAULT-007, OSV-VAULT-008, OSV-VAULT-009, OSV-VAULT-010, OSV-VAULT-011, OSV-VAULT-012, OSV-VAULT-013, OSV-VAULT-014, OSV-VAULT-015 | — | Clone is done in the client by creating a new cipher (no server route). The rest maps to VAULT rows | — | Client encryption | — | Bitwarden help: managing items |
@@ -304,11 +304,11 @@ Columns not shown take these values on every row unless the row says otherwise: 
 
 | ID | Name | Side | Scope | Status | Ev | Owner | Tests | Security | Measure | UX | Δ | Depends on | API endpoints (candidate) | Expected behaviour | Authorization | Crypto | Known limitations | Sources |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `OSV-CONFIG-001` | Server config endpoint for clients | S | in | Specified | V | Software Engineer 1 | none | Not started | baseline-1.37.4 | — | — | — | GET /api/config | Returns version (2026.6.0, used by clients for feature gating), gitHash, server name and URL, environment URLs (vault, api, identity, notifications, sso), push settings, featureStates, settings.disableUserRegistration, and communication: null | Anonymous | None | The reported version must be chosen per baseline. Clients cache it for about 1 h | SRC api/core/mod.rs @1.37.4 |
-| `OSV-CONFIG-002` | Experimental client feature flags | S | in (OD-5) | Specified | V | Software Engineer 1 | none | Not started | baseline-1.37.4 | — | — | — | (featureStates in /api/config) | Supported at the tag: pm-5594-safari-account-switching, pm-32413-multi-client-password-management, ssh-agent-v2, pm-30529-webauthn-related-origins, pm-32009-new-item-types, pm-34171-card-scanner, enable-basic-auth-response, undetermined-cipher-scenario-logic, windows-native-credential-sync. An unknown flag logs a warning at startup and blocks saving in the admin panel | Admin config | None | Which flags VW always switches on is UNVERIFIED (Q10) | ENV EXPERIMENTAL_CLIENT_FEATURE_FLAGS lines 389–403; SRC config.rs |
-| `OSV-CONFIG-003` | Liveness, time and version endpoints | S | in | Specified | V | Software Engineer 1 | none | Not started | baseline-1.37.4 | — | — | — | GET /api/alive, GET /alive, GET /api/now, GET /api/version | Health check, server time and version string | Anonymous | None | — | SRC api/core/mod.rs, api/web.rs |
-| `OSV-CONFIG-004` | DOMAIN (origin and path prefix) | S | in | Specified | V | Software Engineer 1 | none | Not started | baseline-1.37.4 | — | — | — | (cross-cutting) | The base URL for links, WebAuthn RP ID, CORS and /api/config URLs. A path prefix is supported | — | — | — | ENV DOMAIN; RN-1.31.0 #4500 |
-| `OSV-CONFIG-005` | Config precedence and validation | S | in | Specified | V | Software Engineer 1 | none | Not started | baseline-1.37.4 | — | — | — | — | Defaults < env/.env < admin config.json. Invalid values fail at startup (for example an unknown DATABASE_URL scheme, #7061) | — | — | — | SRC config.rs; RN-1.35.0 #6229; RN-1.37.0 #7061 |
+| `OSV-CONFIG-001` | Server config endpoint for clients | S | in | Integration-tested | V | Software Engineer 1 | integration: `apps/server/test/first-contact.test.ts` | Not started | baseline-1.37.4 | — | — | — | GET /api/config | Returns version (2026.6.0, used by clients for feature gating), gitHash, server name and URL, environment URLs (vault, api, identity, notifications, sso), push settings, featureStates, settings.disableUserRegistration, and communication: null | Anonymous | None | The reported version must be chosen per baseline. Clients cache it for about 1 h | SRC api/core/mod.rs @1.37.4 |
+| `OSV-CONFIG-002` | Experimental client feature flags | S | in (OD-5) | Integration-tested | V | Software Engineer 1 | integration: `apps/server/test/first-contact.test.ts` | Not started | baseline-1.37.4 | — | — | — | (featureStates in /api/config) | Supported at the tag: pm-5594-safari-account-switching, pm-32413-multi-client-password-management, ssh-agent-v2, pm-30529-webauthn-related-origins, pm-32009-new-item-types, pm-34171-card-scanner, enable-basic-auth-response, undetermined-cipher-scenario-logic, windows-native-credential-sync. An unknown flag logs a warning at startup and blocks saving in the admin panel | Admin config | None | Which flags VW always switches on is UNVERIFIED (Q10) | ENV EXPERIMENTAL_CLIENT_FEATURE_FLAGS lines 389–403; SRC config.rs |
+| `OSV-CONFIG-003` | Liveness, time and version endpoints | S | in | Integration-tested | V | Software Engineer 1 | integration: `apps/server/test/first-contact.test.ts` | Not started | baseline-1.37.4 | — | — | — | GET /api/alive, GET /alive, GET /api/now, GET /api/version | Health check, server time and version string | Anonymous | None | — | SRC api/core/mod.rs, api/web.rs |
+| `OSV-CONFIG-004` | DOMAIN (origin and path prefix) | S | in | Integration-tested | V | Software Engineer 1 | integration: `apps/server/test/first-contact.test.ts` | Not started | baseline-1.37.4 | — | — | — | (cross-cutting) | The base URL for links, WebAuthn RP ID, CORS and /api/config URLs. A path prefix is supported | — | — | — | ENV DOMAIN; RN-1.31.0 #4500 |
+| `OSV-CONFIG-005` | Config precedence and validation | S | in | Integration-tested | V | Software Engineer 1 | integration: `apps/server/test/first-contact.test.ts` | Not started | baseline-1.37.4 | — | — | — | — | Defaults < env/.env < admin config.json. Invalid values fail at startup (for example an unknown DATABASE_URL scheme, #7061) | — | — | — | SRC config.rs; RN-1.35.0 #6229; RN-1.37.0 #7061 |
 | `OSV-CONFIG-006` | Scheduled jobs | S | in | In development | V | Software Engineer 1 | none | Not started | baseline-1.37.4 | — | — | — | — | Jobs: send purge, trash purge, incomplete 2FA, EA reminder, EA timeout, event cleanup, auth-request purge, Duo context purge, incomplete SSO auth purge. Upstream later validates the schedules at startup (CRP #7819) | System | — | Maps to Cron Triggers (R6) | ENV JOB_POLL_INTERVAL_MS + the *_SCHEDULE keys (9) |
 | `OSV-CONFIG-007` | Outbound HTTP controls | S | in | Specified | V | unassigned | none | Not started | baseline-1.37.4 | — | — | — | — | Applies to icons, HIBP, push, SSO, Duo and Yubico egress. Blocks private IPs and patterns | — | — | Worker fetch semantics differ (no DNS control, so `DNS_PREFER_IPV6` is X and OOS-34). R6 | ENV HTTP_REQUEST_BLOCK_REGEX, HTTP_REQUEST_BLOCK_NON_GLOBAL_IPS; RN-1.37.3 #7639 |
-| `OSV-CONFIG-008` | Client onboarding suppression | S | in | Specified | V | Software Engineer 1 | none | Not started | baseline-1.37.4 | — | — | — | (/api/config) | Tells clients to skip onboarding interstitials | — | — | — | ENV CLIENT_SUPPRESS_ONBOARDING |
+| `OSV-CONFIG-008` | Client onboarding suppression | S | in | Integration-tested | V | Software Engineer 1 | integration: `apps/server/test/first-contact.test.ts` | Not started | baseline-1.37.4 | — | — | — | (/api/config) | Tells clients to skip onboarding interstitials | — | — | — | ENV CLIENT_SUPPRESS_ONBOARDING |

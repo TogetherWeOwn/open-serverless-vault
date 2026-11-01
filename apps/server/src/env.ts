@@ -22,4 +22,15 @@ export interface Env {
    * verification uses the public `server_keys` set, never this secret.
    */
   JWT_KEY_WRAP?: string;
+  /**
+   * Client first-contact settings (`[vars]` in `wrangler.jsonc`). All optional:
+   * an absent var falls back to the code default (`services/config`), except
+   * `DOMAIN`, which has no default and fails closed when unset.
+   */
+  DOMAIN?: string;
+  SIGNUPS_ALLOWED?: string;
+  CLIENT_SUPPRESS_ONBOARDING?: string;
+  EXPERIMENTAL_CLIENT_FEATURE_FLAGS?: string;
+  SERVER_VERSION?: string;
+  GIT_HASH?: string;
 }

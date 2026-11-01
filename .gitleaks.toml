@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Extra gitleaks rules for this repo. The default ruleset stays on (`useDefault`);
+# add an allowlist below only with a comment naming the false positive it covers.
+[extend]
+useDefault = true

@@ -47,10 +47,16 @@ export interface VerifierRecord {
   hash: Uint8Array;
 }
 
-async function pbkdf2(
+/**
+ * Raw PBKDF2-HMAC-SHA256 via WebCrypto. Exported so the known-answer tests
+ * pin the module's own `deriveBits` path (RFC 7914 §11 vectors need 64-byte
+ * outputs; production verifiers always use `VERIFIER_HASH_BYTES`).
+ */
+export async function pbkdf2(
   passphrase: string,
   salt: Uint8Array,
   iterations: number,
+  bytes: number = VERIFIER_HASH_BYTES,
 ): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey(
     "raw",
@@ -62,7 +68,7 @@ async function pbkdf2(
   const bits = await crypto.subtle.deriveBits(
     { name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations },
     key,
-    VERIFIER_HASH_BYTES * 8,
+    bytes * 8,
   );
   return new Uint8Array(bits);
 }

@@ -68,6 +68,18 @@ describe("generateToken", () => {
 });
 
 describe("generationHash", () => {
+  // Known-answer vector: SHA-256("admin-setup-gen:v1" ‖ 0x00 ‖ canonical).
+  // This also pins the CLI-to-server agreement — scripts/admin-recover.mjs
+  // computes the same hash with node:crypto (three-update construction) and
+  // its extracted function returns this value for this input. There is no
+  // CLI runtime test because the workerd test env has no fs/child_process;
+  // the agreement was verified by executing the CLI's own function text.
+  it("matches the pinned CLI-agreement vector", async () => {
+    expect(await generationHash("0123456789ABCDEFGHJK")).toBe(
+      "45b2253978b08f28e370822a4ef4ee016713d5ea0b9434d25ece17ee1996cdd7",
+    );
+  });
+
   it("is deterministic per canonical input", async () => {
     const a = await generationHash("ABCD1234EFGH5678JKMN");
     expect(a).toBe(await generationHash("ABCD1234EFGH5678JKMN"));

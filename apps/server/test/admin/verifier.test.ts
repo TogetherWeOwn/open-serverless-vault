@@ -8,12 +8,23 @@ import {
   checkPassphraseRules,
   deriveVerifier,
   passphraseRuleCopy,
+  pbkdf2,
   VERIFIER_ALG,
   VERIFIER_HASH_BYTES,
   VERIFIER_ITERATIONS,
   VERIFIER_SALT_BYTES,
   verifyPassphrase,
 } from "../../src/auth/admin-verifier";
+
+function hex(bytes: Uint8Array): string {
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(s: string): Uint8Array {
+  const out = new Uint8Array(s.length / 2);
+  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(s.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
 
 const GOOD = "correct horse battery staple extra words here";
 
@@ -51,6 +62,43 @@ describe("pinned parameters", () => {
     expect(VERIFIER_SALT_BYTES).toBe(32);
     expect(VERIFIER_HASH_BYTES).toBe(32);
   });
+});
+
+describe("known-answer vectors", () => {
+  // RFC 7914 §11 PBKDF2-HMAC-SHA256 vectors, run through the module's own
+  // `pbkdf2` (WebCrypto `deriveBits`) path. A wrong hash, salt framing or
+  // iteration wiring fails here even though roundtrips would still pass.
+  it("matches RFC 7914 §11 (passwd/salt/c=1, 64 bytes)", async () => {
+    const out = await pbkdf2("passwd", new TextEncoder().encode("salt"), 1, 64);
+    expect(hex(out)).toBe(
+      "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783",
+    );
+  });
+
+  it("matches RFC 7914 §11 (Password/NaCl/c=80000, 64 bytes)", async () => {
+    const out = await pbkdf2("Password", new TextEncoder().encode("NaCl"), 80_000, 64);
+    expect(hex(out)).toBe(
+      "4ddcd8f60b98be21830cee5ef22701f9641a4418d04c0414aeff08876b34ab56a1d425a1225833549adb841b51c9b3176a272bdebba1d078478f62b397f33c8d",
+    );
+  }, 30_000);
+
+  // Real-parameter vector (600k iterations, salt 0x00..0x1f), computed
+  // off-platform with Python hashlib and cross-checked with node:crypto.
+  it("verifies the pinned 600k record and refuses one flipped byte", async () => {
+    const salt = new Uint8Array([...Array(32).keys()]);
+    const record = {
+      alg: VERIFIER_ALG,
+      iterations: VERIFIER_ITERATIONS,
+      salt,
+      hash: hexToBytes("613a4c3411394e24fffe6c51994307724572e574bcd98ea8cf457c64899bfbfe"),
+    };
+    await expect(verifyPassphrase("correct horse battery staple", record)).resolves.toBe(true);
+    const flipped = new Uint8Array(record.hash);
+    flipped[0] = (flipped[0] ?? 0) ^ 1;
+    await expect(
+      verifyPassphrase("correct horse battery staple", { ...record, hash: flipped }),
+    ).resolves.toBe(false);
+  }, 30_000);
 });
 
 describe("derive/verify roundtrip", () => {

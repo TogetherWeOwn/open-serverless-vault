@@ -39,6 +39,18 @@ describe("parseRoot", () => {
 });
 
 describe("sub-key and row keys", () => {
+  // Known-answer vector for the HKDF-SHA256 sub-key (zero salt, label as
+  // info), computed off-platform with Python hmac/hashlib and cross-checked
+  // with node:crypto. Pins the C-1 WebCrypto-agreement surface: a wrong salt,
+  // info framing or hash choice fails here.
+  it("matches the pinned HKDF sub-key vector", async () => {
+    const rootKey = { kid: "KAT", key: new Uint8Array([...Array(32).keys()]) };
+    const sub = await deriveSubKey(rootKey, "auth-kek:throttle-hmac:v1");
+    expect([...sub].map((b) => b.toString(16).padStart(2, "0")).join("")).toBe(
+      "1c130e5d7b76f10dab246f07941a064adf3818ae842114b50fbe5e4d362b0097",
+    );
+  });
+
   it("derives a stable 32-byte key and distinct row keys", async () => {
     const parsed = parseRoot(root().text);
     if (!parsed) throw new Error("bad test root");

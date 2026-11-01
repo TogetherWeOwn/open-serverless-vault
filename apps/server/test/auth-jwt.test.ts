@@ -8,10 +8,13 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { clearSubkeyCache, clearVerifySetCache } from "../src/auth/keys";
 import { type VerifyAccessTokenOptions, verifyAccessToken } from "../src/auth/verifier";
-import { base64urlDecode, base64urlEncode } from "../src/crypto/jwt";
+import { base64urlDecode, base64urlEncode, JwtSyntaxError } from "../src/crypto/jwt";
 import {
+  countingDb,
+  lenientBase64urlDecode,
   mintAccessToken,
   mintTestSigningKey,
+  nonCanonicalBase64url,
   resetAuthDb,
   seedServerKey,
   seedStampException,
@@ -22,6 +25,7 @@ import {
   TEST_ORIGIN,
   TEST_ROUTE,
   type TestSigningKey,
+  throwingDb,
 } from "./auth-helpers";
 
 let key: TestSigningKey;
@@ -204,6 +208,45 @@ describe("AN-JWT-05 signature integrity", () => {
     const token = await mintAccessToken({ privateKey: other.privateKey, kid: key.kid });
     expect((await verify(token)).ok).toBe(false);
   });
+
+  it("rejects a non-canonical signature encoding with the same generic failure", async () => {
+    const token = await mintAccessToken({ privateKey: key.privateKey, kid: key.kid });
+    const parts = token.split(".");
+    const signature = parts[2] ?? "";
+    const variant = `${parts[0]}.${parts[1]}.${nonCanonicalBase64url(signature)}`;
+    expect(variant).not.toBe(token);
+    // Same 256 bytes under a lenient decoder: an RS256 signature leaves 4
+    // spare bits, so each token has 16 string forms that must all fail.
+    expect(lenientBase64urlDecode(variant.split(".")[2] ?? "")).toEqual(
+      lenientBase64urlDecode(signature),
+    );
+    expect((await verify(variant)).ok).toBe(false);
+  });
+});
+
+describe("canonical base64url", () => {
+  it("round-trips canonical output and refuses non-canonical forms", () => {
+    const samples = [
+      new Uint8Array([]),
+      new Uint8Array([1]),
+      new Uint8Array([1, 2]),
+      new Uint8Array([1, 2, 3]),
+      crypto.getRandomValues(new Uint8Array(64)),
+      crypto.getRandomValues(new Uint8Array(256)),
+    ];
+    for (const bytes of samples) {
+      const encoded = base64urlEncode(bytes);
+      expect(base64urlDecode(encoded)).toEqual(bytes);
+      // Lengths that are a multiple of 4 carry no spare bits; every other
+      // length has a non-canonical twin the decoder must refuse.
+      if (encoded.length % 4 !== 0) {
+        const variant = nonCanonicalBase64url(encoded);
+        expect(variant).not.toBe(encoded);
+        expect(lenientBase64urlDecode(variant)).toEqual(bytes);
+        expect(() => base64urlDecode(variant)).toThrow(JwtSyntaxError);
+      }
+    }
+  });
 });
 
 describe("claim contract", () => {
@@ -316,5 +359,59 @@ describe("rule 1 on the primary", () => {
       sstamp: "rotated-stamp",
     });
     expect((await verify(token)).ok).toBe(false);
+  });
+});
+
+describe("CR-M1-08(d) hostile kids", () => {
+  it("rejects traversal, quote, NUL and off-shape kids with no D1 read", async () => {
+    const hostile = [
+      "../etc/passwd",
+      "../../kid",
+      "..\\..\\kid",
+      "a'b\"c",
+      "a\u0000b",
+      "",
+      "NOT-HEX-AT-ALL",
+      "ABCDEF0123456789",
+      `${key.kid}x`,
+    ];
+    for (const kid of hostile) {
+      const token = await mintAccessToken({ privateKey: key.privateKey, kid });
+      // `throwingDb` explodes on any statement: passing the call proves the
+      // rejection is CPU-only, before any key lookup.
+      const result = await verifyAccessToken({
+        database: throwingDb(),
+        origin: TEST_ORIGIN,
+        nowSec: TEST_NOW_SEC,
+        route: TEST_ROUTE,
+        token,
+      });
+      expect(result.ok, JSON.stringify(kid)).toBe(false);
+    }
+  });
+});
+
+describe("CR-M1-08(e) claim failures cost zero D1 reads", () => {
+  it("a valid signature with bad exp, nbf, iss or aud never touches D1", async () => {
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ["expired", { exp: TEST_NOW_SEC - 3600 }],
+      ["nbf in the future", { nbf: TEST_NOW_SEC + 3600 }],
+      ["wrong iss origin", { iss: "https://evil.example.test|login" }],
+      ["wrong aud", { aud: "osv-refresh" }],
+    ];
+    for (const [name, claims] of cases) {
+      const tracked = countingDb(db);
+      const token = await mintAccessToken({ privateKey: key.privateKey, kid: key.kid, claims });
+      const before = tracked.calls();
+      const result = await verifyAccessToken({
+        database: tracked.db,
+        origin: TEST_ORIGIN,
+        nowSec: TEST_NOW_SEC,
+        route: TEST_ROUTE,
+        token,
+      });
+      expect(result.ok, name).toBe(false);
+      expect(tracked.calls() - before, name).toBe(0);
+    }
   });
 });

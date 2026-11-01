@@ -202,6 +202,35 @@ export async function seedValidSession(db: D1Database): Promise<void> {
   await seedDevice(db, { userId: "user-1", identifier: "device-1" });
 }
 
+/**
+ * Flip the lowest bit of the last base64url character. When the input length
+ * leaves unused low bits (length % 4 is 2 or 3) the result decodes — under a
+ * lenient decoder — to the same bytes, but is a different, non-canonical
+ * string. Lengths that are a multiple of 4 carry no spare bits.
+ */
+export function nonCanonicalBase64url(canonical: string): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const last = canonical[canonical.length - 1] ?? "";
+  const value = alphabet.indexOf(last);
+  if (value < 0) throw new Error("test helper: not base64url");
+  const flipped = alphabet[value ^ 1] ?? "";
+  return canonical.slice(0, -1) + flipped;
+}
+
+/**
+ * Lenient base64url decode: no canonical-form check. Test helper only —
+ * proves a non-canonical variant carries the same bytes the strict decoder
+ * must refuse.
+ */
+export function lenientBase64urlDecode(input: string): Uint8Array {
+  const padded =
+    input.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (input.length % 4)) % 4);
+  const binary = atob(padded);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
 /** A handle that explodes on any statement: proves a path performs no D1 I/O. */
 export function throwingDb(): D1Database {
   const fail = (): never => {

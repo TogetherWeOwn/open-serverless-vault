@@ -33,6 +33,14 @@ export function base64urlDecode(input: string): Uint8Array {
   }
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  // Reject non-canonical encodings: when the decoded length is not a
+  // multiple of 3 bytes the final character carries unused low bits, and
+  // decoders ignore them — so several strings would decode to the same
+  // bytes (malleable wrap blobs, wrap roots and JWT signatures). Canonical
+  // output re-encodes to the identical string.
+  if (base64urlEncode(out) !== input) {
+    throw new JwtSyntaxError("bad base64url");
+  }
   return out;
 }
 

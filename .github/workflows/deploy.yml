@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Remote deploy, behind a manual dispatch only. `mode: validate` is read-only
+# (step 1 of scripts/deploy.mjs: no provisioning, no secrets); `mode: deploy`
+# runs the full eight steps against the remote account, only from `main` and
+# only under the `production` environment. Secrets arrive as masked
+# environment secrets mapped to env and are piped to wrangler over stdin —
+# they are never printed, echoed, or uploaded as artifacts.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "validate (read-only) or deploy (full remote run)"
+        type: choice
+        options: [validate, deploy]
+        default: validate
+      skip_backup:
+        description: "Skip the on-demand pre-migration backup trigger"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Validate the deploy plan (read-only, no secrets)
+        run: node scripts/deploy.mjs validate --target local
+
+  deploy:
+    needs: validate
+    if: inputs.mode == 'deploy' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Deploy to Cloudflare (full 8-step run)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ADMIN_SETUP_TOKEN: ${{ secrets.ADMIN_SETUP_TOKEN }}
+        run: >-
+          node scripts/deploy.mjs --target remote
+          ${{ inputs.skip_backup && '--skip-backup' || '' }}

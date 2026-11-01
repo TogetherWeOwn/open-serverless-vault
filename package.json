@@ -17,6 +17,8 @@
     "dev": "pnpm --filter @osv/server dev",
     "test": "pnpm -r test",
     "test:guards": "node --test \"scripts/test/*.test.mjs\"",
+    "test:deploy": "node --test scripts/deploy.test.mjs",
+    "deploy:cloudflare": "node scripts/deploy.mjs",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
     "lint:arch": "node scripts/check-arch.mjs",

@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Thin executable wrapper for the deploy tooling (see scripts/deploy.mjs).
+# `pnpm deploy:cloudflare` runs the same entrypoint.
+exec node "$(dirname "$0")/deploy.mjs" "$@"

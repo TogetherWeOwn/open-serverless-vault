@@ -1,5 +1,6 @@
 packages:
   - "apps/*"
+  - "tools/*"
 
 # Dependency lifecycle scripts run only for this allowlist.
 onlyBuiltDependencies:

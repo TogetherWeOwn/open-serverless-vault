@@ -191,10 +191,49 @@ describe("supply-chain", () => {
         p.includes("minimumReleaseAgeExclude"),
       ),
     );
-    assert.deepEqual(checkPnpmPolicy(`${base}\nminimumReleaseAgeExclude: []\n`), []);
+    assert.ok(
+      checkPnpmPolicy(`${base}\nminimumReleaseAgeExclude: []\n`).some((p) =>
+        p.includes("minimumReleaseAgeExclude"),
+      ),
+      "minimumReleaseAgeExclude is not allow-listed, even when empty",
+    );
+    assert.ok(
+      checkPnpmPolicy(`${base}\nminimumReleaseAgeExclude:\n  - esbuild\n`).some((p) =>
+        p.includes("minimumReleaseAgeExclude"),
+      ),
+      "age exemptions use a separate (empty) allow-list, not the build list",
+    );
     assert.ok(
       checkPnpmPolicy(`${base}\nonlyBuiltDependenciesFile: ./allowlist\n`).some((p) =>
         p.includes("onlyBuiltDependenciesFile"),
+      ),
+    );
+  });
+
+  it("rejects allowBuilds and any other unknown workspace key", () => {
+    const base = [
+      "packages:",
+      "  - 'apps/*'",
+      "onlyBuiltDependencies:",
+      "  - esbuild",
+      "  - workerd",
+      "minimumReleaseAge: 1440",
+      "strictDepBuilds: true",
+    ].join("\n");
+    assert.ok(
+      checkPnpmPolicy(`${base}\nallowBuilds:\n  evil: true\n`).some((p) =>
+        p.includes("allowBuilds"),
+      ),
+    );
+    assert.ok(
+      checkPnpmPolicy(`${base}\nallowBuilds:\n  esbuild: true\n`).some((p) =>
+        p.includes("allowBuilds"),
+      ),
+      "allowBuilds is not allow-listed even for reviewed packages",
+    );
+    assert.ok(
+      checkPnpmPolicy(`${base}\nsomeFuturePnpmKnob: true\n`).some((p) =>
+        p.includes("someFuturePnpmKnob"),
       ),
     );
   });
@@ -212,6 +251,11 @@ describe("supply-chain", () => {
         (p) => p.includes("minimumReleaseAgeExclude"),
       ),
     );
+    assert.ok(
+      checkPnpmPackagePolicy(JSON.stringify({ pnpm: { allowBuilds: { evil: true } } })).some((p) =>
+        p.includes("allowBuilds"),
+      ),
+    );
     assert.deepEqual(checkNpmrcPolicy(null), []);
     assert.deepEqual(checkNpmrcPolicy("registry=https://registry.npmjs.org/\n"), []);
     assert.ok(
@@ -219,6 +263,9 @@ describe("supply-chain", () => {
     );
     assert.ok(
       checkNpmrcPolicy("minimum-release-age-exclude=*\n").some((p) => p.includes(".npmrc")),
+    );
+    assert.ok(
+      checkNpmrcPolicy("only-built-dependencies[]=evil\n").some((p) => p.includes(".npmrc")),
     );
   });
 

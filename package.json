@@ -20,6 +20,7 @@
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
     "format": "biome format --write .",
+    "contract": "pnpm --filter @osv/contract contract",
     "check": "node scripts/check-builder-independence.mjs && node scripts/check-supply-chain.mjs"
   },
   "devDependencies": {

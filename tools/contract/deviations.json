@@ -1,0 +1,4 @@
+{
+  "$comment": "Accepted differences from the 1.37.4 oracle (DV-n). Each row needs a reason and the decision behind it. Client-breaking baseline bugs are never copied: fix them and record the deviation here.",
+  "deviations": []
+}

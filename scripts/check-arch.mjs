@@ -6,12 +6,18 @@
  * bundle, so it is out of scope):
  *
  *  1. Import boundaries per module (the "must not" column of A1 §1.3).
- *     `import type` lines are exempt everywhere: they carry no runtime
- *     dependency, as is `typeof import("...")` (a type query, erased at
- *     compile). Static `import`/`export ... from`, dynamic `import()`,
- *     and `require()` are all scanned; backtick literals count the same
- *     as quoted ones, and any `import()`/`require()` whose argument is
- *     not a single string literal fails closed (esbuild may glob it).
+ *     Each file is parsed with the TypeScript compiler API (`typescript` is
+ *     already a root devDependency, and CI installs before running this
+ *     lint) and the AST is walked for runtime imports: `ImportDeclaration`
+ *     (except `import type`), `export ... from` / `export * from` (except
+ *     `export type`), `import x = require("...")`, and `import()` /
+ *     `require()` calls whose first argument is a string literal. A parser
+ *     sees what regexes miss: hoisted imports after other code on the same
+ *     line, and extra call arguments (`import("...", { with: {} })`,
+ *     `require("...",)`). `typeof import("...")` is an ImportTypeNode, so
+ *     ambient declarations like global.d.ts stay green with no special
+ *     stripping. Any `import()`/`require()` whose argument is not a single
+ *     string literal fails closed (esbuild may glob it).
  *     `src/workflows/*` follows the `jobs/` row (A1 puts Workflows under
  *     `jobs/`). Unknown directories under `src/` fail closed (no boundary
  *     row yet); top-level `src/*.ts` wiring files are importable at
@@ -26,9 +32,11 @@
  *     (`env["DB"]`) cannot smuggle the binding in. This subsumes "no
  *     `env.DB.prepare`/`env.DB.batch` outside `db/`" and keeps `http/`
  *     from touching the database/storage bindings directly and `do/`
- *     away from D1 entirely. Only the `DB:`/`BLOBS:` declaration lines
- *     in `src/env.ts` are exempt — the rest of that file is checked, so
- *     a helper smuggling `e.DB` through the shared module still fails.
+ *     away from D1 entirely. Only full type-annotation lines (`DB:
+ *     D1Database;`) in `src/env.ts` are exempt — object-literal properties
+ *     (`DB: e.DB,`) do not match — and `src/env.ts` may hold no runtime
+ *     exports at all (rule env-runtime-export), so a helper smuggling
+ *     `e.DB` through the shared module still fails.
  *  3. No `withSession(` anywhere (no read replicas in v1).
  *  4. No `BEGIN` in `src/` (`batch()` is the only atomic unit).
  *  5. No presigned-URL issuance in `src/storage/`.
@@ -48,6 +56,7 @@
  */
 
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -186,21 +195,76 @@ function listSourceFiles(dir) {
   return { sources, nonSources, symlinks };
 }
 
-const IMPORT_RE = /^\s*import\s+(?!type\b)(?:[^'"`]*?\sfrom\s+)?['"`]([^'"`]+)['"`]/gm;
-const EXPORT_FROM_RE = /^\s*export\s+(?!type\b)[^'"`]*?\sfrom\s+['"`]([^'"`]+)['"`]/gm;
-// Bare dynamic imports: const m = await import("../db/write"). Backtick
-// literals count the same as quoted ones (esbuild treats a
-// no-substitution template as a string). `typeof import("...")` is a type
-// query (erased at compile) and is stripped before scanning, so it is
-// never a runtime dependency.
-const DYNAMIC_IMPORT_RE = /\bimport\s*\(\s*(['"`])((?:(?!\1|\\).|\\.)*?)\1\s*\)/g;
-const REQUIRE_RE = /\brequire\s*\(\s*(['"`])((?:(?!\1|\\).|\\.)*?)\1\s*\)/g;
-// Fail closed: import()/require() whose argument is not a single string
-// literal (a variable, concatenation, or template with substitutions).
-// esbuild turns concatenations into globs, so these may bundle anything.
-const DYNAMIC_NONLITERAL_RE = /\bimport\s*\((?!\s*['"`])/g;
-const REQUIRE_NONLITERAL_RE = /\brequire\s*\((?!\s*['"`])/g;
-const TYPEOF_IMPORT_RE = /typeof\s+import\s*\(/g;
+// The import scan parses each file with the TypeScript compiler API and
+// walks the AST. Line-anchored regexes miss hoisted imports after other code
+// on the same line (`const a = 1; import ...`), and call-shape regexes miss
+// extra arguments (`import("...", { with: {} })`, `require("...",)`), so the
+// scan is syntactic, not textual.
+const require = createRequire(import.meta.url);
+let ts;
+try {
+  ts = require("typescript");
+} catch {
+  console.error(
+    "arch-lint ERROR: the `typescript` package is required for the import-boundary scan but was not found. Run `pnpm install` first (typescript is a root devDependency).",
+  );
+  process.exit(1);
+}
+
+function scriptKindFor(file) {
+  if (file.endsWith(".tsx")) return ts.ScriptKind.TSX;
+  if (file.endsWith(".jsx")) return ts.ScriptKind.JSX;
+  if (file.endsWith(".ts") || file.endsWith(".mts") || file.endsWith(".cts")) {
+    return ts.ScriptKind.TS;
+  }
+  return ts.ScriptKind.JS;
+}
+
+// Runtime module specifiers imported by `file` (`specs`), plus one entry per
+// dynamic import()/require() whose argument is not a single string literal
+// (`nonLiterals`: a variable, concatenation, or template with substitutions
+// — esbuild may glob those, so they fail closed; extra arguments such as
+// import assertions or trailing commas are ignored).
+function collectImports(file, text) {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, scriptKindFor(file));
+  const specs = new Set();
+  const nonLiterals = [];
+  function visit(node) {
+    if (ts.isImportDeclaration(node)) {
+      // `import type ...` carries no runtime dependency. `import { type X }`
+      // still counts: fail closed, as before.
+      if (!node.importClause?.isTypeOnly && ts.isStringLiteral(node.moduleSpecifier)) {
+        specs.add(node.moduleSpecifier.text);
+      }
+    } else if (ts.isExportDeclaration(node)) {
+      // Covers `export ... from` and `export * from`; `export type` is exempt.
+      if (node.moduleSpecifier && !node.isTypeOnly && ts.isStringLiteral(node.moduleSpecifier)) {
+        specs.add(node.moduleSpecifier.text);
+      }
+    } else if (ts.isImportEqualsDeclaration(node)) {
+      // import x = require("...");
+      if (!node.isTypeOnly && ts.isExternalModuleReference(node.moduleReference)) {
+        const expr = node.moduleReference.expression;
+        if (expr && ts.isStringLiteral(expr)) specs.add(expr.text);
+      }
+    } else if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const isDynamicImport = callee.kind === ts.SyntaxKind.ImportKeyword;
+      const isRequireCall = ts.isIdentifier(callee) && callee.text === "require";
+      if (isDynamicImport || isRequireCall) {
+        const first = node.arguments[0];
+        if (first && (ts.isStringLiteral(first) || ts.isNoSubstitutionTemplateLiteral(first))) {
+          specs.add(first.text);
+        } else {
+          nonLiterals.push(isDynamicImport ? "import()" : "require()");
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  return { specs, nonLiterals };
+}
 
 function resolveInternalTarget(fromFile, spec) {
   if (!spec.startsWith(".")) return null; // external package
@@ -246,14 +310,18 @@ function targetAllowed(importerModule, target) {
   return false;
 }
 
-// The Env binding declaration lines are the only legitimate bare uses of
-// the binding names in src/env.ts; every other line of that file (e.g. an
-// appended `export const getDb = (e) => e.DB` helper) is checked like any
-// other non-owning module, so the exemption cannot launder the bindings.
+// The Env binding declaration lines (`DB: D1Database;`) are the only
+// legitimate bare uses of the binding names in src/env.ts; every other line
+// of that file (e.g. an appended `export const getDb = (e) => e.DB` helper)
+// is checked like any other non-owning module, so the exemption cannot
+// launder the bindings. Only a full type-annotation line is exempt: an
+// object-literal property (`DB: e.DB,`) has a trailing comma and does not
+// match, and the env-runtime-export rule bans runtime exports in env.ts
+// outright, closing even the comma-less single-property variant.
 function isEnvDecl(f) {
   return relative(ROOT, f).split(sep).join("/") === "apps/server/src/env.ts";
 }
-const ENV_DECL_LINE_RE = /^\s*(DB|BLOBS)\s*:/;
+const ENV_DECL_LINE_RE = /^\s*(DB|BLOBS)\s*:\s*[A-Za-z_$][\w$.]*(<[^>]*>)?\s*;?\s*$/;
 
 // Grep rules: { id, where(files), pattern, message, allowlistedBy? }
 const GREP_RULES = [
@@ -295,6 +363,13 @@ const GREP_RULES = [
     pattern: /\benv\s*\.|KVNamespace|\bcaches\b|\bjwt\b|\.\s*claims\b|getClaim/i,
     message:
       "policy/ must stay pure: no env access, no KV/caches, no JWT-claim reads (A1 §1.3 policy/ row)",
+  },
+  {
+    id: "env-runtime-export",
+    where: (f) => isEnvDecl(f),
+    pattern: /^\s*export\b(?!\s+(interface|type)\b)/,
+    message:
+      "src/env.ts must hold only the Env type declaration (A1 §1.3): no runtime exports — a helper here could launder the DB/BLOBS bindings to any module, since every module may import the shared env shell",
   },
 ];
 
@@ -380,48 +455,17 @@ function main() {
   for (const file of files) {
     const rel = relative(ROOT, file).split(sep).join("/");
     const mod = moduleOf(file);
-    const raw = stripComments(readFileSync(file, "utf8"));
-    // `typeof import("...")` is a type query (erased at compile), not a
-    // runtime dependency — strip it before the import scan so ambient
-    // declarations like global.d.ts stay green.
-    const src = raw.replace(TYPEOF_IMPORT_RE, "typeof __typeImport__(");
+    // The import scan parses the raw text: the AST walk ignores comments
+    // and string contents on its own. (The grep rules below use the
+    // comment-stripped form instead.)
+    const text = readFileSync(file, "utf8");
 
     // 1. Import boundaries (runtime imports only; `import type` exempt).
     // require() counts the same as import: wrangler bundles .cjs/.js too.
-    const specs = new Set();
-    for (const re of [IMPORT_RE, EXPORT_FROM_RE]) {
-      for (const m of src.matchAll(re)) specs.add(m[1]);
-    }
-    for (const m of src.matchAll(DYNAMIC_IMPORT_RE)) {
-      const [quote, body] = [m[1], m[2]];
-      // A template with substitutions is not a string literal — esbuild
-      // may glob it. Fail closed below instead of boundary-checking it.
-      if (quote === "`" && body.includes("${")) {
-        violations.push(
-          `${rel}: dynamic import() with non-literal argument (\`${body}\`): the bundler may include any module — use a static string literal so the boundary lint can check it`,
-        );
-        continue;
-      }
-      specs.add(body);
-    }
-    for (const m of src.matchAll(REQUIRE_RE)) {
-      const [quote, body] = [m[1], m[2]];
-      if (quote === "`" && body.includes("${")) {
-        violations.push(
-          `${rel}: require() with non-literal argument (\`${body}\`): the bundler may include any module — use a static string literal so the boundary lint can check it`,
-        );
-        continue;
-      }
-      specs.add(body);
-    }
-    for (const _m of src.matchAll(DYNAMIC_NONLITERAL_RE)) {
+    const { specs, nonLiterals } = collectImports(file, text);
+    for (const kind of nonLiterals) {
       violations.push(
-        `${rel}: dynamic import() with non-literal argument: the bundler may include any module — use a static string literal so the boundary lint can check it`,
-      );
-    }
-    for (const _m of src.matchAll(REQUIRE_NONLITERAL_RE)) {
-      violations.push(
-        `${rel}: require() with non-literal argument: the bundler may include any module — use a static string literal so the boundary lint can check it`,
+        `${rel}: dynamic ${kind} with non-literal argument: the bundler may include any module — use a static string literal so the boundary lint can check it`,
       );
     }
     const sharedKey = isTopLevelSharedFile(file)
@@ -451,8 +495,10 @@ function main() {
       }
     }
 
-    // 2-6. Grep rules (comments already stripped above).
-    const lines = src.split("\n");
+    // 2-6. Grep rules (comments stripped; string contents kept, so quoted
+    // member access like env["DB"] and key-usage lists like ["decrypt"]
+    // are still matched).
+    const lines = stripComments(text).split("\n");
     lines.forEach((line, i) => {
       for (const rule of GREP_RULES) {
         if (rule.where(file) && rule.pattern.test(line)) {

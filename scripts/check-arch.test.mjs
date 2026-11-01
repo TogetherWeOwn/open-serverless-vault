@@ -365,3 +365,100 @@ test("symlink under src fails", () => {
     [[`${SRC_PREFIX}http/link.ts`, "../db/write.ts"]],
   );
 });
+
+// S3 round 3, item 1: a static import after other code on the same line is
+// still an import (ESM hoists it) — the AST walk sees it.
+test("import after code on the same line fails", () => {
+  expectFail(
+    "import-trailing-code",
+    {
+      [`${SRC_PREFIX}db/write.ts`]: `export const w = 1;\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `const a = 1; import { w } from "../db/write";\nconsole.log(a, w);\n`,
+    },
+    /http\/ must not import db\/write/,
+  );
+});
+
+// S3 round 3, item 2: the same goes for re-exports.
+test("re-export after code on the same line fails", () => {
+  expectFail(
+    "export-trailing-code",
+    {
+      [`${SRC_PREFIX}db/write.ts`]: `export const w = 1;\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `const z = 1; export * from "../db/write";\nconsole.log(z);\n`,
+    },
+    /http\/ must not import db\/write/,
+  );
+});
+
+// S3 round 3, item 3: import() with a second argument is still checked —
+// only the first argument matters.
+test("dynamic import with extra arguments still fails", () => {
+  expectFail(
+    "dynamic-extra-arg",
+    {
+      [`${SRC_PREFIX}db/write.ts`]: `export const w = 1;\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `const m = await import("../db/write", { with: {} });\nconsole.log(m);\n`,
+    },
+    /http\/ must not import db\/write/,
+  );
+});
+
+// S3 round 3, item 4: require() with a trailing comma is still checked.
+test("require with trailing comma still fails", () => {
+  expectFail(
+    "require-trailing-comma",
+    {
+      [`${SRC_PREFIX}db/write.ts`]: `export const w = 1;\n`,
+      [`${SRC_PREFIX}http/c.cjs`]: `const m = require("../db/write",);\nconsole.log(m);\n`,
+    },
+    /http\/ must not import db\/write/,
+  );
+});
+
+// S3 round 3, item 5: env.ts still cannot launder the bindings. An
+// object-literal property (`DB: e.DB,`) is not a type-annotation line, so
+// the narrowed exemption does not cover it.
+test("env.ts object-literal property smuggling DB fails", () => {
+  expectFail(
+    "env-object-literal",
+    {
+      [`${SRC_PREFIX}env.ts`]: `export interface Env {\n  DB: D1Database;\n}\nexport const pick = (e: any) =>\n  Object.values({\n    DB: e.DB,\n  })[0];\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `import { pick } from "../env";\nconsole.log(pick);\n`,
+    },
+    /\[no-direct-db\]/,
+  );
+});
+
+// S3 round 3, item 5 (belt and braces): env.ts may hold no runtime exports
+// at all, closing even the comma-less single-property variant
+// (`{ DB: e.DB }` on lines that a bare annotation regex could misread).
+test("env.ts runtime export fails even without a binding use", () => {
+  expectFail(
+    "env-runtime-export",
+    {
+      [`${SRC_PREFIX}env.ts`]: `export interface Env {\n  DB: D1Database;\n}\nexport const tag = "env";\n`,
+    },
+    /\[env-runtime-export\]/,
+  );
+});
+
+// Parser switch lock-ins: import type after code stays exempt, and
+// import x = require("...") is checked like any other runtime import.
+test("import type after code on the same line stays exempt", () => {
+  expectPass("import-type-trailing-code", {
+    [`${SRC_PREFIX}db/write.ts`]: `export type W = number;\n`,
+    [`${SRC_PREFIX}http/a.ts`]: `const a = 1; import type { W } from "../db/write";\nconst b: W | null = null;\nconsole.log(a, b);\n`,
+  });
+});
+
+test("import equals require of db/write from http fails", () => {
+  expectFail(
+    "import-equals",
+    {
+      [`${SRC_PREFIX}db/write.ts`]: `export const w = 1;\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `import w = require("../db/write");\nconsole.log(w);\n`,
+    },
+    /http\/ must not import db\/write/,
+  );
+});

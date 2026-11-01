@@ -5,6 +5,7 @@
  */
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  buildWrapAad,
   clearSubkeyCache,
   clearVerifySetCache,
   deriveWrapSubkey,
@@ -21,10 +22,13 @@ import {
   type WrapRoot,
   wrapServerPrivateKey,
 } from "../src/auth/keys";
+import { base64urlDecode, base64urlEncode } from "../src/crypto/jwt";
 import { readServerKeySet } from "../src/db/read";
 import {
   countingDb,
+  lenientBase64urlDecode,
   mintTestSigningKey,
+  nonCanonicalBase64url,
   randomKid,
   resetAuthDb,
   seedServerKey,
@@ -89,6 +93,72 @@ describe("wrap roots", () => {
     await expect(unwrapServerPrivateKey(root, "signing-kid-1", "v2.x.y")).rejects.toThrow(
       KeyUnwrapError,
     );
+  });
+
+  it("refuses a non-canonical blob encoding with the generic unwrap error", async () => {
+    const plaintext = crypto.getRandomValues(new Uint8Array(64));
+    const sealed = await wrapServerPrivateKey(root, "signing-kid-1", plaintext);
+    const dot = sealed.lastIndexOf(".");
+    const payload = sealed.slice(dot + 1);
+    const variant = `${sealed.slice(0, dot + 1)}${nonCanonicalBase64url(payload)}`;
+    expect(variant).not.toBe(sealed);
+    // Same bytes on the wire: only unused low bits differ, so a lenient
+    // decoder cannot tell the two strings apart.
+    expect(lenientBase64urlDecode(variant.slice(dot + 1))).toEqual(lenientBase64urlDecode(payload));
+    await expect(unwrapServerPrivateKey(root, "signing-kid-1", variant)).rejects.toThrow(
+      KeyUnwrapError,
+    );
+  });
+
+  it("refuses a non-canonical wrap root with the generic config error", () => {
+    const encoded = "A".repeat(43);
+    const variant = `${"A".repeat(42)}B`;
+    // Same 32-byte key under a lenient decoder: the last character's low
+    // bits are unused for a 32-byte (43-char) encoding.
+    expect(lenientBase64urlDecode(variant)).toEqual(lenientBase64urlDecode(encoded));
+    expect(parseWrapRoot(`testwrap.${encoded}`).key).toEqual(new Uint8Array(32));
+    expect(() => parseWrapRoot(`testwrap.${variant}`)).toThrow(WrapConfigError);
+  });
+
+  it("fails closed when the nonce is flipped or the tag is truncated", async () => {
+    const plaintext = crypto.getRandomValues(new Uint8Array(48));
+    const sealed = await wrapServerPrivateKey(root, "signing-kid-1", plaintext);
+    const dot = sealed.lastIndexOf(".");
+    const head = sealed.slice(0, dot + 1);
+    const payload = base64urlDecode(sealed.slice(dot + 1));
+    // Flip a bit in the 12-byte nonce.
+    const flippedNonce = new Uint8Array(payload);
+    flippedNonce[0] = (flippedNonce[0] ?? 0) ^ 1;
+    await expect(
+      unwrapServerPrivateKey(root, "signing-kid-1", head + base64urlEncode(flippedNonce)),
+    ).rejects.toThrow(KeyUnwrapError);
+    // Truncate the 16-byte tag by one byte: still long enough to parse, but
+    // GCM authentication fails.
+    const truncated = payload.slice(0, payload.length - 1);
+    await expect(
+      unwrapServerPrivateKey(root, "signing-kid-1", head + base64urlEncode(truncated)),
+    ).rejects.toThrow(KeyUnwrapError);
+  });
+
+  it("uses a fresh random 96-bit nonce per wrap", async () => {
+    const plaintext = crypto.getRandomValues(new Uint8Array(48));
+    const first = await wrapServerPrivateKey(root, "signing-kid-1", plaintext);
+    const second = await wrapServerPrivateKey(root, "signing-kid-1", plaintext);
+    expect(second).not.toBe(first);
+    const nonceOf = (blob: string): Uint8Array =>
+      base64urlDecode(blob.slice(blob.lastIndexOf(".") + 1)).slice(0, 12);
+    const nonce1 = nonceOf(first);
+    const nonce2 = nonceOf(second);
+    expect(nonce1).toHaveLength(12);
+    expect(nonce2).toHaveLength(12);
+    expect(nonce2).not.toEqual(nonce1);
+    expect(await unwrapServerPrivateKey(root, "signing-kid-1", first)).toEqual(plaintext);
+    expect(await unwrapServerPrivateKey(root, "signing-kid-1", second)).toEqual(plaintext);
+  });
+
+  it("refuses AAD fields that would truncate the 16-bit length", () => {
+    expect(() => buildWrapAad("label", ["x".repeat(65536)])).toThrow();
+    expect(buildWrapAad("label", ["x".repeat(65535)]).length).toBeGreaterThan(0);
   });
 
   it("derives the sub-key once per (kid, label) pair", async () => {
@@ -201,6 +271,28 @@ describe("verification cache", () => {
       publicJwk: key.publicJwk,
       createdAt: TEST_NOW_US - 10,
       revokedAt: TEST_NOW_US - 5,
+      retiredAt: TEST_NOW_US - 5,
+    });
+    const verifySet = await getVerifyKeys(db, nowMs);
+    expect(verifySet.has(key.kid)).toBe(true);
+    expect(verifySet.size).toBe(1);
+  });
+
+  it("skips non-RSA and sub-2048-bit rows, retired but inside the grace", async () => {
+    const nowMs = TEST_NOW_US / 1000;
+    await seedServerKey(db, { kid: key.kid, publicJwk: key.publicJwk });
+    // Retired a moment ago: inside the verify grace, so each row would
+    // verify if it were imported — but neither may be.
+    await seedServerKey(db, {
+      kid: randomKid(),
+      publicJwk: JSON.stringify({ kty: "EC", crv: "P-256", x: "a", y: "b" }),
+      createdAt: TEST_NOW_US - 10,
+      retiredAt: TEST_NOW_US - 5,
+    });
+    await seedServerKey(db, {
+      kid: randomKid(),
+      publicJwk: JSON.stringify({ kty: "RSA", n: base64urlEncode(new Uint8Array(128)), e: "AQAB" }),
+      createdAt: TEST_NOW_US - 10,
       retiredAt: TEST_NOW_US - 5,
     });
     const verifySet = await getVerifyKeys(db, nowMs);

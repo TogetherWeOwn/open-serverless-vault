@@ -145,6 +145,10 @@ export function buildWrapAad(label: string, context: string[]): Uint8Array {
   const parts: Uint8Array[] = [encoder.encode(label), new Uint8Array([0])];
   for (const field of context) {
     const fieldBytes = encoder.encode(field);
+    // Lengths are 16-bit: refuse to wrap an ambiguous prefix rather than
+    // silently truncate it. Signing `kid`s are 16 chars, so this never
+    // fires today; it pins the invariant for future AAD fields.
+    if (fieldBytes.length > 0xffff) throw new Error("wrap aad field too large");
     const len = new Uint8Array(2);
     new DataView(len.buffer).setUint16(0, fieldBytes.length);
     parts.push(len, fieldBytes);
@@ -421,6 +425,25 @@ function verifyCutoffUs(nowMs: number): number {
 }
 
 /**
+ * Bit length of an RSA modulus JWK parameter (`n`, base64url big-endian).
+ * Null when the parameter is missing or not valid base64url.
+ */
+function rsaModulusBits(jwk: JsonWebKey): number | null {
+  if (typeof jwk.n !== "string") return null;
+  let raw: Uint8Array;
+  try {
+    raw = base64urlDecode(jwk.n);
+  } catch {
+    return null;
+  }
+  let leading = 0;
+  while (leading < raw.length && raw[leading] === 0) leading++;
+  if (leading === raw.length) return 0;
+  const first = raw[leading] ?? 0;
+  return (raw.length - leading) * 8 - (Math.clz32(first) - 24);
+}
+
+/**
  * Keys that still verify: never revoked, and retired no earlier than the
  * grace. Malformed rows are skipped, never fatal — a bad row cannot take
  * down verification for the healthy keys.
@@ -438,6 +461,11 @@ async function loadVerifySet(database: D1Database, nowMs: number): Promise<Map<s
     } catch {
       continue;
     }
+    // Defence in depth: rows are written only by the server, but the verify
+    // set must only ever hold RSA keys with a modulus of at least 2,048
+    // bits. Anything else is skipped, never imported.
+    if (jwk.kty !== "RSA") continue;
+    if ((rsaModulusBits(jwk) ?? 0) < 2048) continue;
     try {
       keys.set(row.kid, await importRsaPublicKey(jwk));
     } catch {}

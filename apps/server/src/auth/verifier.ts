@@ -19,6 +19,13 @@ import { getVerifyKeys, refreshVerifyKeysForUnknownKid } from "./keys";
 export const ACCESS_TOKEN_AUDIENCE = "osv-access";
 /** `iss` is `<request origin>|login` (A3 §4.1 token-kinds table). */
 export const ISSUER_LOGIN_SUFFIX = "|login";
+/**
+ * Server-key `kid` shape, per the `server_keys` column rule (16 lowercase
+ * hex chars). Malformed `kid`s are rejected with the other header checks —
+ * CPU-only, before any key lookup — so hostile strings (`../`, quotes,
+ * NUL) can never reach a D1 read.
+ */
+const SERVER_KID_RE = /^[0-9a-f]{16}$/;
 /** `exp`/`nbf` leeway in seconds (parity, A3 §4.1). */
 export const CLAIM_LEEWAY_SEC = 30;
 
@@ -87,7 +94,7 @@ function checkHeaderAndClaims(
   // Pinned RS256: the header `alg` is checked, never negotiated. `jwk`/`jku`
   // embedding is rejected outright (AN-JWT-02).
   if (header.alg !== "RS256") return null;
-  if (!nonEmptyString(header.kid)) return null;
+  if (typeof header.kid !== "string" || !SERVER_KID_RE.test(header.kid)) return null;
   if ("jwk" in header || "jku" in header) return null;
   if (header.typ !== undefined && header.typ !== "JWT") return null;
 

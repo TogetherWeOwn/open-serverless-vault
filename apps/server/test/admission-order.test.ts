@@ -7,8 +7,9 @@
  */
 import { env } from "cloudflare:test";
 import { Hono } from "hono";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearSubkeyCache, clearVerifySetCache, getVerifyKeys } from "../src/auth/keys";
+import { base64urlEncode } from "../src/crypto/jwt";
 import type { Env } from "../src/env";
 import {
   checkFallbackLimit,
@@ -207,6 +208,64 @@ describe("no D1 read before the signature checks pass", () => {
       testEnv({ DB: throwingDb() }),
     );
     expect(res.status).toBe(401);
+  });
+
+  it("CR-M1-07: an oversize Authorization header costs no D1 and no signature check", async () => {
+    const global = stubLimit(true);
+    const client = stubLimit(true);
+    const tracked = countingDb(db);
+    const verifySpy = vi.spyOn(crypto.subtle, "verify");
+    try {
+      const before = tracked.calls();
+      const res = await probeApp().request(
+        "https://example.com/probe",
+        { headers: { Authorization: `Bearer ${"A".repeat(1024 * 1024)}` } },
+        testEnv({ DB: tracked.db, RL_GLOBAL: global.binding, RL_CLIENT: client.binding }),
+      );
+      expect(res.status).toBe(401);
+      expect(tracked.calls() - before).toBe(0);
+      expect(verifySpy).not.toHaveBeenCalled();
+      // The attempt still burned rate-limit quota.
+      expect(global.calls).toHaveLength(1);
+      expect(client.calls).toHaveLength(1);
+    } finally {
+      verifySpy.mockRestore();
+    }
+  });
+
+  it("CR-M1-07: a 100 KiB JWT header segment costs no D1 and no signature check", async () => {
+    const global = stubLimit(true);
+    const client = stubLimit(true);
+    const tracked = countingDb(db);
+    const verifySpy = vi.spyOn(crypto.subtle, "verify");
+    try {
+      const live = await mintAccessToken({
+        privateKey: key.privateKey,
+        kid: key.kid,
+        origin: "https://example.com",
+        nowSec: Math.floor(Date.now() / 1000),
+      });
+      const [, body, signature] = live.split(".");
+      const bigHeader = base64urlEncode(
+        new TextEncoder().encode(
+          JSON.stringify({ alg: "RS256", kid: key.kid, typ: "JWT", pad: "x".repeat(100 * 1024) }),
+        ),
+      );
+      expect(`${bigHeader}.${body}.${signature}`.length).toBeGreaterThan(8192);
+      const before = tracked.calls();
+      const res = await probeApp().request(
+        "https://example.com/probe",
+        { headers: { Authorization: `Bearer ${bigHeader}.${body}.${signature}` } },
+        testEnv({ DB: tracked.db, RL_GLOBAL: global.binding, RL_CLIENT: client.binding }),
+      );
+      expect(res.status).toBe(401);
+      expect(tracked.calls() - before).toBe(0);
+      expect(verifySpy).not.toHaveBeenCalled();
+      expect(global.calls).toHaveLength(1);
+      expect(client.calls).toHaveLength(1);
+    } finally {
+      verifySpy.mockRestore();
+    }
   });
 
   it("a forged token with a warm cache causes zero D1 reads", async () => {

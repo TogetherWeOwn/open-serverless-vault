@@ -234,4 +234,48 @@ describe("verification cache", () => {
     }
     expect(tracked.calls()).toBe(readsAfterFirstUnknown);
   });
+
+  it("shares one load across concurrent TTL reloads", async () => {
+    await seedServerKey(db, { kid: key.kid, publicJwk: key.publicJwk });
+    const nowMs = TEST_NOW_US / 1000;
+    const tracked = countingDb(db);
+    await getVerifyKeys(tracked.db, nowMs);
+    expect(tracked.calls()).toBe(1);
+    // All past the 60 s TTL at once: one shared D1 read, every caller
+    // seeing the reloaded set.
+    const expired = nowMs + 61_000;
+    const sets = await Promise.all(
+      Array.from({ length: 8 }, () => getVerifyKeys(tracked.db, expired)),
+    );
+    expect(tracked.calls()).toBe(2);
+    for (const set of sets) expect(set.has(key.kid)).toBe(true);
+  });
+
+  it("shares one early refresh across concurrent unknown kids", async () => {
+    await seedServerKey(db, { kid: key.kid, publicJwk: key.publicJwk });
+    const nowMs = TEST_NOW_US / 1000;
+    const tracked = countingDb(db);
+    await getVerifyKeys(tracked.db, nowMs);
+    expect(tracked.calls()).toBe(1);
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        refreshVerifyKeysForUnknownKid(tracked.db, randomKid(), nowMs),
+      ),
+    );
+    expect(tracked.calls()).toBe(2);
+    for (const result of results) expect(result).toBeNull();
+  });
+
+  it("shares one load across concurrent cold-isolate unknown kids", async () => {
+    await seedServerKey(db, { kid: key.kid, publicJwk: key.publicJwk });
+    const nowMs = TEST_NOW_US / 1000;
+    const tracked = countingDb(db);
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        refreshVerifyKeysForUnknownKid(tracked.db, randomKid(), nowMs),
+      ),
+    );
+    expect(tracked.calls()).toBe(1);
+    for (const result of results) expect(result).toBeNull();
+  });
 });

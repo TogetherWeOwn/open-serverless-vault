@@ -384,9 +384,36 @@ interface VerifySet {
 
 let VERIFY_SET: VerifySet | null = null;
 
+/**
+ * The one in-flight `server_keys` read, shared by the TTL reload and the
+ * unknown-`kid` early refresh. Concurrent requests join the same promise
+ * instead of each starting their own D1 read, and committing only this
+ * shared result means loads can never finish out of order.
+ */
+let verifyLoad: Promise<{ keys: Map<string, CryptoKey>; fetchedAtMs: number }> | null = null;
+
+function sharedLoadVerifySet(
+  database: D1Database,
+  nowMs: number,
+): Promise<{ keys: Map<string, CryptoKey>; fetchedAtMs: number }> {
+  const inflight = verifyLoad;
+  if (inflight) return inflight;
+  const load = loadVerifySet(database, nowMs).then((keys) => ({ keys, fetchedAtMs: nowMs }));
+  verifyLoad = load;
+  // Free the slot once settled; callers already hold the promise, so a
+  // later refresh can start a new load without stranding them.
+  const current = load;
+  const release = (): void => {
+    if (verifyLoad === current) verifyLoad = null;
+  };
+  void load.then(release, release);
+  return load;
+}
+
 /** Test hook: drop the cached verify set. */
 export function clearVerifySetCache(): void {
   VERIFY_SET = null;
+  verifyLoad = null;
 }
 
 function verifyCutoffUs(nowMs: number): number {
@@ -428,13 +455,19 @@ export async function getVerifyKeys(
 ): Promise<Map<string, CryptoKey>> {
   const cached = VERIFY_SET;
   if (cached && nowMs - cached.fetchedAtMs < VERIFY_SET_CACHE_TTL_MS) return cached.keys;
-  const keys = await loadVerifySet(database, nowMs);
+  // Join the in-flight load when one exists: N concurrent TTL reloads cost
+  // one D1 read. The early-refresh slot is preserved (never re-anchored
+  // here): a TTL reload must not consume the unknown-`kid` budget, so a
+  // rotation that lands right after a reload is still picked up. Re-read
+  // the slot after the await so a concurrent early refresh's claim survives.
+  const loaded = await sharedLoadVerifySet(database, nowMs);
+  const latest = VERIFY_SET;
   VERIFY_SET = {
-    keys,
-    fetchedAtMs: nowMs,
-    lastEarlyRefreshMs: cached?.lastEarlyRefreshMs ?? 0,
+    keys: loaded.keys,
+    fetchedAtMs: loaded.fetchedAtMs,
+    lastEarlyRefreshMs: latest?.lastEarlyRefreshMs ?? cached?.lastEarlyRefreshMs ?? 0,
   };
-  return keys;
+  return loaded.keys;
 }
 
 /**
@@ -455,7 +488,17 @@ export async function refreshVerifyKeysForUnknownKid(
   ) {
     return cached.keys.get(kid) ?? null;
   }
-  const keys = await loadVerifySet(database, nowMs);
-  VERIFY_SET = { keys, fetchedAtMs: nowMs, lastEarlyRefreshMs: nowMs };
-  return keys.get(kid) ?? null;
+  // Claim the 60 s slot *before* awaiting so concurrent unknown `kid`s join
+  // the single shared load instead of each starting their own D1 read. On a
+  // cold isolate there is no row to mutate, so plant a placeholder carrying
+  // the claim; its `fetchedAtMs` of 0 keeps it stale, so joiners still fall
+  // through to the shared load below.
+  if (cached) {
+    cached.lastEarlyRefreshMs = nowMs;
+  } else {
+    VERIFY_SET = { keys: new Map(), fetchedAtMs: 0, lastEarlyRefreshMs: nowMs };
+  }
+  const loaded = await sharedLoadVerifySet(database, nowMs);
+  VERIFY_SET = { keys: loaded.keys, fetchedAtMs: loaded.fetchedAtMs, lastEarlyRefreshMs: nowMs };
+  return loaded.keys.get(kid) ?? null;
 }

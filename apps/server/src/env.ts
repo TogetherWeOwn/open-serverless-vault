@@ -16,4 +16,10 @@ export interface Env {
   KEYROT_WF: Workflow;
   RL_GLOBAL: RateLimit;
   RL_CLIENT: RateLimit;
+  /**
+   * ADR-008 root secret (format `<kid>.<key>`); Worker secret, never in
+   * repo. Needed for signing-key wrap/rotation only: access-token
+   * verification uses the public `server_keys` set, never this secret.
+   */
+  JWT_KEY_WRAP?: string;
 }

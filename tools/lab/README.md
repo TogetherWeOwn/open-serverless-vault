@@ -79,7 +79,10 @@ none is created.
   `desktop/Dockerfile` image (Ubuntu 24.04, digest-pinned) provides them and runs the
   app under Xvfb. It uses host networking, so it reaches the TLS front on `localhost`;
   CDP stays on loopback. The client binary is mounted read-only from the verified cache;
-  it is not baked into the image.
+  it is not baked into the image. The image is built with the host uid (`LAB_UID`),
+  because Electron fails to find its user-data path for a uid with no passwd entry. Its
+  Xvfb starts at display `:150`, because host networking shares the abstract X socket
+  namespace with the host's own `xvfb-run` on `:99`.
 - **CORS:** the extension's manifest grants `host_permissions` for `https://*/*`, so its
   requests to the server are not subject to CORS. Scenario 1 needed no origin beyond
   `DOMAIN`.

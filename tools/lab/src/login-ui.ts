@@ -36,8 +36,13 @@ export async function connectViaLoginUi(
     const email$ = page.locator("#email");
     // The extension opens on a welcome screen with a "Log in" button; desktop opens on login.
     await email$.or(login).first().waitFor({ timeout: 60_000 });
-    if (!(await email$.isVisible())) await login.click();
-    await email$.waitFor();
+    // On a cold start the welcome screen can render before its router is ready and swallow
+    // the first click (seen on a hosted runner), so retry until the email field appears.
+    for (let i = 0; i < 3 && !(await email$.isVisible()); i++) {
+      await login.click();
+      await email$.waitFor({ timeout: 10_000 }).catch(() => {});
+    }
+    await email$.waitFor({ timeout: 5_000 });
     await step("01-login-screen");
 
     await page

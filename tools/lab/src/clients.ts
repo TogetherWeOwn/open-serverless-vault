@@ -208,12 +208,19 @@ export const DESKTOP_IMAGE = "osv-lab-desktop:local";
 const CDP_PORT = 9333;
 
 export function buildDesktopImage(): void {
+  const uid = String(process.getuid?.() ?? 1000);
   execFileSync(
     "docker",
-    ["build", "-q", "-t", DESKTOP_IMAGE, join(import.meta.dirname, "..", "desktop")],
-    {
-      stdio: "ignore",
-    },
+    [
+      "build",
+      "-q",
+      "--build-arg",
+      `LAB_UID=${uid}`,
+      "-t",
+      DESKTOP_IMAGE,
+      join(import.meta.dirname, "..", "desktop"),
+    ],
+    { stdio: "ignore" },
   );
 }
 

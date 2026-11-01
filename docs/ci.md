@@ -13,6 +13,7 @@ suite); this file is the current required-check list.
 | `typecheck`            | `pnpm typecheck` (strict `tsc --noEmit` per package)                                                                                                                                                                                                                         | Baseline                                                           |
 | `unit`                 | `pnpm test`: the server suite in the Workers pool (workerd) via `@cloudflare/vitest-plugin`                                                                                                                                                                                  | Baseline, "unit tests (Workers pool)"                              |
 | `docker-profile`       | `docker compose up --build`: the evaluation profile serves `/alive`, then its D1/R2/DO store files are snapshotted across a restart and a down/up cycle and compared                                                                                                         | M1-12: `docker compose up` serves the slice with persisted state   |
+| `contract`             | `pnpm contract check --target osv --start`: the contract cases against local OSV Workers, one per config profile (`tools/contract/README.md`). Cases on `pending.json` must fail; one that passes fails the job                                                              | AC-6, AC-3 "the M1 contract suite"                                 |
 | `builder-independence` | `node scripts/check-builder-independence.mjs`, then the test suite with only documented env vars (`env -i PATH HOME CI`)                                                                                                                                                     | AC-10: no runtime dependency on the builder's tools                |
 | `supply-chain`         | `node --test scripts/test/` (the guards verify themselves), then `node scripts/check-supply-chain.mjs`: every Action pinned by SHA, `contents: read` only, allow-listed triggers only, frozen lockfile, install-script allow-list with no bypass flags, Renovate minimum age | R9 AT-73                                                           |
 | `dependency-scan`      | `pnpm audit --prod --audit-level high`                                                                                                                                                                                                                                       | R9 AT-75 (zero known critical/high, or a documented exception)     |
@@ -55,7 +56,8 @@ integration id. Keep `strict_required_status_checks_policy: false` and
   cases stay wired but skipped until the first released schema version).
 - Architecture lints: dependency-boundary rules, the route auth-class inventory,
   the no-decrypt-path rule.
-- Contract suite: per-PR replay of the R2 fixtures against the local Worker; the
-  differential run against the oracle stays nightly-only, never in a deploy path.
+- Contract suite: done (`contract` job). The differential run against the oracle is
+  `.github/workflows/differential.yml`: nightly, on demand, and on PRs that touch
+  `oracle/` or `tools/contract/`. It is not a required check and never in a deploy path.
 - Built-bundle gitleaks scan: extend the `gitleaks` job once a build produces
   bundles to scan.

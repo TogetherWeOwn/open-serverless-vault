@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Reference instance ("oracle") for the contract and differential tests.
+#
+# - The published Vaultwarden 1.37.4 image, pinned by its multi-arch index digest. It is a
+#   black box: nothing from its source is read or vendored here.
+# - Test oracle only. It is never a runtime dependency of the server, never part of a
+#   deploy path, and only the contract workflows start it.
+# - Every port is bound to 127.0.0.1. Data lives on a tmpfs, so `down.sh` leaves nothing
+#   behind. Synthetic data only.
+#
+# One container per configuration profile, because the behaviour under test depends on
+# startup configuration. Profiles mirror tools/contract/src/profiles.ts.
+name: osv-oracle
+
+x-oracle: &oracle
+  image: vaultwarden/server@sha256:efb3cde962015fcc036b2ea625242248611943b27212ebf4392841fb30fad055
+  restart: "no"
+  security_opt:
+    - no-new-privileges:true
+  # Volatile on purpose: every `up` starts from an empty database.
+  tmpfs:
+    - /data
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://127.0.0.1:80/alive"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+
+x-env: &env
+  DOMAIN: https://vault.example.test
+  SIGNUPS_ALLOWED: "true"
+  SIGNUPS_VERIFY: "false"
+  INVITATIONS_ALLOWED: "true"
+  WEB_VAULT_ENABLED: "true"
+  ENABLE_WEBSOCKET: "true"
+  ICON_SERVICE: internal
+  # Icon fetches are blocked for every host, so a test never reaches the internet.
+  ICON_BLACKLIST_REGEX: ".*"
+  ICON_DOWNLOAD_TIMEOUT: "1"
+  HTTP_REQUEST_BLOCK_NON_GLOBAL_IPS: "true"
+  # No ADMIN_TOKEN is set, so the admin panel stays disabled.
+  I_REALLY_WANT_VOLATILE_STORAGE: "true"
+  LOG_LEVEL: warn
+  # Login rate limits are relaxed so a test run never trips them.
+  LOGIN_RATELIMIT_MAX_BURST: "1000"
+  LOGIN_RATELIMIT_SECONDS: "1"
+
+services:
+  # F-CONFIG-01, -03, -05, the meta and web routes, the 404 shapes and removed routes.
+  oracle-default:
+    <<: *oracle
+    environment:
+      <<: *env
+    ports:
+      - "127.0.0.1:8180:80"
+
+  # F-CONFIG-02: operator flags filtered through the allow-list.
+  oracle-flags:
+    <<: *oracle
+    environment:
+      <<: *env
+      EXPERIMENTAL_CLIENT_FEATURE_FLAGS: " pm-32009-new-item-types, ssh-agent ,enable-basic-auth-response,,bogus"
+      CLIENT_SUPPRESS_ONBOARDING: "true"
+    ports:
+      - "127.0.0.1:8181:80"
+
+  # F-CONFIG-04: registration closed (signups off, empty whitelist, mail configured).
+  # The SMTP host is a reserved name; the oracle never sends mail in these tests.
+  oracle-closed:
+    <<: *oracle
+    environment:
+      <<: *env
+      SIGNUPS_ALLOWED: "false"
+      SIGNUPS_DOMAINS_WHITELIST: ""
+      SMTP_HOST: smtp.example.test
+      SMTP_FROM: vault@example.test
+      SMTP_SECURITY: "off"
+      SMTP_PORT: "25"
+    ports:
+      - "127.0.0.1:8182:80"
+
+  # DOMAIN with a path prefix (open questions on sub-path URLs).
+  oracle-subpath:
+    <<: *oracle
+    environment:
+      <<: *env
+      DOMAIN: https://h.example.test/vw
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:80/vw/alive"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    ports:
+      - "127.0.0.1:8183:80"

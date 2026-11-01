@@ -17,3 +17,9 @@
 
 - `apps/server/` is the self-contained deployable app (Deploy-button limit): everything
   `wrangler` needs lives inside that directory, with no imports from outside it.
+
+## CI
+
+- `docs/ci.md` is the required-check list. Adding a check is one job in
+  `.github/workflows/ci.yml` plus one ruleset entry; the `supply-chain` job rejects
+  unpinned Actions, write permissions and `pull_request_target`.

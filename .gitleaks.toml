@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Gitleaks scope notes. The migration-harness fixtures
-# (apps/server/test/migrations/fixtures/vNNNN.sql) are deterministic synthetic
-# output of the pinned PRNG in apps/server/test/migrations/fixtures.ts: every
-# opaque-looking value (uuid-like ids, hex token generations, base64 blobs) is
-# fake by construction and asserted byte-stable by MT-2/MT-4. Flagging them as
-# generic-api-key findings is a false positive, so they are allow-listed here.
-# Real migrations, app code, and config are still fully scanned.
+# Extra gitleaks rules for this repo. The default ruleset stays on (`useDefault`);
+# add an allowlist below only with a comment naming the false positive it covers.
+[extend]
+useDefault = true
+
+# The migration-harness fixtures (apps/server/test/migrations/fixtures/vNNNN.sql)
+# are deterministic synthetic output of the pinned PRNG in
+# apps/server/test/migrations/fixtures.ts: every opaque-looking value (uuid-like
+# ids, hex token generations, base64 blobs) is fake by construction and asserted
+# byte-stable by MT-2/MT-4. Flagging them as generic-api-key findings is a false
+# positive, so they are allow-listed here. Real migrations, app code, and config
+# are still fully scanned.
 
 [allowlist]
 description = "deterministic synthetic migration fixtures, fake by construction"

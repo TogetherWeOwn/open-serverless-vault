@@ -25,6 +25,7 @@ import {
   collectMigratedClasses,
   DCODES,
   decideRollback,
+  effectiveDomain,
   effectiveRatelimits,
   ensureD1,
   excerpt,
@@ -101,6 +102,13 @@ describe("parseArgs", () => {
       "RL_CLIENT=731002",
     ]);
     assert.deepEqual(rl.setRatelimit, { RL_GLOBAL: "731001", RL_CLIENT: "731002" });
+    const withDomain = parseArgs([
+      "--target",
+      "remote",
+      "--set-domain",
+      "https://osv-test.invalid",
+    ]);
+    assert.equal(withDomain.setDomain, "https://osv-test.invalid");
   });
   it("rejects unknown flags, bad targets and malformed pairs", () => {
     assert.throws(() => parseArgs(["--nope"]), /D106/);
@@ -121,6 +129,29 @@ describe("parseArgs", () => {
     assert.throws(() => parseArgs(["--set-ratelimit", "RL_GLOBAL=unprovisioned"]), /D202/);
     assert.throws(() => effectiveRatelimits({ RL_GLOBAL: "abc" }), /D202/);
     assert.deepEqual(effectiveRatelimits({}), {});
+  });
+  it("overrides DOMAIN from the flag or env, flag wins", () => {
+    const saved = process.env.DOMAIN;
+    try {
+      delete process.env.DOMAIN;
+      assert.equal(effectiveDomain(null, "remote"), null);
+      process.env.DOMAIN = "https://env.invalid";
+      assert.equal(effectiveDomain(null, "remote"), "https://env.invalid");
+      assert.equal(effectiveDomain("https://flag.invalid", "remote"), "https://flag.invalid");
+      assert.throws(() => effectiveDomain("http://localhost:8787", "remote"), /D106/);
+      assert.throws(() => effectiveDomain("not a url", "remote"), /D106/);
+      assert.equal(effectiveDomain("http://localhost:8787", "local"), "http://localhost:8787");
+    } finally {
+      if (saved === undefined) delete process.env.DOMAIN;
+      else process.env.DOMAIN = saved;
+    }
+  });
+  it("rejects bad --set-domain origins at parse time", () => {
+    assert.throws(
+      () => parseArgs(["--target", "remote", "--set-domain", "http://localhost:8787"]),
+      /D106/,
+    );
+    assert.throws(() => parseArgs(["--target", "remote", "--set-domain", "not a url"]), /D106/);
   });
 });
 
@@ -386,6 +417,7 @@ function runDeploy(fixture, stub, cliArgs, env = {}, stdin = null) {
       CI: "",
       ENV: "",
       ADMIN_SETUP_TOKEN: "",
+      DOMAIN: "",
       GITHUB_STEP_SUMMARY: summaryFile,
       WRANGLER_BIN: stub,
       ...env,
@@ -765,6 +797,80 @@ describe("local rehearsal", () => {
       assert.ok(
         !`${result.stdout}\n${result.stderr}`.includes("at effectiveRatelimits"),
         "invalid RL env id leaked a stack trace instead of the scrubbed D202 line",
+      );
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it("remote validate honours --set-domain overlay without touching the repo file", () => {
+    const fixture = makeFixture();
+    try {
+      const stub = makeStub(fixture);
+      const before = readFileSync(join(fixture, "wrangler.jsonc"), "utf8");
+      const result = runDeploy(fixture, stub, [
+        "validate",
+        "--target",
+        "remote",
+        "--set-ratelimit",
+        "RL_GLOBAL=731001",
+        "--set-ratelimit",
+        "RL_CLIENT=731002",
+        "--set-domain",
+        "https://osv-test.invalid",
+      ]);
+      assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+      assert.equal(readFileSync(join(fixture, "wrangler.jsonc"), "utf8"), before);
+      const overlay = JSON.parse(
+        readFileSync(join(fixture, ".deploy", "wrangler.overlay.json"), "utf8"),
+      );
+      assert.equal(overlay.vars.DOMAIN, "https://osv-test.invalid");
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it("remote validate honours DOMAIN env, --set-domain wins (the Actions path)", () => {
+    const fixture = makeFixture();
+    try {
+      const stub = makeStub(fixture);
+      const result = runDeploy(
+        fixture,
+        stub,
+        ["validate", "--target", "remote", "--set-domain", "https://flag.invalid"],
+        {
+          DOMAIN: "https://env.invalid",
+          RL_GLOBAL_ID: "731001",
+          RL_CLIENT_ID: "731002",
+        },
+      );
+      assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+      const overlay = JSON.parse(
+        readFileSync(join(fixture, ".deploy", "wrangler.overlay.json"), "utf8"),
+      );
+      assert.equal(overlay.vars.DOMAIN, "https://flag.invalid");
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it("remote validate rejects an invalid DOMAIN from env with D106", () => {
+    const fixture = makeFixture();
+    try {
+      const stub = makeStub(fixture);
+      const result = runDeploy(fixture, stub, ["validate", "--target", "remote"], {
+        DOMAIN: "http://localhost:8787",
+        RL_GLOBAL_ID: "731001",
+        RL_CLIENT_ID: "731002",
+      });
+      assert.notEqual(result.status, 0);
+      assert.match(`${result.stdout}\n${result.stderr}`, /D106/);
+      // A bad env DOMAIN must print the single scrubbed OSV-D106 line, not
+      // an unhandled-rejection stack trace (effectiveDomain throws before
+      // the step-1 try block unless main wraps it).
+      assert.ok(
+        !`${result.stdout}\n${result.stderr}`.includes("at effectiveDomain"),
+        "invalid DOMAIN env leaked a stack trace instead of the scrubbed D106 line",
       );
     } finally {
       rmSync(fixture, { recursive: true, force: true });

@@ -15,7 +15,7 @@ plus the restore and rotation runbooks.
 | OSV-D103 | 1        | not authenticated with Cloudflare                             | Run `wrangler login` (local path) or set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (Actions path).                                                                                                                                       |
 | OSV-D104 | 1        | `ENV=dev` against a remote account is refused                 | Unset `ENV` (or set `ENV=prod`) for remote runs; `ENV=dev` is local-only.                                                                                                                                                                         |
 | OSV-D105 | 1        | account plan and zone body limit unverifiable with this token | Informational: the deployer token cannot read billing/zone plan. Confirm Workers Paid is active on the account and note the attachment cap in `docs/deploy.md` before uploading large files.                                                      |
-| OSV-D106 | 1        | DOMAIN unset or invalid                                       | Set DOMAIN to the public origin (remote: `https`, no localhost; local: `http://localhost:8787` is fine).                                                                                                                                          |
+| OSV-D106 | 1        | DOMAIN unset or invalid                                       | Set DOMAIN to the public origin with `--set-domain ORIGIN` (or `DOMAIN` env / `domain` workflow input): remote needs `https`, no localhost; local `http://localhost:8787` is fine.                                                                |
 | OSV-D107 | 1        | `wrangler.jsonc` missing required bindings or settings        | Restore the binding (d1 `DB`, r2 `BLOBS`, queues `JOBS`, DO classes, workflows, ratelimits) or `compatibility_date` from `main`.                                                                                                                  |
 | OSV-D108 | 1        | published example secret value refused                        | Generate a real value (`docs/deploy.md`); example values from `.dev.vars.example` can never work.                                                                                                                                                 |
 | OSV-D109 | 1        | required secret missing with no terminal to read it from      | Pipe the value on stdin, run on an interactive terminal, or set `ADMIN_SETUP_TOKEN` (Actions masked secret).                                                                                                                                      |
@@ -120,3 +120,22 @@ In the Actions path the same ids go in as the `rl_global_id` /
 the format — never interpolate the inputs into the shell line). Until
 valid ids are supplied, remote runs stop at OSV-D202; local runs continue
 with a warning.
+
+## Overriding DOMAIN for remote runs
+
+The repo ships `vars.DOMAIN` as `http://localhost:8787`. A remote run
+needs the public origin — for a first deploy that is the auto-assigned
+`https://<worker-name>.<account-subdomain>.workers.dev` URL — and stops
+at OSV-D106 until one is supplied. Pass it on every remote run — the tool
+overlays it on a temporary config and never edits `wrangler.jsonc`:
+
+```bash
+node scripts/deploy.mjs --target remote \
+  --set-domain https://<worker-name>.<account-subdomain>.workers.dev
+# equivalent: DOMAIN=https://<worker-name>.<account-subdomain>.workers.dev node scripts/deploy.mjs --target remote
+```
+
+In the Actions path the origin goes in as the `domain` workflow input
+(mapped to that env; the script validates the origin — never interpolate
+the input into the shell line). DOMAIN is not a secret; record the value
+with the run.

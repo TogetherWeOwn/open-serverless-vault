@@ -112,7 +112,7 @@ export const DCODES = {
   D106: {
     step: 1,
     title: "DOMAIN unset or invalid",
-    fix: "Set DOMAIN to the public origin (remote: https, no localhost; local: http://localhost:8787 is fine).",
+    fix: "Set DOMAIN to the public origin with --set-domain ORIGIN (DOMAIN env equivalent; the flag wins): remote needs https, no localhost; local: http://localhost:8787 is fine.",
   },
   D107: {
     step: 1,
@@ -311,6 +311,7 @@ export function parseArgs(argv) {
     rotateSecret: null,
     rollbackTo: null,
     setRatelimit: {},
+    setDomain: null,
     healthRetries: 30,
     help: false,
   };
@@ -340,6 +341,8 @@ export function parseArgs(argv) {
         );
       }
       args.setRatelimit[pair.slice(0, eq)] = id;
+    } else if (flag === "--set-domain") {
+      args.setDomain = rest.shift() ?? "";
     } else if (flag === "--health-retries") {
       args.healthRetries = Number.parseInt(rest.shift() ?? "", 10);
     } else if (flag.startsWith("--")) {
@@ -350,6 +353,10 @@ export function parseArgs(argv) {
   }
   if (!["local", "remote"].includes(args.target)) {
     throw new DeployError("D106", `target must be local or remote, got ${args.target}`);
+  }
+  if (args.setDomain != null) {
+    // Fail closed at parse time so a typo'd origin never reaches the overlay.
+    validateDomain(args.setDomain, args.target);
   }
   return args;
 }
@@ -609,7 +616,21 @@ export function effectiveRatelimits(flagMap = {}) {
   return merged;
 }
 
-function overlayConfig(appDir, setRatelimit) {
+/**
+ * Effective DOMAIN origin: the `DOMAIN` env first (the Actions path maps the
+ * `domain` workflow input there so `${{ inputs.* }}` never reaches the shell
+ * line), `--set-domain` wins on conflict. Returns the normalized origin (plus
+ * optional single path segment) or null when neither is set — in which case
+ * step 1 validates the repo config value as before. DOMAIN is not a secret.
+ */
+export function effectiveDomain(setDomain = null, target = "local") {
+  const fromEnv = (process.env.DOMAIN ?? "").trim();
+  const raw = setDomain != null && setDomain !== "" ? setDomain : fromEnv || null;
+  if (raw == null) return null;
+  return validateDomain(raw, target).domain;
+}
+
+function overlayConfig(appDir, setRatelimit, domainOverride = null) {
   const { config } = loadWranglerConfig(appDir);
   const names = new Set((config.ratelimits ?? []).map((r) => r.name));
   for (const [name, id] of Object.entries(setRatelimit)) {
@@ -623,6 +644,10 @@ function overlayConfig(appDir, setRatelimit) {
     for (const entry of config.ratelimits) {
       if (entry.name === name) entry.namespace_id = id;
     }
+  }
+  if (domainOverride != null) {
+    config.vars = config.vars ?? {};
+    config.vars.DOMAIN = domainOverride;
   }
   return writeOverlay(appDir, config);
 }
@@ -1447,6 +1472,8 @@ function usage() {
     "  --skip-backup          skip the on-demand backup trigger (operator accepts the risk)",
     "  --set-ratelimit N=ID   fill a placeholder RL namespace id (repeatable; ID must match ^[1-9][0-9]{0,9}$)",
     "                         RL_GLOBAL_ID / RL_CLIENT_ID env are equivalent; flags win",
+    "  --set-domain ORIGIN    override vars.DOMAIN (remote must be https, no localhost)",
+    "                         DOMAIN env is equivalent; the flag wins",
     "  --health-retries N     health-check polls, 5s apart (default 30)",
     "  -h, --help             this text",
     "",
@@ -1494,14 +1521,15 @@ async function main() {
   };
   const outcome = "success";
   try {
-    // findWrangler (D101) and effectiveRatelimits/overlayConfig (D202) throw
-    // DeployError, so they run inside the try: otherwise an invalid
-    // RL_GLOBAL_ID / RL_CLIENT_ID escapes as an unhandled rejection instead
-    // of the single scrubbed OSV-Dnnn line.
+    // findWrangler (D101), effectiveRatelimits (D202) and effectiveDomain
+    // (D106) throw DeployError, so they run inside the try: otherwise an
+    // invalid RL_GLOBAL_ID / RL_CLIENT_ID or DOMAIN escapes as an unhandled
+    // rejection instead of the single scrubbed OSV-Dnnn line.
     ctx.wrangler = findWrangler({ ...args, appDir: ctx.appDir });
     const ratelimits = effectiveRatelimits(args.setRatelimit);
-    if (Object.keys(ratelimits).length > 0) {
-      ctx.configPath = overlayConfig(ctx.appDir, ratelimits);
+    const domainOverride = effectiveDomain(args.setDomain, args.target);
+    if (Object.keys(ratelimits).length > 0 || domainOverride != null) {
+      ctx.configPath = overlayConfig(ctx.appDir, ratelimits, domainOverride);
     }
     if (args.command === "rollback") {
       commandRollback(ctx, args);

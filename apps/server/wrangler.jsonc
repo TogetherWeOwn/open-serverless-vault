@@ -9,7 +9,8 @@
   "compatibility_date": "2026-10-23",
   "limits": { "cpu_ms": 10000 },
   // Client first-contact settings (R2 §F). The contract runner overrides
-  // these per profile with `--var`; deploys set DOMAIN to the public origin.
+  // these per profile with `--var`; remote deploys override DOMAIN with
+  // --set-domain ORIGIN (DOMAIN env equivalent; deploy.yml `domain` input).
   "vars": {
     "DOMAIN": "http://localhost:8787",
     "SIGNUPS_ALLOWED": "false",

@@ -48,6 +48,26 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm test
 
+  contract:
+    # The contract suite (tools/contract) against local OSV Workers, one per config
+    # profile. No oracle here: the cases carry the expected behaviour. Cases on
+    # tools/contract/pending.json must fail; one that passes fails the job.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm contract check --target osv --start --out "$RUNNER_TEMP/contract"
+      - if: always()
+        run: cat "$RUNNER_TEMP/contract/check-osv.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: contract-report
+          path: ${{ runner.temp }}/contract
+          retention-days: 14
+
   builder-independence:
     runs-on: ubuntu-latest
     steps:

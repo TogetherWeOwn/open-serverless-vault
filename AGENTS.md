@@ -17,6 +17,9 @@
 
 - `apps/server/` is the self-contained deployable app (Deploy-button limit): everything
   `wrangler` needs lives inside that directory, with no imports from outside it.
+- `tools/contract/` is the contract and differential test runner; `oracle/` runs the
+  reference instance it compares against. Both are test tooling: nothing in `apps/` may
+  import or call them.
 
 ## CI
 

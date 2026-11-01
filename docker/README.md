@@ -4,9 +4,9 @@
 > This profile runs the Worker locally for development, CI and the client lab.
 > It is never presented as a production deployment path, and no card except
 > the M1-17 verification deploy under the D8 process deploys anything
-> anywhere. (Label wording follows A1 §5.7; the OQ-P4 choice between
-> "evaluation" and "development only" is with the Product Lead — the wording
-> above applies until they rule otherwise.)
+> anywhere. (Label wording follows A1 §5.7; the Product Lead closed OQ-P4
+> as "evaluation" — accurate for the client lab and CI as well as local dev,
+> while "not the supported production target" already rules out production.)
 
 ## What it is
 

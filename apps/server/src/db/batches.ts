@@ -125,15 +125,13 @@ export interface RevocationInput {
  * `security_stamp` (CAS abort guard: two concurrent revocations cannot both
  * win, P9 — a bare conditional UPDATE would commit the rest of the batch on
  * a stale stamp), every device's refresh token rotated or cleared (listed
- * devices rotated; any device the caller did not list is swept to NULL,
- * closing the token-surviving-a-revocation gap), 2FA-remember cleared,
- * exception written (password change) or deleted (everything else), target
- * revision bumped.
+ * devices rotated; any device the caller did not list is swept to NULL by a
+ * single `json_each` bind — an empty list sweeps every device, so
+ * device-free accounts rotate fine — closing the
+ * token-surviving-a-revocation gap), 2FA-remember cleared, exception written
+ * (password change) or deleted (everything else), target revision bumped.
  */
 export function buildRevocationBatch(input: RevocationInput): BuiltBatch {
-  if (input.deviceTokens.length === 0 && input.deleteDevices !== true) {
-    throw new Error("db/write: revocation needs device rotations or device deletion");
-  }
   const parts: BatchPart[] = [stampAbortGuardPart(input.guard)];
   // CAS as an abort guard, not a bare conditional UPDATE: a stale
   // `expectedStamp` must roll the whole batch back, not report success while
@@ -163,10 +161,16 @@ export function buildRevocationBatch(input: RevocationInput): BuiltBatch {
     // Rule 4 sweep: clear tokens on devices the caller did not list — e.g. a
     // login that committed between the caller's device-list read and this
     // batch. Without it the unlisted device's token survives the revocation.
-    const placeholders = input.deviceTokens.map((_, i) => `?${i + 3}`).join(", ");
+    // One JSON bind, not one bind per device: D1 caps bound parameters per
+    // statement at 100, and `json_each('[]')` yields no rows, so an empty
+    // list sweeps every device instead of throwing.
     parts.push({
-      sql: `UPDATE devices SET refresh_token_hash = NULL, twofactor_remember_hash = NULL, updated_at = ?2 WHERE user_id = ?1 AND identifier NOT IN (${placeholders});`,
-      params: [input.targetUserId, input.nowUs, ...input.deviceTokens.map((d) => d.identifier)],
+      sql: "UPDATE devices SET refresh_token_hash = NULL, twofactor_remember_hash = NULL, updated_at = ?2 WHERE user_id = ?1 AND identifier NOT IN (SELECT value FROM json_each(?3));",
+      params: [
+        input.targetUserId,
+        input.nowUs,
+        JSON.stringify(input.deviceTokens.map((d) => d.identifier)),
+      ],
     });
   }
   if (input.exception !== undefined) {
@@ -344,9 +348,12 @@ function normalizePair(spec: FlipPairSpec): FlipPair {
  * the staged payload was derived from — (a) the caller's stamp (or its
  * rule 1 exception for `post_rotatekey`), (b) the id set in both directions,
  * (c) every replaced row's `updated_at` — then the flip applies the staged
- * rows, the new user key and the stamp rotation, and deletes the staging.
- * Any guard failure rolls the batch back: no mixed state, and the caller gets
- * a 400 resync-and-retry (P11).
+ * rows (advancing each replaced row's version past `nowUs`, so a second
+ * rotation staged from the old snapshot aborts on guard (c) instead of
+ * overwriting the flipped payload), the new user key and the stamp rotation
+ * (which sweeps every device credential in the same batch, rule 4), and
+ * deletes the staging. Any guard failure rolls the batch back: no mixed
+ * state, and the caller gets a 400 resync-and-retry (P11).
  */
 export function buildConditionalFlipBatch(input: ConditionalFlipInput): BuiltBatch {
   if (input.pairs.length === 0) {
@@ -379,10 +386,14 @@ export function buildConditionalFlipBatch(input: ConditionalFlipInput): BuiltBat
     });
   }
   for (const p of pairs) {
+    // Advance each replaced row's version alongside its payload (the ADR-003
+    // §3.1 idiom: MAX(now, version + 1), strictly increasing even when two
+    // flips share a microsecond). Guard (c) above already ran against the
+    // staged snapshots; the advance only invalidates older snapshots.
     const sets = p.values.map((c) => `${c} = s.${c}`).join(", ");
     parts.push({
-      sql: `UPDATE ${p.live} AS l SET ${sets} FROM ${p.staging} AS s WHERE s.${p.id} = l.${p.id} AND l.${p.user} = ?1 AND s.${p.user} = ?2;`,
-      params: [input.ownerUserId, input.ownerUserId],
+      sql: `UPDATE ${p.live} AS l SET ${sets}, ${p.updated} = MAX(?3, l.${p.updated} + 1) FROM ${p.staging} AS s WHERE s.${p.id} = l.${p.id} AND l.${p.user} = ?1 AND s.${p.user} = ?2;`,
+      params: [input.ownerUserId, input.ownerUserId, input.nowUs],
     });
   }
   if (input.userKey !== undefined || input.rotateStampTo !== undefined) {
@@ -401,6 +412,15 @@ export function buildConditionalFlipBatch(input: ConditionalFlipInput): BuiltBat
       params: [input.ownerUserId, ...params],
     });
   }
+  if (input.rotateStampTo !== undefined) {
+    // Rule 4: the stamp rotation invalidates every device credential, so the
+    // flip sweeps them in the same batch — unconditional, since the flip
+    // issues no replacement tokens (unlike the revocation rotation above).
+    parts.push({
+      sql: "UPDATE devices SET refresh_token_hash = NULL, twofactor_remember_hash = NULL, updated_at = ?2 WHERE user_id = ?1;",
+      params: [input.ownerUserId, input.nowUs],
+    });
+  }
   for (const p of pairs) {
     parts.push({
       sql: `DELETE FROM ${p.staging} WHERE ${p.user} = ?1;`,
@@ -417,10 +437,16 @@ export function buildConditionalFlipBatch(input: ConditionalFlipInput): BuiltBat
   return sealBatch(input.guard, parts);
 }
 
-/** Abort guard embedding a `policy/` permission predicate (pattern 1). */
+/**
+ * Abort guard embedding a `policy/` permission predicate (pattern 1).
+ * Fail-closed on a NULL predicate: a scalar subquery that finds no row is
+ * NULL, and `NOT NULL` is NULL (no row inserted, the write commits), so the
+ * fragment is wrapped in `COALESCE(..., 0)` — no permission row means the
+ * batch rolls back.
+ */
 export function policyAbortGuardPart(fragment: PolicyPredicate): BatchPart {
   return {
-    sql: `INSERT INTO abort_guard SELECT 1 WHERE NOT (${fragment.sql});`,
+    sql: `INSERT INTO abort_guard SELECT 1 WHERE NOT COALESCE((${fragment.sql}), 0);`,
     params: [...fragment.params],
   };
 }

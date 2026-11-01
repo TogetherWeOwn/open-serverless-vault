@@ -406,6 +406,40 @@ describe("P6–P9 stamp-guard batch behaviour", () => {
     expect(byId.get(listed) == null ? [] : [...(byId.get(listed) as Uint8Array)]).toEqual([9, 9]);
     expect(byId.get(unlisted)).toBe(null);
   });
+
+  it("P9e: revocation with an empty device list rotates the stamp and sweeps every device", async () => {
+    const db = getTestDb();
+    await setupSchema(db);
+    const { id, stamp } = await mkUser(db);
+    const device = uid("dev");
+    await mkDevice(db, id, device, new Uint8Array([1]));
+    const next = uid("stamp");
+
+    // Device-free shape (an empty list sweeps every device via json_each('[]'),
+    // so it can neither throw nor leave a token live).
+    expect(
+      await revoke(db, {
+        guard: guardFor(id, stamp, PUT_CIPHER),
+        targetUserId: id,
+        expectedStamp: stamp,
+        newStamp: next,
+        deviceTokens: [],
+      }),
+    ).toBe(1);
+
+    const stored = await db
+      .prepare("SELECT security_stamp AS s FROM users WHERE id = ?1;")
+      .bind(id)
+      .first<{ s: string }>();
+    expect(stored?.s).toBe(next);
+    const held = await db
+      .prepare(
+        "SELECT refresh_token_hash AS h FROM devices WHERE user_id = ?1 AND identifier = ?2;",
+      )
+      .bind(id, device)
+      .first<{ h: Uint8Array | null }>();
+    expect(held?.h).toBe(null);
+  });
 });
 
 describe("P10 stamp exception", () => {
@@ -539,6 +573,82 @@ describe("P11 key-rotation conditional flip", () => {
     expect(op?.s).toBe("flipped");
     await dropFlip(db);
   }, 60_000);
+
+  it("flip with rotateStampTo clears device credentials in the same batch", async () => {
+    const db = getTestDb();
+    await setupSchema(db);
+    const { id, stamp } = await mkUser(db);
+    const device = uid("dev");
+    await mkDevice(db, id, device, new Uint8Array([1]));
+    await db
+      .prepare(
+        "UPDATE devices SET twofactor_remember_hash = ?3 WHERE user_id = ?1 AND identifier = ?2;",
+      )
+      .bind(id, device, new Uint8Array([2]))
+      .run();
+    await seedFlip(db, id);
+    const next = uid("stamp");
+
+    await flipIt(db, guardFor(id, stamp, POST_ROTATEKEY), id, next, "wrapped-new");
+
+    expect(await userState(db, id)).toEqual({ akey: "wrapped-new", stamp: next });
+    const held = await db
+      .prepare(
+        "SELECT refresh_token_hash AS h, twofactor_remember_hash AS r FROM devices WHERE user_id = ?1 AND identifier = ?2;",
+      )
+      .bind(id, device)
+      .first<{ h: Uint8Array | null; r: Uint8Array | null }>();
+    expect(held?.h).toBe(null);
+    expect(held?.r).toBe(null);
+    await dropFlip(db);
+  }, 60_000);
+
+  it("flip advances row versions: a second flip from the old snapshot aborts", async () => {
+    const db = getTestDb();
+    await setupSchema(db);
+    const { id, stamp } = await mkUser(db);
+    await seedFlip(db, id);
+    const flipAt = (guard: StampContext, next: string, akey: string, nowUs: number) =>
+      buildConditionalFlipBatch({
+        guard,
+        ownerUserId: id,
+        pairs: [{ liveTable: LIVE, stagingTable: STAGED, valueColumns: ["payload"] }],
+        userKey: { akey },
+        rotateStampTo: next,
+        opId: `op-${id.slice(-4)}`,
+        nowUs,
+        nowMs: NOW_MS,
+      }).run(db);
+
+    // Flip A commits at a later microsecond: payloads flip and versions advance.
+    const nextA = uid("stamp");
+    await flipAt(guardFor(id, stamp, POST_ROTATEKEY), nextA, "wrapped-a", T + 100);
+    expect(await liveNewCount(db)).toBe(500);
+    const ver = await db
+      .prepare(`SELECT updated_at AS u FROM ${LIVE} WHERE id = 'cipher-0007';`)
+      .first<{ u: number }>();
+    expect(ver?.u).toBe(T + 100);
+
+    // Rotation B staged from the old snapshot (updated_at T) re-stages after
+    // A's staging wipe. The id sets match, so only guard (c) can catch it:
+    // live (T+100) <> staged (T) aborts, and B cannot overwrite A's payload
+    // with its older-derived value.
+    for (let i = 0; i < N; i += 1) {
+      const cid = `cipher-${i.toString().padStart(4, "0")}`;
+      await db
+        .prepare(
+          `INSERT INTO ${STAGED} (id, user_id, payload, updated_at) VALUES (?1, ?2, ?3, ?4);`,
+        )
+        .bind(cid, id, `old-b-${i}`, T)
+        .run();
+    }
+    await expect(
+      flipAt(guardFor(id, nextA, POST_ROTATEKEY), uid("stamp"), "wrapped-b", T + 200),
+    ).rejects.toThrow();
+    expect(await liveNewCount(db)).toBe(500);
+    expect(await userState(db, id)).toEqual({ akey: "wrapped-a", stamp: nextA });
+    await dropFlip(db);
+  }, 120_000);
 
   it("concurrent edit aborts with no mixed state", async () => {
     const db = getTestDb();

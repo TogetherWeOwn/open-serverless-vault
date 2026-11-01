@@ -241,6 +241,34 @@ describe("org-scoped builders refuse to build until A2 exists", () => {
     expect(guards[1]?.sql).toContain("memberships");
     expect(guards[1]?.params).toEqual([ctx().userId, "org-1"]);
   });
+
+  it("permission abort guard fails closed when the predicate finds no row", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES);
+    const c = ctx();
+    await db
+      .prepare(
+        "INSERT INTO users (id, email, enabled, status, security_stamp, revision_ms, created_at, updated_at) VALUES (?1, ?2, 1, 'enabled', ?3, 0, ?4, ?4);",
+      )
+      .bind(c.userId, "policy@example.test", c.presentedStamp, NOW_US)
+      .run();
+    const batchFor = (actorId: string) =>
+      buildOrgScopedBatch({
+        policy: () => ({ sql: "SELECT 1 FROM users WHERE id = ?1", params: [actorId] }),
+        action,
+        guard: c,
+        parts: [],
+        nowMs: NOW_MS,
+      });
+    // Permission row present: commits (bump only).
+    await expect(batchFor(c.userId).run(db)).resolves.toBeDefined();
+    // Predicate finds no row: the scalar subquery is NULL, and without the
+    // COALESCE wrap `NOT NULL` would skip the abort and commit the write.
+    await expect(batchFor("99999999-9999-4999-8999-999999999999").run(db)).rejects.toThrow(
+      /CHECK|CONSTRAINT/i,
+    );
+  });
 });
 
 describe("revision bump monotonic rule (ADR-003 §3.1)", () => {

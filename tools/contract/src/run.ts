@@ -23,7 +23,9 @@ export type CheckOutcome =
   /** On the pending list and failing, as expected. */
   | "pending"
   /** On the pending list but passing: remove it from the list. */
-  | "pending-passed";
+  | "pending-passed"
+  /** No response at all (target down, timeout). Fails even for a pending case. */
+  | "error";
 
 export interface CheckResult {
   case: string;
@@ -70,13 +72,20 @@ export async function checkTarget(target: Target, reg: Registry): Promise<CheckR
         for (const w of dv.where) if (w.startsWith("check:")) skip.add(w.slice("check:".length));
       }
     }
-    let failures: string[];
-    let skipped: string[] = [];
+    let res: Captured;
     try {
-      ({ failures, skipped } = runChecks(c, await fetchCase(target, c), skip));
+      res = await fetchCase(target, c);
     } catch (err) {
-      failures = [`request failed: ${String(err)}`];
+      // "Pending" means the server answered wrongly, never that nothing answered.
+      results.push({
+        case: c.id,
+        outcome: "error",
+        failures: [`request failed: ${String(err)}`],
+        skipped: [],
+      });
+      continue;
     }
+    const { failures, skipped } = runChecks(c, res, skip);
     const isPending = pending.has(c.id);
     const outcome: CheckOutcome = isPending
       ? failures.length > 0

@@ -4,7 +4,8 @@
  *   check --target osv|oracle [--out DIR]   replay the cases and run their checks
  *   diff [--out DIR]                        differential run, OSV against the oracle
  *     --start                               start local OSV Workers first, stop them after
- *   seed [--target oracle|osv]              register the synthetic accounts and log in
+ *   seed [--target oracle|osv] [--profile P] register the synthetic accounts and log in, on
+ *                                           every profile with sign-ups open (default: all)
  *   wait --target osv|oracle                wait until every profile answers
  *   list                                    print the cases
  */
@@ -13,10 +14,10 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { waitFor } from "./http.ts";
 import { startOsv } from "./osv.ts";
-import { baseUrl, PROFILE_NAMES, type ProfileName, type Target } from "./profiles.ts";
+import { baseUrl, PROFILE_NAMES, PROFILES, type ProfileName, type Target } from "./profiles.ts";
 import { loadRegistry } from "./registry.ts";
 import { checkReport, diffReport } from "./report.ts";
-import { checkTarget, differential, unusedDeviations } from "./run.ts";
+import { type CheckResult, checkTarget, differential, unusedDeviations } from "./run.ts";
 import { login, SYNTHETIC_USERS, seedUser } from "./seed.ts";
 
 const { positionals, values } = parseArgs({
@@ -24,7 +25,7 @@ const { positionals, values } = parseArgs({
   options: {
     target: { type: "string", default: "osv" },
     out: { type: "string" },
-    profile: { type: "string", default: "default" },
+    profile: { type: "string", default: "all" },
     start: { type: "boolean", default: false },
   },
 });
@@ -45,6 +46,18 @@ function emit(name: string, markdown: string, data: unknown): void {
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, `${name}.md`), `${markdown}\n`);
   writeFileSync(join(outDir, `${name}.json`), `${JSON.stringify(data, null, 2)}\n`);
+}
+
+/**
+ * Profiles to seed. Registration is the only way in, so a profile with sign-ups closed
+ * has no synthetic accounts; no case authenticates against it.
+ */
+function seedProfiles(): ProfileName[] {
+  const open = PROFILE_NAMES.filter((p) => PROFILES[p].vars.SIGNUPS_ALLOWED === "true");
+  if (values.profile === "all") return open;
+  const p = values.profile as ProfileName;
+  if (!open.includes(p)) throw new Error(`--profile must be all or one of: ${open.join(", ")}`);
+  return [p];
 }
 
 /** Runs `fn` with local OSV Workers up when `--start` is given. */
@@ -80,7 +93,8 @@ async function main(): Promise<number> {
       const reg = loadRegistry();
       const results = await withOsv(() => checkTarget(t, reg));
       emit(`check-${t}`, checkReport(t, results), results);
-      return results.some((r) => r.outcome === "fail" || r.outcome === "pending-passed") ? 1 : 0;
+      const failed = new Set<CheckResult["outcome"]>(["fail", "pending-passed", "error"]);
+      return results.some((r) => failed.has(r.outcome)) ? 1 : 0;
     }
     case "diff": {
       const reg = loadRegistry();
@@ -94,15 +108,18 @@ async function main(): Promise<number> {
       return results.some((r) => r.outcome === "unlisted" || r.outcome === "error") ? 1 : 0;
     }
     case "seed": {
-      const base = baseUrl(target(), values.profile as ProfileName);
-      for (const user of SYNTHETIC_USERS) {
-        const outcome = await seedUser(base, user);
-        const token = await login(base, user.email);
-        const ok = typeof token.access_token === "string";
-        process.stdout.write(
-          `${user.email}: ${outcome}, login ${ok ? "ok" : "returned no access_token"}\n`,
-        );
-        if (!ok) return 1;
+      const t = target();
+      for (const p of seedProfiles()) {
+        const base = baseUrl(t, p);
+        for (const user of SYNTHETIC_USERS) {
+          const outcome = await seedUser(base, user);
+          const token = await login(base, user.email);
+          const ok = typeof token.access_token === "string";
+          process.stdout.write(
+            `${p}: ${user.email}: ${outcome}, login ${ok ? "ok" : "returned no access_token"}\n`,
+          );
+          if (!ok) return 1;
+        }
       }
       return 0;
     }

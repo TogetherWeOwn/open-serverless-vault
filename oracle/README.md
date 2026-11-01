@@ -35,8 +35,9 @@ Behaviour depends on startup configuration, so each profile is its own container
 oracle/up.sh
 ```
 
-Starts all four containers, waits until each answers, registers the synthetic accounts and
-logs each one in. Requires Docker with Compose v2. Takes a few seconds once the image is
+Starts all four containers, waits until each answers, then registers the synthetic accounts
+on every profile with sign-ups open and logs each one in. The `closed` profile has no
+accounts: registration is the only way in, and no case authenticates against it. Requires Docker with Compose v2. Takes a few seconds once the image is
 pulled.
 
 ## Down (teardown)

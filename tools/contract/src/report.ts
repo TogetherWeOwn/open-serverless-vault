@@ -19,9 +19,10 @@ export function checkReport(target: Target, results: CheckResult[]): string {
     `- fail: ${count("fail")}`,
     `- pending (expected to fail until implemented): ${count("pending")}`,
     `- pending but passing (remove from pending.json): ${count("pending-passed")}`,
+    `- no response (target down or timed out): ${count("error")}`,
     "",
   ];
-  const bad = results.filter((r) => r.outcome === "fail" || r.outcome === "pending-passed");
+  const bad = results.filter((r) => r.outcome !== "pass" && r.outcome !== "pending");
   if (bad.length > 0) {
     lines.push("## Failures", "");
     for (const r of bad) {

@@ -190,3 +190,21 @@ describe("differential", () => {
     expect(unlisted.map((u) => u.where)).toEqual(["status"]);
   });
 });
+
+describe("unreachable target", () => {
+  it("a transport error fails the check even for a pending case", async () => {
+    const { checkTarget } = await import("../src/run.ts");
+    const c = getCase("F-CONFIG-01");
+    process.env.CONTRACT_OSV_DEFAULT_URL = "http://127.0.0.1:9";
+    try {
+      const [r] = await checkTarget("osv", {
+        cases: [c],
+        pending: [{ case: c.id, reason: "r" }],
+        deviations: [],
+      });
+      expect(r?.outcome).toBe("error");
+    } finally {
+      delete process.env.CONTRACT_OSV_DEFAULT_URL;
+    }
+  });
+});

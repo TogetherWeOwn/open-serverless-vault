@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * MT-3 Ciphertext preservation (A1 section 2.6): over the MT-2 fixtures,
+ * every encrypted column is byte-identical before and after the migrations,
+ * unless the migration is an explicitly reviewed crypto migration.
+ *
+ * ACTIVE from migration 0001: with no later migration yet, the harness runs
+ * the full compare over the committed v0001 fixture (before == after), plus
+ * a tamper control that proves the comparator actually fails on a one-byte
+ * difference. The first schema-changing migration exercises the real path
+ * with zero test changes.
+ */
+import { describe, expect, it } from "vitest";
+import { ENCRYPTED_COLUMNS } from "./fixtures";
+import {
+  applyMigrations,
+  applySqlScript,
+  compareEncryptedColumns,
+  emptyDatabase,
+  FIXTURE_SQL_BY_VERSION,
+  getTestDb,
+  MIGRATION_FILES,
+  snapshotEncryptedTables,
+  tableInfo,
+} from "./harness";
+
+describe("MT-3 ciphertext preservation", () => {
+  it("every registry column exists in the current schema", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES);
+    for (const col of ENCRYPTED_COLUMNS) {
+      const dot = col.indexOf(".");
+      const columns = await tableInfo(db, col.slice(0, dot));
+      expect(
+        columns.some((c) => c.name === col.slice(dot + 1)),
+        `registry column ${col} exists`,
+      ).toBe(true);
+    }
+  });
+
+  it("fixture ciphertext survives every migration after its version, byte-identical", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES);
+    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0001"] ?? "");
+    const before = await snapshotEncryptedTables(db);
+    // Migrations after the fixture's version (none yet; the real path from 0002).
+    const later = MIGRATION_FILES.slice(1);
+    await applyMigrations(db, later);
+    const after = await snapshotEncryptedTables(db);
+    expect(compareEncryptedColumns(before, after)).toEqual([]);
+  });
+
+  it("tamper control: a one-byte change is reported, and only that cell", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES);
+    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0001"] ?? "");
+    const before = await snapshotEncryptedTables(db);
+    const after = new Map<string, Array<Record<string, unknown>>>();
+    for (const [table, rows] of before) {
+      after.set(
+        table,
+        rows.map((r) => ({ ...r })),
+      );
+    }
+    const users = after.get("users") ?? [];
+    const first = users[0]?.akey;
+    if (typeof first !== "string" || first.length === 0) {
+      throw new Error("fixture users.akey missing: cannot run tamper control");
+    }
+    users[0] = { ...users[0], akey: `${first.slice(0, -1)}${first.endsWith("A") ? "B" : "A"}` };
+    const diffs = compareEncryptedColumns(before, after);
+    expect(diffs).toHaveLength(1);
+    expect(diffs[0]).toContain("users.akey");
+  });
+});

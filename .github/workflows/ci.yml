@@ -219,3 +219,17 @@ jobs:
           name: sbom-cyclonedx
           path: sbom.cyclonedx.json
           retention-days: 90
+
+  arch-lints:
+    # Architecture boundary lints (A1 §1.3): module boundaries, DB/storage
+    # scoping, withSession/BEGIN bans, the AN-ZK-02 no-decrypt-path rule,
+    # and the route auth-class inventory test.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: node scripts/check-arch.mjs
+      - run: node --test scripts/check-arch.test.mjs
+      - run: pnpm --filter @osv/server exec vitest run test/route-inventory.test.ts

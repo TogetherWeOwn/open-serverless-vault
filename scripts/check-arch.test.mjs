@@ -247,7 +247,7 @@ test("dynamic import of db/write from http fails", () => {
   );
 });
 
-// Finding 7: allowlist entries need a justification.
+// Finding 7: allowlist entries need a justification and a line pin.
 const DECRYPT_SOURCE = "decrypt|decipher|unwrapkey|_open\\b";
 
 test("allowlist entry without justification fails", () => {
@@ -257,7 +257,7 @@ test("allowlist entry without justification fails", () => {
       [`${SRC_PREFIX}crypto/wrap.ts`]: `export function f(k) {\n return k.unwrapKey("AES-GCM");\n}\n`,
     },
     /has no justification/,
-    { exceptions: [{ file: `${SRC_PREFIX}crypto/wrap.ts`, pattern: DECRYPT_SOURCE }] },
+    { exceptions: [{ file: `${SRC_PREFIX}crypto/wrap.ts`, pattern: DECRYPT_SOURCE, line: 2 }] },
   );
 });
 
@@ -272,8 +272,71 @@ test("allowlist entry with justification passes", () => {
         {
           file: `${SRC_PREFIX}crypto/wrap.ts`,
           pattern: DECRYPT_SOURCE,
+          line: 2,
           justification: "Test fixture: unwraps a wrapped API key under its Worker secret.",
           reviewedBy: "security-review",
+        },
+      ],
+    },
+  );
+});
+
+// S3 round 5 (Devin, PR #4): the exception covers its pinned line only. A
+// later decrypt call in the same file still fails, and an entry without a
+// line pin fails closed instead of silently covering nothing.
+test("allowlist entry pinned to another line fails", () => {
+  expectFail(
+    "allowlist-wrong-line",
+    {
+      [`${SRC_PREFIX}crypto/wrap.ts`]: `export function f(k) {\n return k.unwrapKey("AES-GCM");\n}\n`,
+    },
+    /\[no-decrypt-path\]/,
+    {
+      exceptions: [
+        {
+          file: `${SRC_PREFIX}crypto/wrap.ts`,
+          pattern: DECRYPT_SOURCE,
+          line: 3,
+          justification: "Test fixture: pinned to the wrong line.",
+        },
+      ],
+    },
+  );
+});
+
+test("second decrypt call in an excepted file fails", () => {
+  expectFail(
+    "allowlist-second-call",
+    {
+      [`${SRC_PREFIX}crypto/wrap.ts`]: `export function f(k) {\n return k.unwrapKey("AES-GCM");\n}\nexport function g(x) {\n return x.decrypt();\n}\n`,
+    },
+    /crypto\/wrap\.ts:5: \[no-decrypt-path\]/,
+    {
+      exceptions: [
+        {
+          file: `${SRC_PREFIX}crypto/wrap.ts`,
+          pattern: DECRYPT_SOURCE,
+          line: 2,
+          justification: "Test fixture: only the line-2 unwrap is reviewed.",
+        },
+      ],
+    },
+  );
+});
+
+test("allowlist entry without a line pin fails closed", () => {
+  expectFail(
+    "allowlist-no-line",
+    {
+      [`${SRC_PREFIX}crypto/wrap.ts`]: `export function f(k) {\n return k.unwrapKey("AES-GCM");\n}\n`,
+    },
+    /must pin \{file, pattern, line\}/,
+    {
+      exceptions: [
+        {
+          file: `${SRC_PREFIX}crypto/wrap.ts`,
+          pattern: DECRYPT_SOURCE,
+          justification: "Test fixture: no line pin.",
         },
       ],
     },

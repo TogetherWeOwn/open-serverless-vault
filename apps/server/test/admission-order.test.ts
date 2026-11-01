@@ -254,6 +254,37 @@ describe("no D1 read before the signature checks pass", () => {
     }
     expect(tracked.calls() - before).toBeLessThanOrEqual(1);
   });
+
+  it("concurrent unknown kids share a single early refresh", async () => {
+    await getVerifyKeys(db, Date.now());
+    const tracked = countingDb(db);
+    const app = probeApp();
+    // Mint first: only the requests race, so all eight overlap in flight.
+    const tokens: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      const other = await mintTestSigningKey();
+      tokens.push(
+        await mintAccessToken({
+          privateKey: other.privateKey,
+          kid: other.kid,
+          origin: "https://example.com",
+          nowSec: Math.floor(Date.now() / 1000),
+        }),
+      );
+    }
+    const before = tracked.calls();
+    const results = await Promise.all(
+      tokens.map((token) =>
+        app.request(
+          "https://example.com/probe",
+          { headers: { Authorization: `Bearer ${token}` } },
+          testEnv({ DB: tracked.db }),
+        ),
+      ),
+    );
+    for (const res of results) expect(res.status).toBe(401);
+    expect(tracked.calls() - before).toBeLessThanOrEqual(1);
+  });
 });
 
 describe("client keying and bearer parsing", () => {

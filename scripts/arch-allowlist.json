@@ -1,0 +1,4 @@
+{
+  "$comment": "AN-ZK-02 no-decrypt-path exceptions. Each entry is {file, pattern, line, justification, reviewedBy?} and records one explicitly reviewed server-secret operation (e.g. unwrapping a wrapped API key under its Worker secret): line is the 1-based source line of the reviewed call, so the exception covers that line only and any other decrypt call in the file still fails. Never user, org, cipher, attachment or Send keys. Empty until the cards that need server-secret crypto land.",
+  "exceptions": []
+}

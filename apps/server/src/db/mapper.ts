@@ -25,8 +25,8 @@ import { stampExistsSql, stampParams } from "./guards";
  * Status for an authorization-guard (pattern 1 permission) failure.
  *
  * **One table entry (m1-spec §3.5).** R2 D-1 — whether a guard-level
- * authorization failure returns 401 like Vaultwarden (which logs the user
- * out) or 403/404 — stays open until M2; A2 and the owner decide it there.
+ * authorization failure returns 401 (logging the client out) or 403/404 —
+ * stays open until M2; A2 and the owner decide it there.
  * Either answer is a one-line change to this constant.
  */
 export const AUTHORIZATION_GUARD_STATUS = 403 as const;

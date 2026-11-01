@@ -113,7 +113,8 @@ async function revoke(
 ): Promise<number> {
   const batch = buildRevocationBatch({ ...input, nowUs: NOW_US, nowMs: NOW_MS });
   const results = await batch.run(db);
-  return results[1]?.meta.changes ?? 0;
+  // Parts: [0] stamp abort guard, [1] CAS abort guard, [2] stamp UPDATE.
+  return results[2]?.meta.changes ?? 0;
 }
 
 async function revisionOf(db: D1Database, userId: string): Promise<number> {
@@ -288,6 +289,122 @@ describe("P6–P9 stamp-guard batch behaviour", () => {
         stale: false,
       }),
     ).resolves.toBe(401);
+  });
+
+  it("P9b: a stale admin deauth aborts — the target's newer stamp survives", async () => {
+    const db = getTestDb();
+    await setupSchema(db);
+    const admin = await mkUser(db);
+    const { id, stamp } = await mkUser(db);
+    const device = uid("dev");
+    await mkDevice(db, id, device, new Uint8Array([1]));
+    const next = uid("stamp");
+
+    // The target rotates first (X → Y); the admin's deauth still expects X.
+    await db.prepare("UPDATE users SET security_stamp = ?2 WHERE id = ?1;").bind(id, next).run();
+
+    // Guard subject (admin) is not the target: the stamp abort guard holds,
+    // so only the CAS abort guard can refuse this batch.
+    await expect(
+      buildRevocationBatch({
+        guard: guardFor(admin.id, admin.stamp, PUT_CIPHER),
+        targetUserId: id,
+        expectedStamp: stamp,
+        newStamp: uid("stamp"),
+        deviceTokens: [{ identifier: device, newHash: new Uint8Array([2]) }],
+        nowUs: NOW_US,
+        nowMs: NOW_MS,
+      }).run(db),
+    ).rejects.toThrow(/CHECK|CONSTRAINT/i);
+
+    // Nothing committed: Y survives, the device token is untouched.
+    const stored = await db
+      .prepare("SELECT security_stamp AS s FROM users WHERE id = ?1;")
+      .bind(id)
+      .first<{ s: string }>();
+    expect(stored?.s).toBe(next);
+    const token = await db
+      .prepare(
+        "SELECT refresh_token_hash AS h FROM devices WHERE user_id = ?1 AND identifier = ?2;",
+      )
+      .bind(id, device)
+      .first<{ h: Uint8Array }>();
+    expect([...(token?.h ?? [])]).toEqual([1]);
+  });
+
+  it("P9c: a stale revocation through a live stamp exception still aborts", async () => {
+    const db = getTestDb();
+    await setupSchema(db);
+    const { id, stamp } = await mkUser(db);
+    const device = uid("dev");
+    await mkDevice(db, id, device, new Uint8Array([1]));
+    const next = uid("stamp");
+
+    // Password change X → Y with an exception row for the old stamp.
+    expect(
+      await revoke(db, {
+        guard: guardFor(id, stamp, PUT_CIPHER),
+        targetUserId: id,
+        expectedStamp: stamp,
+        newStamp: next,
+        deviceTokens: [{ identifier: device, newHash: new Uint8Array([2]) }],
+        exception: {
+          oldStamp: stamp,
+          routes: PASSWORD_CHANGE_ROUTES,
+          expiresAtUs: NOW_US + TWO_MIN_US,
+        },
+      }),
+    ).toBe(1);
+
+    // The old stamp still authorizes the exception routes, so the stamp abort
+    // guard passes — but the CAS guard sees stored Y ≠ expected X and aborts.
+    await expect(
+      buildRevocationBatch({
+        guard: guardFor(id, stamp, POST_ROTATEKEY),
+        targetUserId: id,
+        expectedStamp: stamp,
+        newStamp: uid("stamp"),
+        deviceTokens: [{ identifier: device, newHash: new Uint8Array([3]) }],
+        nowUs: NOW_US,
+        nowMs: NOW_MS,
+      }).run(db),
+    ).rejects.toThrow(/CHECK|CONSTRAINT/i);
+
+    const stored = await db
+      .prepare("SELECT security_stamp AS s FROM users WHERE id = ?1;")
+      .bind(id)
+      .first<{ s: string }>();
+    expect(stored?.s).toBe(next);
+  });
+
+  it("P9d: revocation clears an unlisted device's refresh token", async () => {
+    const db = getTestDb();
+    await setupSchema(db);
+    const { id, stamp } = await mkUser(db);
+    const listed = uid("dev");
+    const unlisted = uid("dev");
+    await mkDevice(db, id, listed, new Uint8Array([1]));
+    await mkDevice(db, id, unlisted, new Uint8Array([2]));
+    const next = uid("stamp");
+
+    expect(
+      await revoke(db, {
+        guard: guardFor(id, stamp, PUT_CIPHER),
+        targetUserId: id,
+        expectedStamp: stamp,
+        newStamp: next,
+        deviceTokens: [{ identifier: listed, newHash: new Uint8Array([9, 9]) }],
+      }),
+    ).toBe(1);
+
+    // The listed device rotates; the unlisted one is swept to NULL.
+    const rows = await db
+      .prepare("SELECT identifier AS i, refresh_token_hash AS h FROM devices WHERE user_id = ?1;")
+      .bind(id)
+      .all<{ i: string; h: Uint8Array | null }>();
+    const byId = new Map((rows.results ?? []).map((r) => [r.i, r.h]));
+    expect(byId.get(listed) == null ? [] : [...(byId.get(listed) as Uint8Array)]).toEqual([9, 9]);
+    expect(byId.get(unlisted)).toBe(null);
   });
 });
 

@@ -12,6 +12,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AUTHORIZATION_GUARD_STATUS,
+  type BatchPart,
   type BuiltBatch,
   buildAuthenticatedBatch,
   buildConditionalFlipBatch,
@@ -166,6 +167,39 @@ describe("every authenticated builder opens with the stamp guard", () => {
       expect(head?.sql).toContain("user_stamp_exceptions");
     });
   }
+
+  it("built batches are frozen: the abort guard cannot be dropped or rewritten", () => {
+    const batch = buildRevocationBatch({
+      guard: ctx(),
+      targetUserId: ctx().userId,
+      expectedStamp: ctx().presentedStamp,
+      newStamp: "33333333-3333-4333-8333-333333333333",
+      deviceTokens: [{ identifier: "d1", newHash: new Uint8Array([1]) }],
+      nowUs: NOW_US,
+      nowMs: NOW_MS,
+    });
+    expect(Object.isFrozen(batch.parts)).toBe(true);
+    for (const part of batch.parts) {
+      expect(Object.isFrozen(part)).toBe(true);
+      expect(Object.isFrozen(part.params)).toBe(true);
+    }
+    expect(() => (batch.parts as BatchPart[]).shift()).toThrow(TypeError);
+    // The guard is still first after the attempted mutation.
+    expect(batch.parts[0]?.sql).toContain("INSERT INTO abort_guard");
+  });
+
+  it("conditional flip refuses to build when the owner is not the guard subject", () => {
+    expect(() =>
+      buildConditionalFlipBatch({
+        guard: ctx({ route: "post_rotatekey" }),
+        ownerUserId: "99999999-9999-4999-8999-999999999999",
+        pairs: [{ liveTable: "t_live", stagingTable: "t_staged", valueColumns: ["payload"] }],
+        rotateStampTo: "new-stamp",
+        nowUs: NOW_US,
+        nowMs: NOW_MS,
+      }),
+    ).toThrow(/owner must equal the guard subject/);
+  });
 
   it("rejects unsafe flip identifiers instead of interpolating them", () => {
     expect(() =>

@@ -40,7 +40,12 @@ export interface BuiltBatch {
 }
 
 function sealBatch(guard: StampContext, parts: BatchPart[]): BuiltBatch {
-  const frozen = [...parts];
+  // Deep-frozen copies: callers hold the returned array but cannot drop the
+  // abort guard (`parts.shift()`) or rewrite a statement, and `run()` reads
+  // the same frozen copies — never the caller's input array.
+  const frozen = Object.freeze(
+    parts.map((p) => Object.freeze({ sql: p.sql, params: Object.freeze([...p.params]) })),
+  ) as BatchPart[];
   return {
     parts: frozen,
     guard,
@@ -117,16 +122,28 @@ export interface RevocationInput {
 
 /**
  * Rule 4 revoking batch, guarded on the caller's own stamp: new
- * `security_stamp` (CAS: two concurrent revocations cannot both win, P9),
- * every device's refresh token rotated (the fix for the token surviving a
- * revocation), 2FA-remember cleared, exception written (password change) or
- * deleted (everything else), target revision bumped.
+ * `security_stamp` (CAS abort guard: two concurrent revocations cannot both
+ * win, P9 — a bare conditional UPDATE would commit the rest of the batch on
+ * a stale stamp), every device's refresh token rotated or cleared (listed
+ * devices rotated; any device the caller did not list is swept to NULL,
+ * closing the token-surviving-a-revocation gap), 2FA-remember cleared,
+ * exception written (password change) or deleted (everything else), target
+ * revision bumped.
  */
 export function buildRevocationBatch(input: RevocationInput): BuiltBatch {
   if (input.deviceTokens.length === 0 && input.deleteDevices !== true) {
     throw new Error("db/write: revocation needs device rotations or device deletion");
   }
   const parts: BatchPart[] = [stampAbortGuardPart(input.guard)];
+  // CAS as an abort guard, not a bare conditional UPDATE: a stale
+  // `expectedStamp` must roll the whole batch back, not report success while
+  // the target's newer stamp survives.
+  parts.push(
+    compareAndSwapGuardPart("SELECT 1 FROM users WHERE id = ?1 AND security_stamp = ?2", [
+      input.targetUserId,
+      input.expectedStamp,
+    ]),
+  );
   parts.push({
     sql: "UPDATE users SET security_stamp = ?2 WHERE id = ?1 AND security_stamp = ?3;",
     params: [input.targetUserId, input.newStamp, input.expectedStamp],
@@ -143,6 +160,14 @@ export function buildRevocationBatch(input: RevocationInput): BuiltBatch {
         params: [input.targetUserId, d.identifier, d.newHash, input.nowUs],
       });
     }
+    // Rule 4 sweep: clear tokens on devices the caller did not list — e.g. a
+    // login that committed between the caller's device-list read and this
+    // batch. Without it the unlisted device's token survives the revocation.
+    const placeholders = input.deviceTokens.map((_, i) => `?${i + 3}`).join(", ");
+    parts.push({
+      sql: `UPDATE devices SET refresh_token_hash = NULL, twofactor_remember_hash = NULL, updated_at = ?2 WHERE user_id = ?1 AND identifier NOT IN (${placeholders});`,
+      params: [input.targetUserId, input.nowUs, ...input.deviceTokens.map((d) => d.identifier)],
+    });
   }
   if (input.exception !== undefined) {
     parts.push({
@@ -326,6 +351,12 @@ function normalizePair(spec: FlipPairSpec): FlipPair {
 export function buildConditionalFlipBatch(input: ConditionalFlipInput): BuiltBatch {
   if (input.pairs.length === 0) {
     throw new Error("db/write: conditional flip needs at least one table pair");
+  }
+  // The flip writes the owner's rows (`WHERE user_id = ownerUserId`) under
+  // the guard subject's stamp: the two must be the same caller, otherwise a
+  // guard for A could authorize writes to B's rows.
+  if (input.ownerUserId !== input.guard.userId) {
+    throw new Error("db/write: conditional flip owner must equal the guard subject");
   }
   const pairs = input.pairs.map(normalizePair);
   const parts: BatchPart[] = [stampAbortGuardPart(input.guard)];

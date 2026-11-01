@@ -18,6 +18,14 @@
  *   prefix. One success clears the per-prefix row, never the ceiling.
  * - never a hard lockout: delays expire, and rows older than 24 h restart.
  * M1 subset: no success-marker exemption (A3 markers stay M2, §8.4.3).
+ *
+ * Enforcement is atomic in `db/admin.ts` (`recordLoginAttempt`): one batch
+ * holding pre-state SELECTs plus unconditional `count = count + 1` upserts,
+ * with the delays below mirrored in SQL so parallel attempts serialize with
+ * exact counts and any already-live delay refuses before the KDF. The SQL
+ * ladder is pinned to `prefixDelaySeconds` / `ceilingDelaySeconds` by the
+ * login-throttle integration tests — change the policy here and there
+ * together.
  */
 
 export const THROTTLE_HMAC_LABEL = "auth-kek:throttle-hmac:v1";
@@ -140,41 +148,13 @@ export function evaluateThrottle(
   return { retryAfterS: null };
 }
 
-export interface ThrottleIncrement {
-  count: number;
-  windowStart: number;
-  delayUntil: number | null;
+/** Delay in seconds for a global-ceiling counter holding `count` failures. */
+export function ceilingDelaySeconds(count: number): number {
+  return count >= CEILING_FAILURES ? CEILING_DELAY_S : 0;
 }
 
-/** Next per-prefix row after one more wrong passphrase. */
-export function nextPrefixRow(
-  current: { count: number; windowStart: number } | null,
-  nowUs: number,
-): ThrottleIncrement {
-  const count = (current?.count ?? 0) + 1;
-  const windowStart = current?.windowStart ?? nowUs;
-  const delayS = prefixDelaySeconds(count);
-  return {
-    count,
-    windowStart,
-    delayUntil: delayS > 0 ? nowUs + delayS * 1_000_000 : null,
-  };
-}
+/** Failures before the global ceiling trips (mirrored in the SQL upsert). */
+export const CEILING_FAILURE_LIMIT = CEILING_FAILURES;
 
-/** Next global-ceiling row after one more wrong passphrase. */
-export function nextCeilingRow(
-  current: { count: number; windowStart: number } | null,
-  nowUs: number,
-): ThrottleIncrement {
-  let count = (current?.count ?? 0) + 1;
-  let windowStart = current?.windowStart ?? nowUs;
-  if (windowStart + CEILING_WINDOW_US <= nowUs) {
-    count = 1;
-    windowStart = nowUs;
-  }
-  return {
-    count,
-    windowStart,
-    delayUntil: count >= CEILING_FAILURES ? nowUs + CEILING_DELAY_S * 1_000_000 : null,
-  };
-}
+/** Ceiling window in microseconds (mirrored in the SQL upsert). */
+export const CEILING_WINDOW_MICROS = CEILING_WINDOW_US;

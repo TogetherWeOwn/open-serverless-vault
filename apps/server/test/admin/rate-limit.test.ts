@@ -10,7 +10,7 @@ import {
   LOGIN_LIMITS,
   resetFallbackForTests,
   SETUP_LIMITS,
-} from "../../src/admin/rate-limit";
+} from "../../src/auth/admin-rate-limit";
 
 const LIMITS = { perPrefix: { limit: 2, windowS: 60 }, global: { limit: 100, windowS: 60 } };
 
@@ -42,7 +42,11 @@ describe("bindings first", () => {
   it("a throwing binding falls back instead of failing open or closed", async () => {
     const bindings = {
       global: null,
-      client: { limit: async () => { throw new Error("unprovisioned"); } },
+      client: {
+        limit: async () => {
+          throw new Error("unprovisioned");
+        },
+      },
     };
     expect((await checkClassLimits(bindings, "t", "p", LIMITS, 0)).allowed).toBe(true);
   });

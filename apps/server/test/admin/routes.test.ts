@@ -11,12 +11,13 @@ import { env } from "cloudflare:test";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import migration0001 from "../../migrations/0001_initial.sql?raw";
 import migration0002 from "../../migrations/0002_admin_audit.sql?raw";
-import { applySqlScript } from "../migrations/harness";
 import { createApp } from "../../src/app";
+import { resetFallbackForTests } from "../../src/auth/admin-rate-limit";
+import { deriveSubKey, parseRoot, throttleRowKey } from "../../src/auth/admin-throttle";
+import { generateToken, generationHash } from "../../src/auth/admin-token";
+import { readCounter, recordLoginAttempt, recordSetupFailure } from "../../src/db/admin";
 import type { Env } from "../../src/env";
-import { resetFallbackForTests } from "../../src/admin/rate-limit";
-import { generateToken } from "../../src/admin/token";
-import { deriveSubKey, parseRoot, throttleRowKey } from "../../src/admin/throttle";
+import { applySqlScript } from "../migrations/harness";
 
 const DOMAIN = "vault.example";
 const ORIGIN = `https://${DOMAIN}`;
@@ -69,12 +70,16 @@ async function postSetup(
     "Content-Type": "application/json",
     "CF-Connecting-IP": ip,
   };
-  if (origin !== null) headers["Origin"] = origin;
-  const res = await app.request("https://vault.example/admin/setup", {
-    method: "POST",
-    headers,
-    body: JSON.stringify(payload),
-  }, envObj);
+  if (origin !== null) headers.Origin = origin;
+  const res = await app.request(
+    "https://vault.example/admin/setup",
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    },
+    envObj,
+  );
   const text = await res.text();
   let body: unknown = null;
   try {
@@ -159,19 +164,29 @@ describe("setup seal and session", () => {
     expect(page.status).toBe(200);
     expect(await page.text()).toContain("Set up admin access");
 
-    const sealed = await postSetup(app, e, {
-      code: TOKEN,
-      passphrase: PASS,
-      confirm: PASS,
-    }, freshIp());
+    const sealed = await postSetup(
+      app,
+      e,
+      {
+        code: TOKEN,
+        passphrase: PASS,
+        confirm: PASS,
+      },
+      freshIp(),
+    );
     expect(sealed.status).toBe(200);
 
     for (const again of [
       await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp()),
-      await postSetup(app, testEnv({ ADMIN_SETUP_TOKEN: undefined }), {
-        code: TOKEN,
-        passphrase: PASS,
-      }, freshIp()),
+      await postSetup(
+        app,
+        testEnv({ ADMIN_SETUP_TOKEN: undefined }),
+        {
+          code: TOKEN,
+          passphrase: PASS,
+        },
+        freshIp(),
+      ),
     ]) {
       expect(again.status).toBe(404);
       expect(again.text).toBe(JSON.stringify({ error: "not_found" }));
@@ -189,45 +204,69 @@ describe("setup seal and session", () => {
     const ip = freshIp();
     expect((await postSetup(app, e, { code: TOKEN, passphrase: PASS }, ip)).status).toBe(200);
 
-    const login = await app.request("https://vault.example/admin/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-      body: JSON.stringify({ passphrase: PASS }),
-    }, e);
+    const login = await app.request(
+      "https://vault.example/admin/api/login",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
+        body: JSON.stringify({ passphrase: PASS }),
+      },
+      e,
+    );
     expect(login.status).toBe(200);
     const setCookie = login.headers.get("Set-Cookie") ?? "";
     expect(setCookie).toContain("__Host-admin_session=");
     expect(setCookie).toContain("Secure");
     const { csrfToken } = (await login.json()) as { csrfToken: string };
-    const cookie = setCookie.split(";")[0]!;
+    const cookie = setCookie.split(";")[0] ?? "";
 
     const authed = { Cookie: cookie, Origin: ORIGIN, "CF-Connecting-IP": ip };
-    const session = await app.request("https://vault.example/admin/api/session", { headers: authed }, e);
+    const session = await app.request(
+      "https://vault.example/admin/api/session",
+      { headers: authed },
+      e,
+    );
     expect(session.status).toBe(200);
     const t0 = (await session.json()) as { idleExpiresAt: number; absoluteExpiresAt: number };
 
-    const keep = await app.request("https://vault.example/admin/api/session/keepalive", {
-      method: "POST",
-      headers: { ...authed, "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-      body: "{}",
-    }, e);
+    const keep = await app.request(
+      "https://vault.example/admin/api/session/keepalive",
+      {
+        method: "POST",
+        headers: { ...authed, "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+        body: "{}",
+      },
+      e,
+    );
     expect(keep.status).toBe(200);
     const t1 = (await keep.json()) as { idleExpiresAt: number; absoluteExpiresAt: number };
     expect(t1.idleExpiresAt).toBeGreaterThanOrEqual(t0.idleExpiresAt);
     expect(t1.absoluteExpiresAt).toBe(t0.absoluteExpiresAt);
 
-    const diag = await app.request("https://vault.example/admin/api/diagnostics", { headers: authed }, e);
+    const diag = await app.request(
+      "https://vault.example/admin/api/diagnostics",
+      { headers: authed },
+      e,
+    );
     expect(diag.status).toBe(200);
     const report = (await diag.json()) as { rows: Array<{ id: string }> };
     expect(report.rows.map((r) => r.id)).toContain("admin-setup");
 
-    const out = await app.request("https://vault.example/admin/api/signout", {
-      method: "POST",
-      headers: { ...authed, "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-      body: "{}",
-    }, e);
+    const out = await app.request(
+      "https://vault.example/admin/api/signout",
+      {
+        method: "POST",
+        headers: { ...authed, "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+        body: "{}",
+      },
+      e,
+    );
     expect(out.status).toBe(200);
-    const after = await app.request("https://vault.example/admin/api/session", { headers: authed }, e);
+    const after = await app.request(
+      "https://vault.example/admin/api/session",
+      { headers: authed },
+      e,
+    );
     expect(after.status).toBe(401);
 
     // Every admin response carries no-store and frame-ancestors 'none'.
@@ -280,7 +319,12 @@ describe("S7: the 404 is identical for every cause and writes nothing", () => {
     const e = testEnv();
     const payload = { code: TOKEN, passphrase: PASS };
 
-    const noSecret = await postSetup(app, testEnv({ ADMIN_SETUP_TOKEN: undefined }), payload, freshIp());
+    const noSecret = await postSetup(
+      app,
+      testEnv({ ADMIN_SETUP_TOKEN: undefined }),
+      payload,
+      freshIp(),
+    );
     expect(noSecret.status).toBe(404);
 
     await sealBySql(db());
@@ -322,7 +366,10 @@ describe("A-1: passphrase rules run in admission, in every state", () => {
         expect(r.body).toMatchObject({ error: expect.stringMatching(/passphrase/) });
       }
       const mismatch = await postSetup(
-        app, e, { code: TOKEN, passphrase: PASS, confirm: "other passphrase entirely here" }, freshIp(),
+        app,
+        e,
+        { code: TOKEN, passphrase: PASS, confirm: "other passphrase entirely here" },
+        freshIp(),
       );
       expect(mismatch.status).toBe(400);
       expect(mismatch.body).toMatchObject({ error: "passphrase_mismatch" });
@@ -338,30 +385,38 @@ describe("A-5: admission pre-checks run before any reservation or counter", () =
     const payload = { code: WRONG[0], passphrase: PASS };
 
     expect((await postSetup(app, e, payload, freshIp(), null)).status).toBe(403);
-    expect(((await postSetup(app, e, payload, freshIp(), null)).body) as object).toMatchObject({
+    expect((await postSetup(app, e, payload, freshIp(), null)).body as object).toMatchObject({
       reason: "csrf",
     });
     const wrongOrigin = await postSetup(app, e, payload, freshIp(), "https://evil.example");
     expect(wrongOrigin.status).toBe(403);
     expect(wrongOrigin.body).toMatchObject({ reason: "origin" });
 
-    const badCt = await app.request("https://vault.example/admin/setup", {
-      method: "POST",
-      headers: { Origin: ORIGIN, "CF-Connecting-IP": freshIp(), "Content-Type": "text/plain" },
-      body: JSON.stringify(payload),
-    }, e);
+    const badCt = await app.request(
+      "https://vault.example/admin/setup",
+      {
+        method: "POST",
+        headers: { Origin: ORIGIN, "CF-Connecting-IP": freshIp(), "Content-Type": "text/plain" },
+        body: JSON.stringify(payload),
+      },
+      e,
+    );
     expect(badCt.status).toBe(403);
 
-    const sfs = await app.request("https://vault.example/admin/setup", {
-      method: "POST",
-      headers: {
-        Origin: ORIGIN,
-        "CF-Connecting-IP": freshIp(),
-        "Content-Type": "application/json",
-        "Sec-Fetch-Site": "cross-site",
+    const sfs = await app.request(
+      "https://vault.example/admin/setup",
+      {
+        method: "POST",
+        headers: {
+          Origin: ORIGIN,
+          "CF-Connecting-IP": freshIp(),
+          "Content-Type": "application/json",
+          "Sec-Fetch-Site": "cross-site",
+        },
+        body: JSON.stringify(payload),
       },
-      body: JSON.stringify(payload),
-    }, e);
+      e,
+    );
     expect(sfs.status).toBe(403);
 
     expect(await failCount(db())).toBe(0);
@@ -370,11 +425,15 @@ describe("A-5: admission pre-checks run before any reservation or counter", () =
 
   it("login pre-checks refuse before the state read", async () => {
     const e = testEnv();
-    const res = await app.request("https://vault.example/admin/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "CF-Connecting-IP": freshIp() },
-      body: JSON.stringify({ passphrase: PASS }),
-    }, e);
+    const res = await app.request(
+      "https://vault.example/admin/api/login",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": freshIp() },
+        body: JSON.stringify({ passphrase: PASS }),
+      },
+      e,
+    );
     expect(res.status).toBe(403);
     expect(await auditCount(db(), "login_failed")).toBe(0);
   });
@@ -384,11 +443,19 @@ describe("A-4: sign-in states", () => {
   it("unsealed and recovering refuse without touching counters or the KDF", async () => {
     const e = testEnv();
     const login = () =>
-      app.request("https://vault.example/admin/api/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": freshIp() },
-        body: JSON.stringify({ passphrase: PASS }),
-      }, e);
+      app.request(
+        "https://vault.example/admin/api/login",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: ORIGIN,
+            "CF-Connecting-IP": freshIp(),
+          },
+          body: JSON.stringify({ passphrase: PASS }),
+        },
+        e,
+      );
 
     const notSetUp = await login();
     expect(notSetUp.status).toBe(403);
@@ -399,8 +466,9 @@ describe("A-4: sign-in states", () => {
     expect(recovering.status).toBe(403);
     expect(await recovering.json()).toMatchObject({ state: "recovering" });
 
-    expect(await db().prepare("SELECT COUNT(*) AS n FROM rate_counters;").bind().first<{ n: number }>())
-      .toMatchObject({ n: 0 });
+    expect(
+      await db().prepare("SELECT COUNT(*) AS n FROM rate_counters;").bind().first<{ n: number }>(),
+    ).toMatchObject({ n: 0 });
     expect(await auditCount(db(), "login_failed")).toBe(0);
   });
 });
@@ -411,16 +479,18 @@ describe("login throttle and KDF order", () => {
     const ip = freshIp();
     await sealBySql(db());
 
-    const wrong = await app.request("https://vault.example/admin/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-      body: JSON.stringify({ passphrase: "wrong passphrase entirely here yes" }),
-    }, e);
+    const wrong = await app.request(
+      "https://vault.example/admin/api/login",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
+        body: JSON.stringify({ passphrase: "wrong passphrase entirely here yes" }),
+      },
+      e,
+    );
     expect(wrong.status).toBe(401);
 
-    const prefix = `${ip.split(".").slice(0, 3).join(".")}.0/24`;
-    const sub = await deriveSubKey(parseRoot(KEK)!, "auth-kek:throttle-hmac:v1");
-    const prefixKey = await throttleRowKey(sub, "admin-login", "admin", prefix);
+    const { prefixKey } = await throttleKeys(ip);
     const row = await db()
       .prepare("SELECT count AS c FROM rate_counters WHERE key = ?1;")
       .bind(prefixKey)
@@ -431,34 +501,42 @@ describe("login throttle and KDF order", () => {
 
   it("a set delay answers 429 with Retry-After and clears on success", async () => {
     const e = testEnv();
-    expect((await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp())).status).toBe(200);
+    expect((await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp())).status).toBe(
+      200,
+    );
     const ip = freshIp();
-    const prefix = `${ip.split(".").slice(0, 3).join(".")}.0/24`;
-
-    const root = parseRoot(KEK)!;
-    const sub = await deriveSubKey(root, "auth-kek:throttle-hmac:v1");
-    const prefixKey = await throttleRowKey(sub, "admin-login", "admin", prefix);
+    const { prefixKey } = await throttleKeys(ip);
     const nowUs = Date.now() * 1000;
     await db()
-      .prepare("INSERT INTO rate_counters (key, window_start, count, delay_until) VALUES (?1, ?2, 6, ?3);")
+      .prepare(
+        "INSERT INTO rate_counters (key, window_start, count, delay_until) VALUES (?1, ?2, 6, ?3);",
+      )
       .bind(prefixKey, nowUs, nowUs + 60_000_000)
       .run();
 
-    const refused = await app.request("https://vault.example/admin/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-      body: JSON.stringify({ passphrase: PASS }),
-    }, e);
+    const refused = await app.request(
+      "https://vault.example/admin/api/login",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
+        body: JSON.stringify({ passphrase: PASS }),
+      },
+      e,
+    );
     expect(refused.status).toBe(429);
     expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThan(0);
     expect(await auditCount(db(), "login_throttled")).toBe(1);
 
     await db().prepare("DELETE FROM rate_counters WHERE key = ?1;").bind(prefixKey).run();
-    const ok = await app.request("https://vault.example/admin/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-      body: JSON.stringify({ passphrase: PASS }),
-    }, e);
+    const ok = await app.request(
+      "https://vault.example/admin/api/login",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
+        body: JSON.stringify({ passphrase: PASS }),
+      },
+      e,
+    );
     expect(ok.status).toBe(200);
     expect(await auditCount(db(), "login_ok")).toBe(1);
   }, 30_000);
@@ -466,11 +544,19 @@ describe("login throttle and KDF order", () => {
   it("missing AUTH_KEK fails closed with 503", async () => {
     const e = testEnv({ AUTH_KEK: undefined });
     await sealBySql(db());
-    const res = await app.request("https://vault.example/admin/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": freshIp() },
-      body: JSON.stringify({ passphrase: PASS }),
-    }, e);
+    const res = await app.request(
+      "https://vault.example/admin/api/login",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: ORIGIN,
+          "CF-Connecting-IP": freshIp(),
+        },
+        body: JSON.stringify({ passphrase: PASS }),
+      },
+      e,
+    );
     expect(res.status).toBe(503);
   });
 });
@@ -480,42 +566,66 @@ describe("CSRF and Origin on session routes (R9 AT-46)", () => {
     const e = testEnv();
     const ip = freshIp();
     expect((await postSetup(app, e, { code: TOKEN, passphrase: PASS }, ip)).status).toBe(200);
-    const login = await app.request("https://vault.example/admin/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
-      body: JSON.stringify({ passphrase: PASS }),
-    }, e);
-    const cookie = (login.headers.get("Set-Cookie") ?? "").split(";")[0]!;
+    const login = await app.request(
+      "https://vault.example/admin/api/login",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
+        body: JSON.stringify({ passphrase: PASS }),
+      },
+      e,
+    );
+    const cookie = (login.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
     const { csrfToken } = (await login.json()) as { csrfToken: string };
     const base = { Cookie: cookie, "CF-Connecting-IP": ip, "Content-Type": "application/json" };
 
-    const noCsrf = await app.request("https://vault.example/admin/api/session/keepalive", {
-      method: "POST",
-      headers: { ...base, Origin: ORIGIN },
-      body: "{}",
-    }, e);
+    const noCsrf = await app.request(
+      "https://vault.example/admin/api/session/keepalive",
+      {
+        method: "POST",
+        headers: { ...base, Origin: ORIGIN },
+        body: "{}",
+      },
+      e,
+    );
     expect(noCsrf.status).toBe(403);
 
-    const wrongCsrf = await app.request("https://vault.example/admin/api/session/keepalive", {
-      method: "POST",
-      headers: { ...base, Origin: ORIGIN, "X-CSRF-Token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
-      body: "{}",
-    }, e);
+    const wrongCsrf = await app.request(
+      "https://vault.example/admin/api/session/keepalive",
+      {
+        method: "POST",
+        headers: {
+          ...base,
+          Origin: ORIGIN,
+          "X-CSRF-Token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        },
+        body: "{}",
+      },
+      e,
+    );
     expect(wrongCsrf.status).toBe(403);
 
-    const wrongOrigin = await app.request("https://vault.example/admin/api/session/keepalive", {
-      method: "POST",
-      headers: { ...base, Origin: "https://evil.example", "X-CSRF-Token": csrfToken },
-      body: "{}",
-    }, e);
+    const wrongOrigin = await app.request(
+      "https://vault.example/admin/api/session/keepalive",
+      {
+        method: "POST",
+        headers: { ...base, Origin: "https://evil.example", "X-CSRF-Token": csrfToken },
+        body: "{}",
+      },
+      e,
+    );
     expect(wrongOrigin.status).toBe(403);
     expect(await wrongOrigin.json()).toMatchObject({ reason: "origin" });
 
-    const ok = await app.request("https://vault.example/admin/api/session/keepalive", {
-      method: "POST",
-      headers: { ...base, Origin: ORIGIN, "X-CSRF-Token": csrfToken },
-      body: "{}",
-    }, e);
+    const ok = await app.request(
+      "https://vault.example/admin/api/session/keepalive",
+      {
+        method: "POST",
+        headers: { ...base, Origin: ORIGIN, "X-CSRF-Token": csrfToken },
+        body: "{}",
+      },
+      e,
+    );
     expect(ok.status).toBe(200);
 
     // Reading the session never extends it (A-3 c).
@@ -554,4 +664,291 @@ describe("canary: the token and roots never appear in served output", () => {
     expect(bad.text).not.toContain(TOKEN);
     expect(bad.text).not.toContain(KEK);
   });
+});
+
+async function postLogin(e: Env, passphrase: string, ip: string): Promise<Response> {
+  return app.request(
+    "https://vault.example/admin/api/login",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": ip },
+      body: JSON.stringify({ passphrase }),
+    },
+    e,
+  );
+}
+
+async function throttleKeys(
+  ip: string,
+): Promise<{ prefixKey: Uint8Array; ceilingKey: Uint8Array }> {
+  const parsed = parseRoot(KEK);
+  if (!parsed) throw new Error("bad test KEK");
+  const sub = await deriveSubKey(parsed, "auth-kek:throttle-hmac:v1");
+  const prefix = `${ip.split(".").slice(0, 3).join(".")}.0/24`;
+  return {
+    prefixKey: await throttleRowKey(sub, "admin-login", "admin", prefix),
+    ceilingKey: await throttleRowKey(sub, "admin-login", "admin", "global"),
+  };
+}
+
+describe("login throttle counts before the KDF (atomic)", () => {
+  it("20 concurrent attempts serialize with exact counts and distinct pre-states", async () => {
+    const e = testEnv();
+    const { prefixKey, ceilingKey } = await throttleKeys(freshIp());
+    const now = Date.now() * 1000;
+    const pres = await Promise.all(
+      Array.from({ length: 20 }, () => recordLoginAttempt(e, prefixKey, ceilingKey, now)),
+    );
+    // Every attempt saw a distinct predecessor: no lost update.
+    expect(pres.map((p) => p.prefix?.count ?? 0).sort((a, b) => a - b)).toEqual(
+      Array.from({ length: 20 }, (_, i) => i),
+    );
+    expect((await readCounter(e, prefixKey))?.count).toBe(20);
+    expect((await readCounter(e, ceilingKey))?.count).toBe(20);
+  });
+
+  it("20 wrong logins from one prefix leave count = 20 with past-threshold 429s", async () => {
+    const e = testEnv();
+    await sealBySql(db());
+    const ip = freshIp();
+    const statuses: number[] = [];
+    for (let k = 0; k < 20; k += 1) {
+      resetFallbackForTests();
+      statuses.push((await postLogin(e, "wrong passphrase entirely here yes", ip)).status);
+    }
+    const n401 = statuses.filter((s) => s === 401).length;
+    const n429 = statuses.filter((s) => s === 429).length;
+    expect(n401 + n429).toBe(20);
+    expect(n401).toBeGreaterThanOrEqual(1);
+    expect(n429).toBeGreaterThanOrEqual(1);
+
+    const { prefixKey, ceilingKey } = await throttleKeys(ip);
+    expect((await readCounter(e, prefixKey))?.count).toBe(20);
+    expect((await readCounter(e, ceilingKey))?.count).toBe(20);
+    // The 429s never reached the KDF (throttled, not failed); the 401s did.
+    expect(await auditCount(db(), "login_failed")).toBe(n401);
+    expect(await auditCount(db(), "login_throttled")).toBe(n429);
+
+    // The live delay refuses even the right passphrase, with no KDF run.
+    resetFallbackForTests();
+    expect((await postLogin(e, PASS, ip)).status).toBe(429);
+    expect(await auditCount(db(), "login_ok")).toBe(0);
+  }, 30_000);
+
+  it("the SQL ladder mirrors the policy delays rung for rung", async () => {
+    const e = testEnv();
+    const { prefixKey } = await throttleKeys(freshIp());
+    const ceilingKey = crypto.getRandomValues(new Uint8Array(32));
+    const backoff = [
+      0, 0, 0, 0, 0, 0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 900, 900, 900, 900, 900,
+    ];
+    // Each modeled failure arrives after the previous delay expired, so it ran
+    // the KDF and set the next rung (an attempt under a live delay is refused
+    // pre-KDF and keeps the live delay — pinned below).
+    let t = Date.now() * 1000;
+    let liveUntil: number | null = null;
+    for (let want = 1; want <= 20; want += 1) {
+      await recordLoginAttempt(e, prefixKey, ceilingKey, t);
+      const row = await readCounter(e, prefixKey);
+      expect(row?.count).toBe(want);
+      liveUntil = backoff[want] === 0 ? null : t + (backoff[want] ?? 0) * 1_000_000;
+      expect(row?.delayUntil).toBe(liveUntil);
+      t = (liveUntil ?? t) + 1;
+    }
+    // A refused attempt still counts but extends nothing.
+    if (liveUntil === null) throw new Error("ladder test never set a delay");
+    await recordLoginAttempt(e, prefixKey, ceilingKey, liveUntil - 1);
+    const kept = await readCounter(e, prefixKey);
+    expect(kept?.count).toBe(21);
+    expect(kept?.delayUntil).toBe(liveUntil);
+  });
+
+  it("the ceiling trips at 50, keeps a live delay, and restarts stale windows", async () => {
+    const e = testEnv();
+    const prefixKey = crypto.getRandomValues(new Uint8Array(32));
+    const ceilingKey = crypto.getRandomValues(new Uint8Array(32));
+    const now = Date.now() * 1000;
+    await db()
+      .prepare(
+        "INSERT INTO rate_counters (key, window_start, count, delay_until) VALUES (?1, ?2, 49, NULL);",
+      )
+      .bind(ceilingKey, now)
+      .run();
+    await recordLoginAttempt(e, prefixKey, ceilingKey, now);
+    expect(await readCounter(e, ceilingKey)).toMatchObject({
+      count: 50,
+      delayUntil: now + 3_600_000_000,
+    });
+
+    // A live delay refuses (kept, not extended) while the count still climbs.
+    const pre = await recordLoginAttempt(e, prefixKey, ceilingKey, now);
+    expect(pre.ceiling?.delayUntil).toBe(now + 3_600_000_000);
+    expect(await readCounter(e, ceilingKey)).toMatchObject({
+      count: 51,
+      delayUntil: now + 3_600_000_000,
+    });
+
+    // A window older than 24 h restarts instead of refusing.
+    const staleKey = crypto.getRandomValues(new Uint8Array(32));
+    await db()
+      .prepare(
+        "INSERT INTO rate_counters (key, window_start, count, delay_until) VALUES (?1, ?2, 50, NULL);",
+      )
+      .bind(staleKey, now - 25 * 3_600_000_000)
+      .run();
+    const restarted = await recordLoginAttempt(e, prefixKey, staleKey, now);
+    expect(restarted.ceiling).toMatchObject({ count: 50, delayUntil: null });
+    expect(await readCounter(e, staleKey)).toMatchObject({
+      count: 1,
+      windowStart: now,
+      delayUntil: null,
+    });
+  });
+
+  it("a burn write under a stale generation cannot burn the fresh one", async () => {
+    const e = testEnv();
+    await db().prepare("UPDATE admin_state SET setup_token_gen = 'gen-fresh' WHERE id = 1;").run();
+    await recordSetupFailure(
+      e,
+      {
+        id: crypto.randomUUID(),
+        at: Date.now() * 1000,
+        event: "setup_disabled",
+        ipPrefix: null,
+        detail: null,
+      },
+      "gen-stale",
+      true,
+    );
+    const row = await db()
+      .prepare("SELECT setup_token_gen AS g, setup_burned AS b FROM admin_state WHERE id = 1;")
+      .first<{ g: string; b: number }>();
+    expect(row).toMatchObject({ g: "gen-fresh", b: 0 });
+    await recordSetupFailure(
+      e,
+      {
+        id: crypto.randomUUID(),
+        at: Date.now() * 1000,
+        event: "setup_disabled",
+        ipPrefix: null,
+        detail: null,
+      },
+      "gen-fresh",
+      true,
+    );
+    expect(
+      await db()
+        .prepare("SELECT setup_burned AS b FROM admin_state WHERE id = 1;")
+        .first<{ b: number }>(),
+    ).toMatchObject({ b: 1 });
+  });
+});
+
+describe("GET /admin/setup follows the generation", () => {
+  it("a fresh generation loads the page despite stale burned counters, then seals", async () => {
+    const e = testEnv();
+    for (let k = 0; k < 5; k += 1) {
+      await postSetup(app, e, { code: WRONG[0], passphrase: PASS }, freshIp());
+    }
+    expect((await app.request("https://vault.example/admin/setup", {}, e)).status).toBe(404);
+
+    const fresh = generateToken(crypto.getRandomValues(new Uint8Array(13)));
+    const freshEnv = testEnv({ ADMIN_SETUP_TOKEN: fresh });
+    const page = await app.request("https://vault.example/admin/setup", {}, freshEnv);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("Set up admin access");
+
+    const sealed = await postSetup(app, freshEnv, { code: fresh, passphrase: PASS }, freshIp());
+    expect(sealed.status).toBe(200);
+  }, 30_000);
+
+  it("recovering with a stale generation is a 404, with the written one a page", async () => {
+    const e = testEnv();
+    await recoverBySql(db(), "dead");
+    expect((await app.request("https://vault.example/admin/setup", {}, e)).status).toBe(404);
+
+    await resetAdmin(db());
+    await recoverBySql(db(), await generationHash(TOKEN));
+    const page = await app.request("https://vault.example/admin/setup", {}, e);
+    expect(page.status).toBe(200);
+
+    // And the re-armed generation seals.
+    const sealed = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp());
+    expect(sealed.status).toBe(200);
+  }, 30_000);
+});
+
+describe("setup subpaths and malformed secrets", () => {
+  it("every /admin/setup* path answers the byte-identical S7 404 with CSP", async () => {
+    const e = testEnv();
+    const ref = await postSetup(
+      app,
+      testEnv({ ADMIN_SETUP_TOKEN: undefined }),
+      {
+        code: TOKEN,
+        passphrase: PASS,
+      },
+      freshIp(),
+    );
+    expect(ref.status).toBe(404);
+    for (const res of [
+      await app.request("https://vault.example/admin/setup/", {}, e),
+      await app.request("https://vault.example/admin/setup/anything", {}, e),
+      await app.request("https://vault.example/admin/setup", { method: "PUT" }, e),
+    ]) {
+      expect(res.status).toBe(404);
+      expect(await res.text()).toBe(ref.text);
+      expect(res.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+    }
+  });
+
+  it("a malformed configured secret fails closed as S7 and writes nothing", async () => {
+    const e = testEnv({ ADMIN_SETUP_TOKEN: "short" });
+    const bad = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp());
+    expect(bad.status).toBe(404);
+    expect(bad.text).toBe(JSON.stringify({ error: "not_found" }));
+    expect((await app.request("https://vault.example/admin/setup", {}, e)).status).toBe(404);
+    expect(await failCount(db())).toBe(0);
+    expect(await auditCount(db(), "setup_failed")).toBe(0);
+  });
+});
+
+describe("keepalive writes last_seen_at at most once a minute", () => {
+  it("two keepalives slide the idle timer but keep last_seen_at", async () => {
+    const e = testEnv();
+    const ip = freshIp();
+    expect((await postSetup(app, e, { code: TOKEN, passphrase: PASS }, ip)).status).toBe(200);
+    const login = await postLogin(e, PASS, ip);
+    expect(login.status).toBe(200);
+    const cookie = (login.headers.get("Set-Cookie") ?? "").split(";")[0] ?? "";
+    const { csrfToken } = (await login.json()) as { csrfToken: string };
+    const headers = {
+      Cookie: cookie,
+      Origin: ORIGIN,
+      "CF-Connecting-IP": ip,
+      "Content-Type": "application/json",
+      "X-CSRF-Token": csrfToken,
+    };
+    const keep = () =>
+      app.request(
+        "https://vault.example/admin/api/session/keepalive",
+        {
+          method: "POST",
+          headers,
+          body: "{}",
+        },
+        e,
+      );
+    expect((await keep()).status).toBe(200);
+    const first = await db()
+      .prepare("SELECT last_seen_at AS seen, idle_expires_at AS idle FROM admin_sessions;")
+      .first<{ seen: number; idle: number }>();
+    expect((await keep()).status).toBe(200);
+    const second = await db()
+      .prepare("SELECT last_seen_at AS seen, idle_expires_at AS idle FROM admin_sessions;")
+      .first<{ seen: number; idle: number }>();
+    expect(second?.seen).toBe(first?.seen);
+    expect(second?.idle).toBeGreaterThanOrEqual(first?.idle ?? 0);
+  }, 30_000);
 });

@@ -6,15 +6,15 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  CROCKFORD_ALPHABET,
   canonicalize,
   codeDigest,
-  CROCKFORD_ALPHABET,
   generateToken,
   generationHash,
   groupToken,
   isCanonicalCode,
   timingSafeEqual,
-} from "../../src/admin/token";
+} from "../../src/auth/admin-token";
 
 describe("canonicalize", () => {
   it("accepts grouped, lowercase and spaced spellings", () => {

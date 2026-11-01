@@ -82,10 +82,7 @@ export async function generationHash(canonical: string): Promise<string> {
 
 /** SHA-256 of the canonical input, for the constant-time comparison. */
 export async function codeDigest(canonical: string): Promise<Uint8Array> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(canonical),
-  );
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
   return new Uint8Array(digest);
 }
 

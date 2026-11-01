@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The Worker shell: Hono app. Feature routes mount here on their own cards.
 import { Hono } from "hono";
-import { registerAdminRoutes } from "./admin/routes";
 import type { Env } from "./env";
+import { registerAdminRoutes } from "./http/admin-routes";
 import { PRODUCT } from "./product";
 
 export function createApp() {

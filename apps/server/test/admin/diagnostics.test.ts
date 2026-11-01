@@ -5,8 +5,11 @@
  * report JSON must not contain one either.
  */
 import { describe, expect, it } from "vitest";
-import { buildDiagnostics, DEFAULT_MAX_UPLOAD } from "../../src/admin/diagnostics";
+import manifestJson from "../../migrations/manifest.json";
+import { buildDiagnostics, DEFAULT_MAX_UPLOAD } from "../../src/auth/admin-diagnostics";
+import { generateToken } from "../../src/auth/admin-token";
 import type { AdminStateRow } from "../../src/db/admin";
+import { ADMIN_MANIFEST_FILES } from "../../src/db/admin";
 
 function b64url(bytes: Uint8Array): string {
   let s = "";
@@ -62,9 +65,13 @@ describe("buildDiagnostics", () => {
       "admin-setup",
       "signups",
     ]);
-    const secrets = report.rows.find((r) => r.id === "secrets")!;
-    expect(secrets.value).toBe("3 of 3 present");
-    expect(secrets.detail?.map((d) => d.name)).toEqual(["JWT_KEY_WRAP", "AUTH_KEK", "PRELOGIN_KEY"]);
+    const secrets = report.rows.find((r) => r.id === "secrets");
+    expect(secrets?.value).toBe("3 of 3 present");
+    expect(secrets?.detail?.map((d) => d.name)).toEqual([
+      "JWT_KEY_WRAP",
+      "AUTH_KEK",
+      "PRELOGIN_KEY",
+    ]);
     expect(report.summary.needsLook).toBe(0);
     // Never values: the JSON holds names and statuses, not the roots.
     const json = JSON.stringify(report);
@@ -80,11 +87,11 @@ describe("buildDiagnostics", () => {
       env: { ...withoutPrelogin, AUTH_KEK: "not-a-root" },
       admin: { ...sealed(), state: "unsealed", sealedAt: null },
     });
-    const secrets = report.rows.find((r) => r.id === "secrets")!;
-    expect(secrets.needsLook).toBe(true);
-    expect(secrets.value).toContain("AUTH_KEK is in the wrong format");
-    expect(secrets.value).toContain("PRELOGIN_KEY is missing");
-    const names = secrets.detail?.map((d) => d.name);
+    const secrets = report.rows.find((r) => r.id === "secrets");
+    expect(secrets?.needsLook).toBe(true);
+    expect(secrets?.value).toContain("AUTH_KEK is in the wrong format");
+    expect(secrets?.value).toContain("PRELOGIN_KEY is missing");
+    const names = secrets?.detail?.map((d) => d.name);
     expect(names).toContain("ADMIN_SETUP_TOKEN");
     expect(JSON.stringify(report)).not.toContain("not-a-root");
   });
@@ -96,24 +103,31 @@ describe("buildDiagnostics", () => {
       env: { ...BASE.env, MAX_UPLOAD_BYTES: String(200 * 1024 * 1024) },
       admin: sealed(),
     });
-    expect(report.rows.find((r) => r.id === "database")!.needsLook).toBe(true);
-    expect(report.rows.find((r) => r.id === "files")!.needsLook).toBe(true);
+    expect(report.rows.find((r) => r.id === "database")?.needsLook).toBe(true);
+    expect(report.rows.find((r) => r.id === "files")?.needsLook).toBe(true);
     expect(report.summary.needsLook).toBe(2);
   });
 
   it("treats unreadable d1_migrations as applied, never as pending", () => {
     const report = buildDiagnostics({ ...BASE, appliedMigrations: null, admin: sealed() });
-    expect(report.rows.find((r) => r.id === "database")!.needsLook).toBe(false);
+    expect(report.rows.find((r) => r.id === "database")?.needsLook).toBe(false);
   });
 
   it("warns while a sealed install still holds the setup secret", () => {
+    // Generated at runtime: no committed file may hold a well-formed code.
+    const token = generateToken(crypto.getRandomValues(new Uint8Array(13)));
     const report = buildDiagnostics({
       ...BASE,
-      env: { ...BASE.env, ADMIN_SETUP_TOKEN: "ABCD1234EFGH5678JKMN" },
+      env: { ...BASE.env, ADMIN_SETUP_TOKEN: token },
       admin: sealed(),
     });
     expect(report.banners).toHaveLength(1);
-    expect(JSON.stringify(report)).not.toContain("ABCD1234EFGH5678JKMN");
+    expect(JSON.stringify(report)).not.toContain(token);
+  });
+
+  it("pins the in-src manifest list to migrations/manifest.json", () => {
+    const files = Object.keys((manifestJson as { files?: Record<string, string> }).files ?? {});
+    expect([...ADMIN_MANIFEST_FILES]).toEqual(files.sort());
   });
 
   it("keeps the default upload limit", () => {

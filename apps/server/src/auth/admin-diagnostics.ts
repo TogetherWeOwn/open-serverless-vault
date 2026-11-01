@@ -10,8 +10,8 @@
  */
 
 import type { AdminStateRow } from "../db/admin";
-import { parseRoot } from "./throttle";
-import { canonicalize, isCanonicalCode } from "./token";
+import { parseRoot } from "./admin-throttle";
+import { canonicalize, isCanonicalCode } from "./admin-token";
 
 export type SecretStatus = "present" | "missing" | "wrong-format";
 
@@ -150,7 +150,12 @@ export function buildDiagnostics(input: DiagnosticsInput): DiagnosticsReport {
     needsLook: false,
   });
 
-  rows.push({ id: "email", label: "Email", value: "Off. Invites work by link only", needsLook: false });
+  rows.push({
+    id: "email",
+    label: "Email",
+    value: "Off. Invites work by link only",
+    needsLook: false,
+  });
   rows.push({ id: "push", label: "Push", value: "Off", needsLook: false });
 
   const secrets: SecretPresence[] = [
@@ -169,7 +174,11 @@ export function buildDiagnostics(input: DiagnosticsInput): DiagnosticsReport {
     value:
       bad.length === 0
         ? `${presentCount} of ${secrets.length} present`
-        : bad.map((s) => `${s.name} is ${s.status === "missing" ? "missing" : "in the wrong format"}`).join(". ") + ".",
+        : `${bad
+            .map(
+              (s) => `${s.name} is ${s.status === "missing" ? "missing" : "in the wrong format"}`,
+            )
+            .join(". ")}.`,
     needsLook: bad.length > 0,
     detail: secrets,
   };
@@ -177,7 +186,9 @@ export function buildDiagnostics(input: DiagnosticsInput): DiagnosticsReport {
 
   if (admin.state === "sealed" && admin.sealedAt !== null) {
     const lastFail =
-      admin.setupLastFailAt !== null ? ` Last failed setup try ${formatUtc(admin.setupLastFailAt)}.` : "";
+      admin.setupLastFailAt !== null
+        ? ` Last failed setup try ${formatUtc(admin.setupLastFailAt)}.`
+        : "";
     rows.push({
       id: "admin-setup",
       label: "Admin setup",
@@ -185,7 +196,9 @@ export function buildDiagnostics(input: DiagnosticsInput): DiagnosticsReport {
       needsLook: admin.setupLastFailAt !== null,
     });
     if (env.ADMIN_SETUP_TOKEN !== undefined) {
-      banners.push("The setup code is still stored on the server. Run any deploy command to remove it.");
+      banners.push(
+        "The setup code is still stored on the server. Run any deploy command to remove it.",
+      );
     }
   } else {
     rows.push({

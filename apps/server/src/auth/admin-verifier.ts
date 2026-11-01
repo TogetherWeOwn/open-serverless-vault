@@ -20,10 +20,7 @@ export const VERIFIER_HASH_BYTES = 32;
 /** At least 16 code points after NFC, at most 1,024 UTF-8 bytes (A-1). */
 export type PassphraseRule = "too_short" | "too_long" | "mismatch";
 
-export function checkPassphraseRules(
-  passphrase: string,
-  confirm?: string,
-): PassphraseRule | null {
+export function checkPassphraseRules(passphrase: string, confirm?: string): PassphraseRule | null {
   const nfc = passphrase.normalize("NFC");
   if ([...nfc].length < 16) return "too_short";
   if (new TextEncoder().encode(nfc).length > 1024) return "too_long";
@@ -35,10 +32,7 @@ export function checkPassphraseRules(
 export function passphraseRuleCopy(rule: PassphraseRule, passphrase: string): string {
   const n = [...passphrase.normalize("NFC")].length;
   if (rule === "too_short") {
-    return (
-      `Use at least 16 characters. This one has ${n}. ` +
-      "This didn't use up a try."
-    );
+    return `Use at least 16 characters. This one has ${n}. This didn't use up a try.`;
   }
   if (rule === "too_long") {
     return "That's too long. Use at most 1,024 bytes (about 1,000 plain letters). This didn't use up a try.";
@@ -53,7 +47,11 @@ export interface VerifierRecord {
   hash: Uint8Array;
 }
 
-async function pbkdf2(passphrase: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+async function pbkdf2(
+  passphrase: string,
+  salt: Uint8Array,
+  iterations: number,
+): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(passphrase.normalize("NFC")),

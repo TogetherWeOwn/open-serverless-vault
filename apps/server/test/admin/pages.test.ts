@@ -5,7 +5,7 @@
  * and the copy spot-checks from the QA table (UX `admin-bootstrap-ux` §6).
  */
 import { describe, expect, it } from "vitest";
-import { APP_JS } from "../../src/admin/ui/app-js";
+import { APP_JS } from "../../src/auth/admin-ui/app-js";
 import {
   diagnosticsPage,
   escapeHtml,
@@ -13,8 +13,8 @@ import {
   notSetUpPage,
   recoveringPage,
   setupPage,
-} from "../../src/admin/ui/pages";
-import { STYLES_CSS } from "../../src/admin/ui/styles";
+} from "../../src/auth/admin-ui/pages";
+import { STYLES_CSS } from "../../src/auth/admin-ui/styles";
 
 const SECRET_PATTERNS = [
   "ADMIN_SETUP_TOKEN",

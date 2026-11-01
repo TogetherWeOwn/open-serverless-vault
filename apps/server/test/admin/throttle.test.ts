@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
  * Tier 2 policy vectors (A3 §8 row "Admin login"). Pure: no D1, no clock —
- * the route wires rows in `db/admin.ts` and refusals in `routes.ts`.
+ * the atomic increments live in `db/admin.ts` (mirroring the delays here)
+ * and refusals in `admin-flows.ts` via `evaluateThrottle`.
  */
 import { describe, expect, it } from "vitest";
 import {
+  ceilingDelaySeconds,
   deriveSubKey,
   evaluateThrottle,
-  nextCeilingRow,
-  nextPrefixRow,
   parseRoot,
   prefixDelaySeconds,
   throttleRowKey,
-} from "../../src/admin/throttle";
+} from "../../src/auth/admin-throttle";
 
 function b64url(bytes: Uint8Array): string {
   let s = "";
@@ -21,7 +21,10 @@ function b64url(bytes: Uint8Array): string {
 }
 
 function root() {
-  return { kid: "testkek1", text: `testkek1.${b64url(crypto.getRandomValues(new Uint8Array(32)))}` };
+  return {
+    kid: "testkek1",
+    text: `testkek1.${b64url(crypto.getRandomValues(new Uint8Array(32)))}`,
+  };
 }
 
 describe("parseRoot", () => {
@@ -37,7 +40,8 @@ describe("parseRoot", () => {
 
 describe("sub-key and row keys", () => {
   it("derives a stable 32-byte key and distinct row keys", async () => {
-    const parsed = parseRoot(root().text)!;
+    const parsed = parseRoot(root().text);
+    if (!parsed) throw new Error("bad test root");
     const sub = await deriveSubKey(parsed, "auth-kek:throttle-hmac:v1");
     expect(sub).toHaveLength(32);
     expect(await deriveSubKey(parsed, "auth-kek:throttle-hmac:v1")).toEqual(sub);
@@ -60,6 +64,14 @@ describe("prefixDelaySeconds", () => {
   });
 });
 
+describe("ceilingDelaySeconds", () => {
+  it("trips at 50 failures with a 1-hour delay", () => {
+    expect(ceilingDelaySeconds(49)).toBe(0);
+    expect(ceilingDelaySeconds(50)).toBe(3600);
+    expect(ceilingDelaySeconds(500)).toBe(3600);
+  });
+});
+
 describe("evaluateThrottle", () => {
   const now = 1_000_000_000_000_000;
 
@@ -68,23 +80,20 @@ describe("evaluateThrottle", () => {
   });
 
   it("refuses while a prefix delay runs, then releases", () => {
-    const row = nextPrefixRow({ count: 5, windowStart: now - 1_000_000 }, now);
-    expect(row.delayUntil).toBe(now + 1_000_000);
+    const row = { count: 6, windowStart: now - 1_000_000, delayUntil: now + 1_000_000 };
     expect(evaluateThrottle(row, null, now).retryAfterS).toBe(1);
     expect(evaluateThrottle(row, null, now + 2_000_000)).toEqual({ retryAfterS: null });
   });
 
   it("refuses on the global ceiling and restarts rows older than 24h", () => {
-    const ceiling = nextCeilingRow({ count: 49, windowStart: now }, now);
-    expect(ceiling.delayUntil).toBe(now + 3_600_000_000);
+    const ceiling = { count: 50, windowStart: now, delayUntil: now + 3_600_000_000 };
     expect(evaluateThrottle(null, ceiling, now).retryAfterS).toBe(3600);
     const stale = { count: 50, windowStart: now - 25 * 3_600_000_000, delayUntil: null };
     expect(evaluateThrottle(null, stale, now)).toEqual({ retryAfterS: null });
-    expect(nextCeilingRow(stale, now)).toMatchObject({ count: 1, delayUntil: null });
   });
 
   it("never hard-locks: counts keep a finite delay", () => {
-    const row = nextPrefixRow({ count: 40, windowStart: now }, now);
-    expect(row.delayUntil).toBe(now + 900_000_000);
+    expect(prefixDelaySeconds(40)).toBe(900);
+    expect(ceilingDelaySeconds(10_000)).toBe(3600);
   });
 });

@@ -26,6 +26,17 @@ export interface RouteAuthEntry {
 /** The full route inventory. One entry per served route. */
 export const ROUTE_INVENTORY: readonly RouteAuthEntry[] = [
   { method: "GET", path: "/alive", auth: "public" },
+  { method: "GET", path: "/admin/setup", auth: "public" },
+  { method: "POST", path: "/admin/setup", auth: "public" },
+  { method: "GET", path: "/admin/login", auth: "public" },
+  { method: "POST", path: "/admin/api/login", auth: "public" },
+  { method: "GET", path: "/admin", auth: "admin" },
+  { method: "GET", path: "/admin/api/session", auth: "admin" },
+  { method: "POST", path: "/admin/api/session/keepalive", auth: "admin" },
+  { method: "POST", path: "/admin/api/signout", auth: "admin" },
+  { method: "GET", path: "/admin/api/diagnostics", auth: "admin" },
+  { method: "GET", path: "/admin/app.js", auth: "public" },
+  { method: "GET", path: "/admin/styles.css", auth: "public" },
 ];
 
 /**

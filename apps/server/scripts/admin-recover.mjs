@@ -7,23 +7,31 @@
  *   1. Refuses to run under CI or without a TTY — the fresh token is printed
  *      to the deployer terminal only, and only there.
  *   2. Asks the operator to confirm the configured host (typed, not Enter).
- *   3. Generates a fresh 100-bit setup token (20 Crockford characters).
- *   4. Prints the grouped token once, to the terminal, with the §2 copy.
- *   5. Stores it as the `ADMIN_SETUP_TOKEN` Worker secret via stdin
- *      (`wrangler secret put` reads the value from stdin, never argv).
- *   6. Writes the recovering row to D1: `state = 'recovering'`,
- *      `setup_token_gen = <generation hash>`, counters cleared, sessions
- *      wiped (everyone signs out), plus a `recover_armed` audit row. The
- *      generation hash travels — never the token.
+ *   3. Reads the D1 state first. Anything but sealed/recovering/unsealed (or
+ *      an unreadable state) refuses with nothing changed — the secret is
+ *      only rotated once the re-arm target is known.
+ *   4. Generates a fresh 100-bit setup token (20 Crockford characters).
+ *   5. Prints the grouped token once, to the terminal, with the §2 copy.
+ *   6. Stores it as the `ADMIN_SETUP_TOKEN` Worker secret via stdin
+ *      (`wrangler secret put` reads the value from stdin, never argv) —
+ *      unless `--local`, which skips the secret store (local wrangler has
+ *      none) and tells the operator to put the code in `.dev.vars` instead.
+ *   7. Writes the recovering row to D1: `state = 'recovering'` for sealed
+ *      and recovering installs (a recovering install stays recovering with
+ *      the fresh generation), `setup_token_gen = <generation hash>`,
+ *      counters cleared, sessions wiped (everyone signs out), plus a
+ *      `recover_armed` audit row. An unsealed install keeps its state and
+ *      only adopts the fresh generation. The generation hash travels —
+ *      never the token.
  *
  * Stub status: the interactive flow and command shapes land here; the Actions
  * button and full D8 verification complete on the deploy-tooling card (M1-14).
  * `--dry-run` prints the wrangler commands without running them.
  */
 
-import { createInterface } from "node:readline";
-import { createHash, randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { createInterface } from "node:readline";
 
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
@@ -64,8 +72,9 @@ Re-arms admin setup: prints a fresh setup code, stores it as the
 ADMIN_SETUP_TOKEN secret, and marks the install recovering in D1.
 
   --db <name>     D1 database binding name (default: DB)
-  --local         run wrangler against local state (default: --remote)
-  --remote        run wrangler against the deployed Worker
+  --local         D1 writes go to local state; the secret is NOT stored
+                  (put the printed code in .dev.vars as ADMIN_SETUP_TOKEN)
+  --remote        run wrangler against the deployed Worker (default)
   --dry-run       print the wrangler commands without running them
   --help          this text
 
@@ -116,6 +125,49 @@ if (confirm !== host) {
   process.exit(2);
 }
 
+const where = remote ? "--remote" : "--local";
+const secretArgs = ["secret", "put", "ADMIN_SETUP_TOKEN"];
+
+// The state is read before anything is generated or stored: when it cannot
+// be read (or is not sealed, recovering or unsealed) nothing changes — the
+// old secret stays valid and no orphan code is printed.
+const read = spawnSync(
+  "wrangler",
+  [
+    "d1",
+    "execute",
+    db,
+    where,
+    "--json",
+    "--command",
+    "SELECT state FROM admin_state WHERE id = 1;",
+  ],
+  { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
+);
+let state = "";
+try {
+  state = JSON.parse(read.stdout ?? "")?.[0]?.results?.[0]?.state ?? "";
+} catch {
+  state = "";
+}
+if (read.status !== 0 || (state !== "sealed" && state !== "recovering" && state !== "unsealed")) {
+  console.error(`The current state could not be read (${JSON.stringify(state)}): nothing changed.`);
+  process.exit(read.status ?? 1);
+}
+
+if (dryRun) {
+  console.log(
+    `[dry-run] would read state: wrangler d1 execute ${db} ${where} --json --command "SELECT ..."`,
+  );
+  console.log(`[dry-run] would pipe the code to: wrangler ${secretArgs.join(" ")} < stdin`);
+  console.log(
+    "[dry-run] would write the re-arm row carrying a fresh generation (recovering for sealed/recovering, generation reset for unsealed)",
+  );
+  if (!remote)
+    console.log("[dry-run] --local: the secret put would be skipped (use .dev.vars instead)");
+  process.exit(0);
+}
+
 const canonical = generateToken(randomBytes(13));
 const gen = generationHash(canonical);
 const nowUs = Date.now() * 1000;
@@ -130,55 +182,35 @@ console.log("passphrase. The code stops working after 5 wrong tries.");
 console.log("Save the new passphrase in your password manager now.");
 console.log("");
 
-const where = remote ? "--remote" : "--local";
-const secretArgs = ["secret", "put", "ADMIN_SETUP_TOKEN"];
-
-if (dryRun) {
-  console.log("[dry-run] would pipe the code to: wrangler " + secretArgs.join(" ") + " < stdin");
-  console.log(`[dry-run] would read state: wrangler d1 execute ${db} ${where} --json --command "SELECT ..."`);
-  console.log(`[dry-run] would write the re-arm row carrying generation ${gen} (recovering only if sealed)`);
-  process.exit(0);
+if (remote) {
+  const secret = spawnSync("wrangler", secretArgs, {
+    input: canonical,
+    encoding: "utf8",
+    stdio: ["pipe", "inherit", "inherit"],
+  });
+  if (secret.status !== 0) {
+    console.error("Storing ADMIN_SETUP_TOKEN failed: D1 was not touched. Nothing changed.");
+    process.exit(secret.status ?? 1);
+  }
+} else {
+  // `wrangler secret put` has no local target: running it here would store
+  // the code on the deployed Worker while the D1 write below lands locally.
+  console.log("Local run: the secret was NOT stored. Put the code above in .dev.vars");
+  console.log("as ADMIN_SETUP_TOKEN so local dev serves it.");
 }
 
-const secret = spawnSync("wrangler", secretArgs, {
-  input: canonical,
-  encoding: "utf8",
-  stdio: ["pipe", "inherit", "inherit"],
-});
-if (secret.status !== 0) {
-  console.error("Storing ADMIN_SETUP_TOKEN failed: D1 was not touched. Nothing changed.");
-  process.exit(secret.status ?? 1);
-}
-
-// A never-sealed install must stay unsealed: the schema only allows
-// `recovering` beside a stored verifier, and the next setup POST adopts the
-// fresh generation by CAS anyway. A sealed install moves to `recovering`
-// (signing everyone out) so sign-in stays paused until setup finishes.
-const read = spawnSync(
-  "wrangler",
-  ["d1", "execute", db, where, "--json", "--command", "SELECT state FROM admin_state WHERE id = 1;"],
-  { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
-);
-let state = "";
-try {
-  state = JSON.parse(read.stdout ?? "")?.[0]?.results?.[0]?.state ?? "";
-} catch {
-  state = "";
-}
-if (read.status !== 0 || (state !== "sealed" && state !== "unsealed")) {
-  console.error(
-    `Secret stored but the current state could not be read (${JSON.stringify(state)}): ` +
-      "re-run this command (it prints a fresh code) and finish quickly.",
-  );
-  process.exit(read.status ?? 1);
-}
+// A sealed or recovering install moves to (or stays) `recovering` with the
+// fresh generation, counters cleared and sessions wiped, so sign-in stays
+// paused until setup finishes. A never-sealed install stays unsealed: the
+// schema only allows `recovering` beside a stored verifier, and the next
+// setup POST adopts the fresh generation by CAS anyway.
 const rearm =
-  state === "sealed"
-    ? `UPDATE admin_state SET state = 'recovering', setup_token_gen = '${gen}', ` +
+  state === "unsealed"
+    ? `UPDATE admin_state SET setup_token_gen = '${gen}', ` +
+      `setup_fail_count = 0, setup_burned = 0, setup_last_fail_at = NULL, updated_at = ${nowUs} WHERE id = 1;`
+    : `UPDATE admin_state SET state = 'recovering', setup_token_gen = '${gen}', ` +
       `setup_fail_count = 0, setup_burned = 0, setup_last_fail_at = NULL, updated_at = ${nowUs} WHERE id = 1; ` +
-      `DELETE FROM admin_sessions;`
-    : `UPDATE admin_state SET setup_token_gen = '${gen}', ` +
-      `setup_fail_count = 0, setup_burned = 0, setup_last_fail_at = NULL, updated_at = ${nowUs} WHERE id = 1;`;
+      `DELETE FROM admin_sessions;`;
 const audit =
   `INSERT INTO admin_audit (id, at, event, ip_prefix, detail) VALUES ` +
   `('${crypto.randomUUID()}', ${nowUs}, 'recover_armed', NULL, NULL);`;

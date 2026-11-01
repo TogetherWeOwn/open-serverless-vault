@@ -15,7 +15,7 @@ import {
   SESSION_COOKIE,
   SESSION_IDLE_MS,
   serializeSessionCookie,
-} from "../../src/admin/session";
+} from "../../src/auth/admin-session";
 
 describe("session cookie", () => {
   it("round-trips a 32-byte secret and clears host-only", () => {
@@ -34,8 +34,11 @@ describe("session cookie", () => {
 
   it("takes the first match and refuses short secrets", () => {
     const secret = crypto.getRandomValues(new Uint8Array(32));
-    const value = serializeSessionCookie(secret).split("=", 2)[1]!.split(";")[0]!;
-    expect(parseSessionCookie(`${SESSION_COOKIE}=${value}; ${SESSION_COOKIE}=AAAA`)).toEqual(secret);
+    const pair = serializeSessionCookie(secret).split("=", 2)[1] ?? "";
+    const value = pair.split(";")[0] ?? "";
+    expect(parseSessionCookie(`${SESSION_COOKIE}=${value}; ${SESSION_COOKIE}=AAAA`)).toEqual(
+      secret,
+    );
     expect(parseSessionCookie(`${SESSION_COOKIE}=AAAA`)).toBe(null);
     expect(parseSessionCookie(null)).toBe(null);
     expect(parseSessionCookie("other=1")).toBe(null);

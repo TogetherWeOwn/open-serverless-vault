@@ -59,9 +59,13 @@ async function sha256Hex(bytes: Uint8Array): Promise<Uint8Array> {
 
 /** Derive the CSRF synchronizer token for a session secret. */
 export async function deriveCsrfToken(secret: Uint8Array): Promise<string> {
-  const key = await crypto.subtle.importKey("raw", secret as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, [
-    "sign",
-  ]);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    secret as BufferSource,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(CSRF_CONTEXT));
   return base64urlEncode(new Uint8Array(sig));
 }
@@ -81,10 +85,7 @@ export async function issueSession(nowMs: number): Promise<IssuedSession> {
 }
 
 /** Serialize the session cookie (or its clearing form with `clear: true`). */
-export function serializeSessionCookie(
-  secret: Uint8Array,
-  opts: { clear?: boolean } = {},
-): string {
+export function serializeSessionCookie(secret: Uint8Array, opts: { clear?: boolean } = {}): string {
   if (opts.clear) {
     return `${SESSION_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`;
   }
@@ -144,23 +145,27 @@ export function expandIPv6(ip: string): string[] | null {
     if (!v4) return null;
     const octets = [v4[1], v4[2], v4[3], v4[4]].map(Number);
     if (!octets.every((n) => n >= 0 && n <= 255)) return null;
-    tail = [
-      ((octets[0]! << 8) | octets[1]!).toString(16),
-      ((octets[2]! << 8) | octets[3]!).toString(16),
-    ];
+    const [o0 = 0, o1 = 0, o2 = 0, o3 = 0] = octets;
+    tail = [((o0 << 8) | o1).toString(16), ((o2 << 8) | o3).toString(16)];
     head = addr.slice(0, lastColon);
   }
   const halves = head.split("::");
   if (halves.length > 2) return null;
-  const left = halves[0] === "" ? [] : halves[0]!.split(":");
-  const right = halves.length === 2 && halves[1] !== "" ? halves[1]!.split(":") : [];
+  const left = halves[0] === "" || halves[0] === undefined ? [] : halves[0].split(":");
+  const rightHalf = halves.length === 2 ? halves[1] : undefined;
+  const right = rightHalf === "" || rightHalf === undefined ? [] : rightHalf.split(":");
   const all = [...left, ...right];
   if (halves.length === 1 && all.length + tail.length !== 8) return null;
   if (!all.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return null;
   const zeros = 8 - tail.length - all.length;
   if (halves.length === 2 && zeros < 1) return null;
   if (halves.length === 1 && zeros !== 0) return null;
-  const groups = [...left, ...Array<string>(halves.length === 2 ? zeros : 0).fill("0"), ...right, ...tail];
+  const groups = [
+    ...left,
+    ...Array<string>(halves.length === 2 ? zeros : 0).fill("0"),
+    ...right,
+    ...tail,
+  ];
   if (groups.length !== 8) return null;
   return groups.map((g) => g.replace(/^0+([0-9a-f]+)$/, "$1"));
 }

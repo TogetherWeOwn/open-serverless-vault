@@ -13,7 +13,7 @@ import {
   VERIFIER_ITERATIONS,
   VERIFIER_SALT_BYTES,
   verifyPassphrase,
-} from "../../src/admin/verifier";
+} from "../../src/auth/admin-verifier";
 
 const GOOD = "correct horse battery staple extra words here";
 
@@ -66,11 +66,9 @@ describe("derive/verify roundtrip", () => {
   it("fails closed on unknown alg, iterations or salt shape", async () => {
     const record = await deriveVerifier(GOOD);
     await expect(verifyPassphrase(GOOD, { ...record, alg: "argon2id" })).resolves.toBe(false);
-    await expect(
-      verifyPassphrase(GOOD, { ...record, iterations: 1 }),
-    ).resolves.toBe(false);
-    await expect(
-      verifyPassphrase(GOOD, { ...record, salt: new Uint8Array(16) }),
-    ).resolves.toBe(false);
+    await expect(verifyPassphrase(GOOD, { ...record, iterations: 1 })).resolves.toBe(false);
+    await expect(verifyPassphrase(GOOD, { ...record, salt: new Uint8Array(16) })).resolves.toBe(
+      false,
+    );
   }, 30_000);
 });

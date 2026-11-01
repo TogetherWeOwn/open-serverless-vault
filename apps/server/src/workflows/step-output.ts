@@ -57,10 +57,12 @@ const TOKEN_MATCHED_STEP_FIELDS: ReadonlySet<string> = new Set([
   "mfa",
 ]);
 
-/** Split a field name into lowercase tokens on case, digit and separator edges. */
+/** Split a field name into lowercase tokens on acronym, case, digit and separator edges. */
 function splitFieldTokens(field: string): string[] {
   return field
-    .split(/(?=[A-Z])|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])|[^A-Za-z0-9]+/)
+    .split(
+      /(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])|[^A-Za-z0-9]+/,
+    )
     .map((token) => token.toLowerCase())
     .filter((token) => token.length > 0);
 }

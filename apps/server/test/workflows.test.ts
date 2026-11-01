@@ -140,6 +140,12 @@ describe("workflow step allow-list schemas", () => {
     );
   });
 
+  it("rejects all-caps and acronym field names as sensitive tokens", () => {
+    for (const field of ["KDF", "SALT", "OTP", "JWT", "MFA", "userJWT", "JWTToken"]) {
+      expect(() => assertStepOutput("purge.run", { [field]: "x" })).toThrow(StepOutputError);
+    }
+  });
+
   it("rejects RSA-style EncStrings with no pipe", () => {
     const rsa = `4.${"a".repeat(344)}`;
     expect(() => assertStepOutput("keyrot.stage", { blob: rsa })).toThrow(StepOutputError);

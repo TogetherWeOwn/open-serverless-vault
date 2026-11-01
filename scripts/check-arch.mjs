@@ -8,21 +8,34 @@
  *  1. Import boundaries per module (the "must not" column of A1 §1.3).
  *     `import type` lines are exempt everywhere: they carry no runtime
  *     dependency. `src/workflows/*` follows the `jobs/` row (A1 puts
- *     Workflows under `jobs/`).
- *  2. No `env.DB` outside `src/db/` and no `env.BLOBS` outside `src/storage/`.
- *     This subsumes "no `env.DB.prepare`/`env.DB.batch` outside `db/`" and
- *     keeps `http/` from touching the database/storage bindings directly and
- *     `do/` away from D1 entirely.
+ *     Workflows under `jobs/`). Unknown directories under `src/` fail
+ *     closed (no boundary row yet); top-level `src/*.ts` wiring files are
+ *     importable at runtime only by the `<root>` shell or, for the shared
+ *     shell modules (`env`, `product`, `global.d`), by anyone.
+ *  2. No `DB` outside `src/db/` and no `BLOBS` outside `src/storage/`.
+ *     The bare binding names are matched (not just `env.DB`), so
+ *     destructuring (`const { DB } = c.env`) and bracket access
+ *     (`env["DB"]`) cannot smuggle the binding in. This subsumes "no
+ *     `env.DB.prepare`/`env.DB.batch` outside `db/`" and keeps `http/`
+ *     from touching the database/storage bindings directly and `do/`
+ *     away from D1 entirely. The single exemption is the `Env`
+ *     declaration itself (`src/env.ts`).
  *  3. No `withSession(` anywhere (no read replicas in v1).
  *  4. No `BEGIN` in `src/` (`batch()` is the only atomic unit).
  *  5. No presigned-URL issuance in `src/storage/`.
  *  6. `src/policy/` purity: no `env`, KV, cache or JWT-claim reads.
  *  7. AN-ZK-02 no-decrypt-path: no decryption primitive for user data in
- *     `src/`. Explicitly reviewed server-secret exceptions (e.g. unwrapping
- *     a wrapped API key) must be recorded in `scripts/arch-allowlist.json`
- *     with a justification; anything unlisted fails.
+ *     `src/`, matched case-insensitively without requiring a leading dot
+ *     so destructured (`const { decrypt } = ...`), bracket
+ *     (`subtle["decrypt"]`), library (`compactDecrypt`, `*_open`) and
+ *     key-usage (`keyUsages: ["decrypt"]`) forms all fail. Explicitly
+ *     reviewed server-secret exceptions (e.g. unwrapping a wrapped API
+ *     key) must be recorded in `scripts/arch-allowlist.json` with a
+ *     non-empty justification; anything unlisted (or unjustified) fails.
  *
  * Usage: `node scripts/check-arch.mjs` (exit 0 = clean, 1 = violations).
+ * `CHECK_ARCH_ROOT` overrides the repo root (used by the self-test
+ * `scripts/check-arch.test.mjs` to lint fixture trees).
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -30,9 +43,15 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(HERE, "..");
+const ROOT = process.env.CHECK_ARCH_ROOT
+  ? resolve(process.env.CHECK_ARCH_ROOT)
+  : resolve(HERE, "..");
 const SRC = join(ROOT, "apps", "server", "src");
-const ALLOWLIST_PATH = join(HERE, "arch-allowlist.json");
+// Fixture trees (CHECK_ARCH_ROOT) mirror the repo layout, so they bring
+// their own scripts/arch-allowlist.json.
+const ALLOWLIST_PATH = process.env.CHECK_ARCH_ROOT
+  ? join(ROOT, "scripts", "arch-allowlist.json")
+  : join(HERE, "arch-allowlist.json");
 
 // Module of a file = first path segment under src/; top-level files are the
 // Worker shell ("<root>") and may wire anything.
@@ -77,9 +96,10 @@ const IMPORT_ALLOW = {
   // write D1 (rule 2 covers it).
   do: new Set(["notify"]),
   // jobs/: Cron handlers, queue consumer, Workflows; may import services/*,
-  // db/*. Must not return row data from Workflow steps (reviewed at review
-  // time; the R6 step allow-list test lands with the backup card).
-  jobs: new Set(["services", "db"]),
+  // db/*, workflows/*. Must not return row data from Workflow steps
+  // (reviewed at review time; the R6 step allow-list test lands with the
+  // backup card).
+  jobs: new Set(["services", "db", "workflows"]),
   // crypto/: WebCrypto wrappers only. Must not contain any decryption path
   // for user data (rule 7 covers it). No internal imports at all.
   crypto: new Set([]),
@@ -97,65 +117,113 @@ const KNOWN_MODULES = new Set([
   "crypto",
   "do",
   "jobs",
+  "workflows",
   "<root>",
 ]);
 
-function listTsFiles(dir) {
-  const out = [];
+// Top-level src/*.ts files (the Worker shell) that feature modules may
+// import at runtime. Anything else at the top level (e.g. a helper dropped
+// there to dodge the module rows) is importable only by <root> or by
+// `import type`. `global.d.ts` is ambient declarations; a runtime import of
+// it is listed here so the rule is explicit, not because one is expected.
+const TOP_LEVEL_SHARED = new Set(["env", "product", "global.d"]);
+
+// Source extensions the Worker bundler (wrangler) will compile. Every one
+// of these is linted; an unlisted source file under src/ is itself a
+// violation (fail closed on extension tricks).
+const SOURCE_EXTS = [".ts", ".mts", ".cts", ".tsx", ".jsx", ".js", ".mjs", ".cjs"];
+const SOURCE_EXT_RE = /\.(?:d\.ts|ts|mts|cts|tsx|jsx|js|mjs|cjs)$/;
+
+function listSourceFiles(dir) {
+  const sources = [];
+  const nonSources = [];
   for (const entry of readdirSync(dir)) {
     const abs = join(dir, entry);
-    if (statSync(abs).isDirectory()) out.push(...listTsFiles(abs));
-    else if (entry.endsWith(".ts")) out.push(abs);
+    if (statSync(abs).isDirectory()) {
+      const sub = listSourceFiles(abs);
+      sources.push(...sub.sources);
+      nonSources.push(...sub.nonSources);
+    } else if (SOURCE_EXTS.some((ext) => entry.endsWith(ext))) {
+      sources.push(abs);
+    } else if (entry.includes(".")) {
+      // A non-source file (not extensionless like LICENSE) sitting in
+      // src/ is almost certainly a mistake; fail rather than ignore it.
+      nonSources.push(abs);
+    }
   }
-  return out;
+  return { sources, nonSources };
 }
 
 const IMPORT_RE = /^\s*import\s+(?!type\b)(?:[^'"]*?\sfrom\s+)?['"]([^'"]+)['"]/gm;
-const EXPORT_FROM_RE = /^\s*export\s+[^'"]*?\sfrom\s+['"]([^'"]+)['"]/gm;
+const EXPORT_FROM_RE = /^\s*export\s+(?!type\b)[^'"]*?\sfrom\s+['"]([^'"]+)['"]/gm;
+// Bare dynamic imports: const m = await import("../db/write").
+const DYNAMIC_IMPORT_RE = /\bimport\s*\(\s*['"]([^'"]+)['"]/g;
 
 function resolveInternalTarget(fromFile, spec) {
   if (!spec.startsWith(".")) return null; // external package
   const abs = resolve(dirname(fromFile), spec);
   const rel = relative(SRC, abs).split(sep).join("/");
-  if (rel.startsWith("..") || rel === "..") return "<outside>";
+  if (rel === ".." || rel.startsWith("../")) return "<outside>";
   if (rel === "" || !rel.includes("/")) {
     // Sibling file at src/ top level, or the directory itself.
-    const top = rel === "" ? null : rel.replace(/\.ts$/, "");
+    const top = rel === "" ? null : rel.replace(SOURCE_EXT_RE, "");
     if (top === null) return "<root>";
-    return KNOWN_MODULES.has(top) ? top : "<root>";
+    if (KNOWN_MODULES.has(top)) return top;
+    // A top-level file: distinguishable so only <root> (and, for the
+    // shared shell modules, everyone) may import it at runtime.
+    return `<top>/${top}`;
   }
   const [first, second] = rel.split("/");
-  if (!KNOWN_MODULES.has(first)) return "<root>";
+  // Unknown directory: no boundary row yet — fail closed, never <root>.
+  if (!KNOWN_MODULES.has(first)) return `<unknown>/${first}`;
   // Keep one level of granularity so policy/ can allow db/read but not db/write.
-  if (first === "db" || first === "services") return `${first}/${second}`;
+  if (first === "db" || first === "services")
+    return `${first}/${second.replace(SOURCE_EXT_RE, "")}`;
   return first;
 }
 
 function targetAllowed(importerModule, target) {
+  // The Worker shell wires anything.
+  if (importerModule === "<root>") return true;
   if (target === "<root>" || target === importerModule) return true;
+  if (target.startsWith("<unknown>/")) return false;
+  if (target.startsWith("<top>/")) {
+    return TOP_LEVEL_SHARED.has(target.slice("<top>/".length));
+  }
   const allow = IMPORT_ALLOW[importerModule];
-  if (!allow) return true; // Unknown future module: constrained by grep rules.
+  // Unknown importing module: no boundary row yet — fail closed.
+  if (!allow) return false;
   if (allow.has(target)) return true;
-  // db/read is importable wherever db/ is (finer-grained rule: policy).
-  if (target === "db/read" && allow.has("db")) return true;
+  // policy/ may read but must never write, even if a "db" entry appears.
+  if (target === "db/write" && importerModule === "policy") return false;
+  // Submodule granularity: db/* is importable wherever db/ is, and
+  // services/* wherever services/ is.
+  const slash = target.indexOf("/");
+  if (slash !== -1 && allow.has(target.slice(0, slash))) return true;
   return false;
+}
+
+// The Env binding declaration is the one legitimate bare use of the
+// binding names; every other file outside the owning module is checked.
+function isEnvDecl(f) {
+  return relative(ROOT, f).split(sep).join("/") === "apps/server/src/env.ts";
 }
 
 // Grep rules: { id, where(files), pattern, message, allowlistedBy? }
 const GREP_RULES = [
   {
     id: "no-direct-db",
-    where: (f) => moduleOf(f) !== "db",
-    pattern: /\benv\s*\.\s*DB\b/,
+    where: (f) => moduleOf(f) !== "db" && !isEnvDecl(f),
+    pattern: /\bDB\b/,
     message:
-      "env.DB is only reachable from src/db/ (A1 §1.3: http/ must not touch env.DB; do/ must not read or write D1)",
+      'DB is only reachable from src/db/ (A1 §1.3: http/ must not touch env.DB; do/ must not read or write D1). Bare match is deliberate: destructuring (const { DB } = c.env) and env["DB"] cannot smuggle it in',
   },
   {
     id: "no-direct-blobs",
-    where: (f) => moduleOf(f) !== "storage",
-    pattern: /\benv\s*\.\s*BLOBS\b/,
+    where: (f) => moduleOf(f) !== "storage" && !isEnvDecl(f),
+    pattern: /\bBLOBS\b/,
     message:
-      "env.BLOBS is only reachable from src/storage/ (A1 §1.3: http/ must not touch env.BLOBS directly)",
+      'BLOBS is only reachable from src/storage/ (A1 §1.3: http/ must not touch env.BLOBS directly). Bare match is deliberate: destructuring and env["BLOBS"] cannot smuggle it in',
   },
   {
     id: "no-with-session",
@@ -189,21 +257,22 @@ const GREP_RULES = [
 // the lint fails. The allowlist is for explicitly reviewed server-secret
 // operations only (e.g. unwrapping a wrapped API key under its Worker
 // secret) — never for user, org, cipher, attachment or Send keys.
-const DECRYPT_PATTERNS = [
-  /\.decrypt\b/,
-  /createDecipheriv/,
-  /createDecipher\s*\(/,
-  /\bunwrapKey\b/,
-  /Decipheriv/,
-  /decryptUserData/,
-];
+// One case-insensitive alternation, no leading-dot requirement: catches
+// `.decrypt(...)`, destructured `decrypt`, `subtle["decrypt"]`,
+// `keyUsages: ["decrypt"]`, `compactDecrypt` (including its import line),
+// `createDecipheriv`, `unwrapKey`, and libsodium-style `*_open`.
+// String contents are intentionally NOT stripped (see stripComments), so
+// quoted member names and key-usage lists are still matched.
+const DECRYPT_PATTERNS = [/decrypt|decipher|unwrapkey|_open\b/i];
 
 const violations = [];
 
 function stripComments(src) {
-  // Scanner that skips string literals and strips // and /* */ comments, so
-  // prose mentions of banned tokens are never violations. (A banned token
-  // inside a string literal is missed; string contents are not code paths.)
+  // Scanner that preserves string literals verbatim and strips // and /* */
+  // comments, so prose mentions of banned tokens are never violations.
+  // (String contents ARE scanned: quoted member access like
+  // subtle["decrypt"] and key-usage lists like ["decrypt"] are code paths
+  // for the no-decrypt-path rule.)
   let out = "";
   let i = 0;
   const n = src.length;
@@ -245,9 +314,15 @@ function stripComments(src) {
 }
 
 function main() {
-  const files = listTsFiles(SRC);
+  const { sources: files, nonSources } = listSourceFiles(SRC);
   const allowlist = JSON.parse(readFileSync(ALLOWLIST_PATH, "utf8"));
-  const allowed = new Set((allowlist.exceptions ?? []).map((e) => `${e.file}::${e.pattern}`));
+
+  for (const abs of nonSources) {
+    const rel = relative(ROOT, abs).split(sep).join("/");
+    violations.push(
+      `${rel}: non-source file under apps/server/src: only ${SOURCE_EXTS.join(" ")} are linted and bundled — rename or remove it`,
+    );
+  }
 
   for (const file of files) {
     const rel = relative(ROOT, file).split(sep).join("/");
@@ -259,6 +334,7 @@ function main() {
     for (const re of [IMPORT_RE, EXPORT_FROM_RE]) {
       for (const m of src.matchAll(re)) specs.add(m[1]);
     }
+    for (const m of src.matchAll(DYNAMIC_IMPORT_RE)) specs.add(m[1]);
     for (const spec of specs) {
       const target = resolveInternalTarget(file, spec);
       if (target === null || target === "<outside>") {
@@ -285,7 +361,6 @@ function main() {
       // 7. AN-ZK-02 no-decrypt-path.
       for (const dp of DECRYPT_PATTERNS) {
         if (dp.test(line)) {
-          const key = `${rel}::${dp.source}`;
           const entry = (allowlist.exceptions ?? []).find(
             (e) => e.file === rel && e.pattern === dp.source,
           );
@@ -293,9 +368,9 @@ function main() {
             violations.push(
               `${rel}:${i + 1}: [no-decrypt-path] matches ${dp.source}: no server code path may decrypt user data (AN-ZK-02). Record an explicitly reviewed server-secret exception in scripts/arch-allowlist.json or remove it.`,
             );
-          } else if (!allowed.has(key)) {
+          } else if (typeof entry.justification !== "string" || entry.justification.trim() === "") {
             violations.push(
-              `${rel}:${i + 1}: [no-decrypt-path] allowlist entry missing justification`,
+              `${rel}:${i + 1}: [no-decrypt-path] allowlist entry for ${dp.source} has no justification: every exception needs a non-empty justification (and ideally reviewedBy)`,
             );
           }
         }

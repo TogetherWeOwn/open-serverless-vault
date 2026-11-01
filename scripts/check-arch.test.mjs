@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Self-test for scripts/check-arch.mjs. Each bypass the Security review
+ * caught (S3 on TWO-601) is planted in a temp fixture tree and must fail
+ * with the expected token; the valid patterns the old lint wrongly
+ * rejected must pass. Fixture trees mirror the repo layout
+ * (`apps/server/src/...` + `scripts/arch-allowlist.json`) and are linted
+ * via the CHECK_ARCH_ROOT override.
+ *
+ * Run: `node --test scripts/check-arch.test.mjs` (also wired in CI).
+ */
+
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CHECKER = join(HERE, "check-arch.mjs");
+const SRC_PREFIX = "apps/server/src/";
+
+function runFixture(files, allowlist = { exceptions: [] }) {
+  const root = mkdtempSync(join(tmpdir(), "check-arch-"));
+  try {
+    for (const [rel, content] of Object.entries(files)) {
+      const abs = join(root, rel);
+      mkdirSync(dirname(abs), { recursive: true });
+      writeFileSync(abs, content);
+    }
+    mkdirSync(join(root, "scripts"), { recursive: true });
+    writeFileSync(join(root, "scripts", "arch-allowlist.json"), JSON.stringify(allowlist));
+    try {
+      const out = execFileSync("node", [CHECKER], {
+        encoding: "utf8",
+        env: { ...process.env, CHECK_ARCH_ROOT: root },
+      });
+      return { code: 0, out };
+    } catch (err) {
+      return { code: err.status ?? 1, out: `${err.stdout ?? ""}${err.stderr ?? ""}` };
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function expectFail(name, files, token, allowlist) {
+  const r = runFixture(files, allowlist);
+  assert.equal(r.code, 1, `${name}: expected exit 1, got ${r.code}\n${r.out}`);
+  assert.match(r.out, token, `${name}: expected ${token} in output\n${r.out}`);
+}
+
+function expectPass(name, files, allowlist) {
+  const r = runFixture(files, allowlist);
+  assert.equal(r.code, 0, `${name}: expected exit 0, got ${r.code}\n${r.out}`);
+  assert.match(r.out, /arch-lint OK/, `${name}: expected OK banner\n${r.out}`);
+}
+
+// Finding 1: services/* and db/* match a db/services entry; only policy is
+// denied db/write.
+test("valid cross-module imports pass", () => {
+  expectPass("valid-imports", {
+    [`${SRC_PREFIX}http/a.ts`]: `import { x } from "../services/vault";\nconsole.log(x);\n`,
+    [`${SRC_PREFIX}services/vault.ts`]: `import { b } from "../db/write";\nexport const x = b;\n`,
+    [`${SRC_PREFIX}db/write.ts`]: `export const b = 1;\n`,
+    [`${SRC_PREFIX}db/read.ts`]: `import { b } from "./write";\nexport const r = b;\n`,
+  });
+});
+
+test("policy importing db/write still fails", () => {
+  expectFail(
+    "policy-db-write",
+    {
+      [`${SRC_PREFIX}policy/index.ts`]: `import { b } from "../db/write";\nexport const p = b;\n`,
+    },
+    /policy\/ must not import db\/write/,
+  );
+});
+
+// Finding 2: boundaries cannot be bypassed through a third module.
+test("re-export through a top-level file fails", () => {
+  expectFail(
+    "top-level-reexport",
+    {
+      [`${SRC_PREFIX}helpers.ts`]: `export { b } from "./db/write";\n`,
+      [`${SRC_PREFIX}db/write.ts`]: `export const b = 1;\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `import { b } from "../helpers";\nconsole.log(b);\n`,
+    },
+    /http\/ must not import <top>\/helpers/,
+  );
+});
+
+test("importing an unknown directory fails", () => {
+  expectFail(
+    "unknown-dir",
+    {
+      [`${SRC_PREFIX}util/u.ts`]: `export const u = 1;\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `import { u } from "../util/u";\nconsole.log(u);\n`,
+    },
+    /http\/ must not import <unknown>\/util/,
+  );
+});
+
+test("an unknown module's own imports fail closed", () => {
+  expectFail(
+    "unknown-importer",
+    {
+      [`${SRC_PREFIX}util/u.ts`]: `import { x } from "../services/vault";\nexport const u = x;\n`,
+      [`${SRC_PREFIX}services/vault.ts`]: `export const x = 1;\n`,
+    },
+    /util\/ must not import services\/vault/,
+  );
+});
+
+test("jobs may import workflows, http may not", () => {
+  expectPass("jobs-workflows", {
+    [`${SRC_PREFIX}workflows/backup.ts`]: `export const w = 1;\n`,
+    [`${SRC_PREFIX}jobs/cron.ts`]: `import { w } from "../workflows/backup";\nexport const c = w;\n`,
+  });
+  expectFail(
+    "http-workflows",
+    {
+      [`${SRC_PREFIX}workflows/backup.ts`]: `export const w = 1;\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `import { w } from "../workflows/backup";\nconsole.log(w);\n`,
+    },
+    /http\/ must not import workflows/,
+  );
+});
+
+test("import type of a top-level file stays exempt", () => {
+  expectPass("import-type-top-level", {
+    [`${SRC_PREFIX}helpers.ts`]: `export interface H { x: number }\n`,
+    [`${SRC_PREFIX}http/a.ts`]: `import type { H } from "../helpers";\nconst a: H | null = null;\nconsole.log(a);\n`,
+  });
+});
+
+// Finding 3: the no-decrypt-path rule has no spelling bypass.
+for (const [variant, body] of Object.entries({
+  destructured: `const { decrypt } = crypto.subtle;\ndecrypt.call(null);\n`,
+  bracket: `subtle["decrypt"](x);\n`,
+  library: `import { compactDecrypt } from "jose";\ncompactDecrypt(x);\n`,
+  sodium: `export function f(x) {\n return crypto_secretbox_open(x);\n}\n`,
+  keyUsages: `const k = { keyUsages: ["decrypt"] };\nconsole.log(k);\n`,
+  unwrap: `export function f(k) {\n return k.unwrapKey("AES-GCM");\n}\n`,
+})) {
+  test(`no-decrypt-path catches ${variant}`, () => {
+    expectFail(`decrypt-${variant}`, { [`${SRC_PREFIX}crypto/x.ts`]: body }, /\[no-decrypt-path\]/);
+  });
+}
+
+// Finding 4: destructuring / bracket access cannot smuggle the bindings in.
+test("destructured DB fails outside db/", () => {
+  expectFail(
+    "destructure-db",
+    {
+      [`${SRC_PREFIX}http/a.ts`]: `const { DB } = c.env;\nDB.prepare("x");\n`,
+    },
+    /\[no-direct-db\]/,
+  );
+  expectFail(
+    "bracket-db",
+    {
+      [`${SRC_PREFIX}http/a.ts`]: `env["DB"].prepare("x");\n`,
+    },
+    /\[no-direct-db\]/,
+  );
+  expectPass("db-own-binding", {
+    [`${SRC_PREFIX}db/read.ts`]: `const { DB } = c.env;\nexport const r = DB.prepare("x");\n`,
+  });
+});
+
+// Finding 5: non-.ts sources are scanned, not skipped.
+test(".js sources are scanned", () => {
+  expectFail(
+    "js-scanned",
+    {
+      [`${SRC_PREFIX}http/x.js`]: `env.DB.prepare("SELECT 1");\nsubtle.decrypt(x);\n`,
+    },
+    /\[no-direct-db\]/,
+  );
+});
+
+test("non-source files under src/ fail", () => {
+  expectFail(
+    "non-source",
+    {
+      [`${SRC_PREFIX}http/a.ts`]: `export const a = 1;\n`,
+      [`${SRC_PREFIX}http/notes.md`]: `# notes\n`,
+    },
+    /non-source file/,
+  );
+});
+
+// Finding 6: dynamic imports are checked.
+test("dynamic import of db/write from http fails", () => {
+  expectFail(
+    "dynamic-import",
+    {
+      [`${SRC_PREFIX}http/a.ts`]: `const m = await import("../db/write");\nconsole.log(m);\n`,
+    },
+    /http\/ must not import db\/write/,
+  );
+});
+
+// Finding 7: allowlist entries need a justification.
+const DECRYPT_SOURCE = "decrypt|decipher|unwrapkey|_open\\b";
+
+test("allowlist entry without justification fails", () => {
+  expectFail(
+    "allowlist-no-justification",
+    {
+      [`${SRC_PREFIX}crypto/wrap.ts`]: `export function f(k) {\n return k.unwrapKey("AES-GCM");\n}\n`,
+    },
+    /has no justification/,
+    { exceptions: [{ file: `${SRC_PREFIX}crypto/wrap.ts`, pattern: DECRYPT_SOURCE }] },
+  );
+});
+
+test("allowlist entry with justification passes", () => {
+  expectPass(
+    "allowlist-justified",
+    {
+      [`${SRC_PREFIX}crypto/wrap.ts`]: `export function f(k) {\n return k.unwrapKey("AES-GCM");\n}\n`,
+    },
+    {
+      exceptions: [
+        {
+          file: `${SRC_PREFIX}crypto/wrap.ts`,
+          pattern: DECRYPT_SOURCE,
+          justification: "Test fixture: unwraps a wrapped API key under its Worker secret.",
+          reviewedBy: "security-review",
+        },
+      ],
+    },
+  );
+});

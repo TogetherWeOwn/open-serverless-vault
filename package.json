@@ -19,6 +19,7 @@
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
     "lint:arch": "node scripts/check-arch.mjs",
+    "lint:arch:test": "node --test scripts/check-arch.test.mjs",
     "format": "biome format --write ."
   },
   "devDependencies": {

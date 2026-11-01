@@ -28,5 +28,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Architecture boundary + no-decrypt-path lint
         run: node scripts/check-arch.mjs
+      - name: Architecture lint self-test (planted bypasses must fail)
+        run: node --test scripts/check-arch.test.mjs
       - name: Route auth-class inventory test
         run: pnpm --filter @osv/server exec vitest run test/route-inventory.test.ts

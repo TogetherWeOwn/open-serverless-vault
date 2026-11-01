@@ -26,7 +26,7 @@ import {
   parseDomainVar,
   validateConfig,
 } from "../src/services/config";
-import { resetAuthDb, TEST_NOW_US, throwingDb } from "./auth-helpers";
+import { countingDb, resetAuthDb, TEST_NOW_US, throwingDb } from "./auth-helpers";
 
 const ORIGIN = "https://vault.example.test";
 const MICRO_Z = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
@@ -576,6 +576,34 @@ describe("unknown routes: E4, E5 and removed routes (OSV-WEB-001)", () => {
       expect(res.status, `${method} ${path}`).toBe(404);
       expect(await res.json(), `${method} ${path}`).toEqual(E4_BODY);
     }
+  });
+
+  it("answers unknown routes with no config-store read", async () => {
+    // `notFound` sits outside the admission guard, so a D1 read here would
+    // cost one read per unauthenticated random-path request with no throttle.
+    const { db, calls } = countingDb(await resetAuthDb());
+    const e4 = await edgeFetch(`${ORIGIN}/api/no-such-route`, undefined, db);
+    expect(e4.status).toBe(404);
+    expect(await e4.json()).toEqual(E4_BODY);
+    const e5 = await edgeFetch(`${ORIGIN}/no-such-page`, undefined, db);
+    expect(e5.status).toBe(404);
+    expect(await e5.text()).toMatch(/<html/);
+    // The CORS echo still works: it parses `DOMAIN` from the Worker vars.
+    const echoed = await edgeFetch(
+      `${ORIGIN}/api/no-such-route`,
+      { headers: { origin: ORIGIN } },
+      db,
+    );
+    expect(echoed.status).toBe(404);
+    expect(echoed.headers.get("access-control-allow-origin")).toBe(ORIGIN);
+    const foreign = await edgeFetch(
+      `${ORIGIN}/api/no-such-route`,
+      { headers: { origin: "https://evil.example.test" } },
+      db,
+    );
+    expect(foreign.status).toBe(404);
+    expect(foreign.headers.get("access-control-allow-origin")).toBeNull();
+    expect(calls()).toBe(0);
   });
 
   it("classifies /api routes by prefix", () => {

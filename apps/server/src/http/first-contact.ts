@@ -16,7 +16,12 @@ import type { Context } from "hono";
 import { resolveDatabase } from "../auth/keys";
 import type { Env } from "../env";
 import { PRODUCT } from "../product";
-import { CONFIG_VERSION, loadServerConfig, type ServerConfig } from "../services/config";
+import {
+  CONFIG_VERSION,
+  loadServerConfig,
+  parseDomainVar,
+  type ServerConfig,
+} from "../services/config";
 import type { GuardedEnv } from "./router";
 
 /** Dynamic responses: match the baseline (`no-cache, no-store, max-age=0`). */
@@ -377,15 +382,19 @@ export function isApiUnknownRoute(pathname: string): boolean {
 
 /**
  * App-level `notFound`: E4 JSON for `/api` routes, E5 HTML otherwise — the
- * same shapes the removed 1.37.4 routes answer (R2 §H.1). Loads config only
- * for the CORS echo; a broken config still answers the 404 shape.
+ * same shapes the removed 1.37.4 routes answer (R2 §H.1). The CORS echo
+ * compares against `DOMAIN` parsed straight from the Worker vars, never the
+ * config store: this handler sits outside the admission guard, so a D1 read
+ * here would give an unauthenticated flood of random paths one read per
+ * request with no throttle. A broken `DOMAIN` still answers the 404 shape.
  */
 export async function notFoundHandler(c: Context<GuardedEnv>): Promise<Response> {
   const rawPath = new URL(c.req.url).pathname;
   let echo: string | undefined;
   try {
-    const config = await loadForRequest(c.env);
-    echo = corsEcho(config, c);
+    const { origin } = parseDomainVar(c.env.DOMAIN);
+    const requestOrigin = c.req.header("origin");
+    echo = requestOrigin === origin ? requestOrigin : undefined;
   } catch {
     echo = undefined;
   }

@@ -1,4 +1,11 @@
 {
   "$comment": "AN-ZK-02 no-decrypt-path exceptions. Each entry records one explicitly reviewed server-secret operation (e.g. unwrapping a wrapped API key under its Worker secret). Never user, org, cipher, attachment or Send keys. Empty until the cards that need server-secret crypto land.",
-  "exceptions": []
+  "exceptions": [
+    {
+      "file": "apps/server/src/auth/keys.ts",
+      "pattern": "decrypt|decipher|unwrapkey|_open\\b",
+      "justification": "ADR-008 server-secrets only: AES-256-GCM open of server_keys private halves under the JWT_KEY_WRAP sub-key, plus the HKDF sub-key derivation. Never user, org, cipher, attachment or Send key material.",
+      "reviewedBy": "S0 review of ADR-008"
+    }
+  ]
 }

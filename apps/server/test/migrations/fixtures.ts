@@ -20,7 +20,7 @@ export const FIXTURE_GENERATOR_VERSION = 1;
 export const FIXTURE_SEED = 20261101;
 
 /** Fixed microsecond base (~2026-11-01T00:00:00Z). Never `now()`. */
-export const FIXTURE_BASE_US = 1761955200000000;
+export const FIXTURE_BASE_US = 1793491200000000;
 
 export interface FixtureTable {
   name: string;
@@ -217,7 +217,7 @@ export function generateFixtureTables(): FixtureTable[] {
           pub1,
           privWrapped1,
           stamp1,
-          1761955200000,
+          1793491200000,
           apiKey1,
           null,
           "#4a90d9",

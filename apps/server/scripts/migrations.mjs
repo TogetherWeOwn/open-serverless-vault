@@ -33,6 +33,15 @@ const repoRoot = join(root, "..", "..");
 /** Only applied-migration files live in migrations/: every *.sql must match. */
 const MIGRATION_FILENAME = /^\d{4}_[a-z0-9_]+\.sql$/;
 
+/**
+ * Fixture versions generateFixtureSql() emits. v0001 is the only schema
+ * version, so it is the only mapped version; adding a version means teaching
+ * the generator to emit per-version bytes, comparing per version in check
+ * (c) below, and listing the version here — otherwise check fails closed on
+ * the unmapped fixture file.
+ */
+const FIXTURE_GENERATOR_VERSIONS = ["0001"];
+
 /** Must match normalizeSql() in test/migrations/harness.ts. */
 function normalizeSql(text) {
   return `${text.replace(/\r\n?/g, "\n").trimEnd()}\n`;
@@ -120,6 +129,36 @@ function harnessMigrationNames() {
   return [...names].filter((n) => MIGRATION_FILENAME.test(n)).sort();
 }
 
+/**
+ * Entries of the MIGRATION_FILES array in harness.ts (the chain the MT tests
+ * actually apply, in order). The import scan above is only a proxy: an import
+ * that never enters this array is applied by wrangler but exercised by no MT
+ * test, so check (a) compares the directory against the array itself.
+ * Returns null when the array cannot be parsed (fail-closed in doCheck).
+ */
+function harnessArrayEntries() {
+  const text = readFileSync(harnessPath, "utf8");
+  const m = /export const MIGRATION_FILES[^=]*=\s*\[(.*?)\];/s.exec(text);
+  if (!m) return null;
+  const entries = [];
+  for (const e of m[1].matchAll(/\{\s*name:\s*"([^"]+)"\s*,\s*sql:\s*([A-Za-z_$][\w$]*)\s*\}/g)) {
+    entries.push({ name: e[1], ident: e[2] });
+  }
+  return entries.length > 0 ? entries : null;
+}
+
+/** Default-import identifier -> migration file for harness.ts static imports. */
+function harnessStaticImports() {
+  const text = readFileSync(harnessPath, "utf8");
+  const map = new Map();
+  for (const m of text.matchAll(
+    /import\s+([A-Za-z_$][\w$]*)\s+from\s+["']\.\.\/\.\.\/migrations\/([^"'?]+)[^"']*["']/g,
+  )) {
+    map.set(m[1], m[2]);
+  }
+  return map;
+}
+
 function baseManifestFiles() {
   let raw;
   try {
@@ -156,10 +195,12 @@ async function doCheck() {
   const failures = [];
   const fail = (msg) => failures.push(msg);
 
-  // (a) The directory holds only migration files, and the manifest,
-  // the harness imports, and the directory agree exactly. A new file the
-  // author forgot in the harness's static MIGRATION_FILES import is applied
-  // by wrangler in production but covered by no MT test, so that is red too.
+  // (a) The directory holds only migration files, and the manifest, the
+  // harness MIGRATION_FILES array, and the directory agree exactly. A new
+  // file the author forgot in the harness's static MIGRATION_FILES array is
+  // applied by wrangler in production but covered by no MT test, so that is
+  // red too — including a file that is statically imported but never enters
+  // the array (the import scan alone cannot see that).
   const stray = readdirSync(migDir).filter(
     (f) => f.endsWith(".sql") && !MIGRATION_FILENAME.test(f),
   );
@@ -170,17 +211,37 @@ async function doCheck() {
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   const inManifest = Object.keys(manifest.files ?? {}).sort();
   const inHarness = harnessMigrationNames();
+  const arrayEntries = harnessArrayEntries();
   for (const missing of onDisk.filter((f) => !inManifest.includes(f))) {
     fail(`manifest: no entry for ${missing} (run pnpm migrations:regen)`);
   }
   for (const stale of inManifest.filter((f) => !onDisk.includes(f))) {
     fail(`manifest: stale entry for ${stale} (run pnpm migrations:regen)`);
   }
-  for (const missing of onDisk.filter((f) => !inHarness.includes(f))) {
-    fail(`harness: ${missing} is on disk but not in MIGRATION_FILES (no MT test covers it)`);
+  if (arrayEntries === null) {
+    fail("harness: cannot parse the MIGRATION_FILES array in harness.ts");
+  } else {
+    const inArray = arrayEntries.map((e) => e.name);
+    for (const missing of onDisk.filter((f) => !inArray.includes(f))) {
+      fail(`harness: ${missing} is on disk but not in MIGRATION_FILES (no MT test covers it)`);
+    }
+    for (const extra of inArray.filter((f) => !onDisk.includes(f))) {
+      fail(`harness: MIGRATION_FILES lists ${extra}, which is not on disk`);
+    }
+    // The array is the apply chain: it must follow filename order, and each
+    // entry must use the static import of its own file (not another file's).
+    if (inArray.join() !== [...inArray].sort().join()) {
+      fail("harness: MIGRATION_FILES is not in filename order");
+    }
+    const imports = harnessStaticImports();
+    for (const e of arrayEntries) {
+      if (imports.get(e.ident) !== e.name) {
+        fail(`harness: MIGRATION_FILES entry ${e.name} does not use its own static import`);
+      }
+    }
   }
   for (const extra of inHarness.filter((f) => !onDisk.includes(f))) {
-    fail(`harness: MIGRATION_FILES lists ${extra}, which is not on disk`);
+    fail(`harness: static import of ${extra}, which is not on disk`);
   }
   // Checksums still pin the bytes (the MT-1 twin of this check).
   for (const f of onDisk) {
@@ -208,9 +269,26 @@ async function doCheck() {
   if (readFileSync(snapshotPath, "utf8") !== buildSnapshot()) {
     fail("drift: schema.snapshot.sql differs from regen output (run pnpm migrations:regen)");
   }
-  const fixturePath = join(root, "test", "migrations", "fixtures", "v0001.sql");
-  if (readFileSync(fixturePath, "utf8") !== (await buildFixture())) {
-    fail("drift: fixtures/v0001.sql differs from regen output (run pnpm migrations:regen)");
+  // Every committed versioned fixture must match its generator. Versions the
+  // generator does not support fail closed: a hand-written fixture with no
+  // generator mapping is red until generateFixtureSql() covers it.
+  const fixtureDir = join(root, "test", "migrations", "fixtures");
+  const fixtureFiles = readdirSync(fixtureDir)
+    .filter((f) => /^v\d+\.sql$/.test(f))
+    .sort();
+  const expectedFixture = await buildFixture();
+  for (const f of fixtureFiles) {
+    const version = f.slice(1, -".sql".length);
+    if (!FIXTURE_GENERATOR_VERSIONS.includes(version)) {
+      fail(
+        `drift: fixtures/${f} has no fixture generator ` +
+          `(extend generateFixtureSql and FIXTURE_GENERATOR_VERSIONS)`,
+      );
+      continue;
+    }
+    if (readFileSync(join(fixtureDir, f), "utf8") !== expectedFixture) {
+      fail(`drift: fixtures/${f} differs from regen output (run pnpm migrations:regen)`);
+    }
   }
 
   // (d) The real production path applies cleanly: wrangler against local

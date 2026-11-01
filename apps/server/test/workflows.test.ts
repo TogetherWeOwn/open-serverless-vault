@@ -146,6 +146,14 @@ describe("workflow step allow-list schemas", () => {
     }
   });
 
+  it("rejects plural and prefixed denylist tokens, including pbkdf", () => {
+    for (const field of ["salts", "userSalts", "pbkdf2Iterations", "otps"]) {
+      expect(() => assertStepOutput("purge.run", { [field]: "x" })).toThrow(StepOutputError);
+    }
+    // `timestamps` tokenizes as one word, so it stays allowed.
+    expect(() => assertStepOutput("purge.run", { timestamps: 1 })).not.toThrow();
+  });
+
   it("rejects RSA-style EncStrings with no pipe", () => {
     const rsa = `4.${"a".repeat(344)}`;
     expect(() => assertStepOutput("keyrot.stage", { blob: rsa })).toThrow(StepOutputError);

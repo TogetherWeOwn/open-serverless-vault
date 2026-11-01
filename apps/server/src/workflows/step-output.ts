@@ -52,6 +52,7 @@ const TOKEN_MATCHED_STEP_FIELDS: ReadonlySet<string> = new Set([
   "stamp",
   "salt",
   "kdf",
+  "pbkdf",
   "jwt",
   "otp",
   "mfa",
@@ -91,6 +92,7 @@ const SENSITIVE_STEP_FIELDS: ReadonlySet<string> = new Set([
   "hint",
   "salt",
   "kdf",
+  "pbkdf",
   "credential",
   "jwt",
   "cookie",
@@ -104,7 +106,7 @@ function isSensitiveField(field: string): boolean {
   const tokens = splitFieldTokens(field);
   for (const sensitive of SENSITIVE_STEP_FIELDS) {
     if (TOKEN_MATCHED_STEP_FIELDS.has(sensitive)) {
-      if (tokens.includes(sensitive)) {
+      if (tokens.some((token) => token === sensitive || token === `${sensitive}s`)) {
         return true;
       }
     } else if (lowered.includes(sensitive)) {

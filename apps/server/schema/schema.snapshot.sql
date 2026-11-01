@@ -3,6 +3,8 @@
 -- Do not hand-edit. Regenerate: pnpm migrations:regen
 CREATE TABLE abort_guard ( x INTEGER CHECK (x = 0) ) STRICT;
 
+CREATE TABLE admin_audit ( id TEXT PRIMARY KEY, at INTEGER NOT NULL, event TEXT NOT NULL CHECK (event IN ('setup_failed', 'setup_disabled', 'sealed', 'login_failed', 'login_throttled', 'login_ok', 'signout', 'recover_armed')), ip_prefix TEXT NULL, detail TEXT NULL ) STRICT;
+
 CREATE TABLE admin_sessions ( id_hash BLOB PRIMARY KEY, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, idle_expires_at INTEGER NOT NULL, absolute_expires_at INTEGER NOT NULL, ip_prefix TEXT NULL ) STRICT;
 
 CREATE TABLE admin_state ( id INTEGER PRIMARY KEY, state TEXT NOT NULL DEFAULT 'unsealed' CHECK (state IN ('unsealed', 'sealed', 'recovering')), setup_token_gen TEXT NULL, setup_fail_count INTEGER NOT NULL DEFAULT 0 CHECK (setup_fail_count BETWEEN 0 AND 5), setup_burned INTEGER NOT NULL DEFAULT 0 CHECK (setup_burned IN (0, 1)), setup_last_fail_at INTEGER NULL, admin_verifier_alg TEXT NULL, admin_verifier_iterations INTEGER NULL, admin_verifier_salt BLOB NULL, admin_verifier_hash BLOB NULL, sealed_at INTEGER NULL, updated_at INTEGER NOT NULL, CHECK (id = 1), CHECK (state = 'unsealed' OR admin_verifier_hash IS NOT NULL) ) STRICT;
@@ -26,5 +28,7 @@ CREATE TABLE user_stamp_exceptions ( user_id TEXT PRIMARY KEY REFERENCES users (
 CREATE TABLE users ( id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE CHECK (email = lower(email)), email_verified INTEGER NOT NULL DEFAULT 0 CHECK (email_verified IN (0, 1)), name TEXT NULL, enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)), status TEXT NOT NULL DEFAULT 'enabled' CHECK (status IN ('invited', 'enabled')), verifier_hash BLOB NULL, verifier_salt BLOB NULL, verifier_iterations INTEGER NULL, verifier_alg TEXT NULL, kdf_type INTEGER NULL, kdf_iterations INTEGER NULL, kdf_memory INTEGER NULL, kdf_parallelism INTEGER NULL, akey TEXT NULL, key_id TEXT NULL CHECK (key_id IS NULL OR (length(key_id) = 32 AND key_id NOT GLOB '*[^0-9a-f]*')), public_key TEXT NULL, private_key_wrapped TEXT NULL, security_stamp TEXT NULL, revision_ms INTEGER NOT NULL DEFAULT 0, api_key_wrapped TEXT NULL, password_hint TEXT NULL, avatar_color TEXT NULL, equivalent_domains TEXT NULL, excluded_global_domains TEXT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_active_at INTEGER NULL ) STRICT;
 
 CREATE INDEX devices_refresh_token_hash ON devices (refresh_token_hash);
+
+CREATE INDEX idx_admin_audit_at ON admin_audit (at);
 
 CREATE UNIQUE INDEX server_keys_one_active ON server_keys (alg) WHERE retired_at IS NULL;

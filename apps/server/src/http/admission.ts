@@ -12,10 +12,11 @@
  * Auth classes: `public` serves after admission; `authenticated` requires
  * a header-only Bearer access token verified by `auth/verifier`
  * (query-string tokens are rejected — there is no hub upgrade path in
- * this milestone); `admin` is denied until the admin card lands, so no
- * admin route can be served half-guarded.
+ * this milestone); `admin` requires the cookie session verified by
+ * `auth/admin-guard` (liveness only — CSRF/Origin stay with the handlers).
  */
 import type { MiddlewareHandler } from "hono";
+import { adminUnauthorized, verifyAdminSession } from "../auth/admin-guard";
 import { resolveDatabase } from "../auth/keys";
 import { type AuthContext, verifyAccessToken } from "../auth/verifier";
 import type { Env } from "../env";
@@ -223,9 +224,17 @@ export function admissionGuard(
 
     // Step 3 (credentials) + step 4 (rule 1).
     if (entry.auth === "public") return next();
+    if (entry.auth === "admin") {
+      // The admin card's verifier (m1-spec §3.2): cookie session, idle and
+      // absolute limits, read-only. CSRF/Origin on state changes stay with
+      // the handlers (`auth/admin-flows.ts`), which re-check everything.
+      const live = await verifyAdminSession(c.env, c.req.header("Cookie"), nowMs);
+      if (!live) return adminUnauthorized(c);
+      return next();
+    }
     if (entry.auth !== "authenticated") {
-      // `admin` (and any future class without a verifier): deny, so the
-      // route cannot be served half-guarded before its card lands.
+      // Any future class without a verifier: deny, so the route cannot be
+      // served half-guarded before its card lands.
       return c.json({ error: "unauthorized" }, 401);
     }
     const url = new URL(c.req.url);

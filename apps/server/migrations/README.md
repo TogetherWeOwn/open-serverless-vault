@@ -27,6 +27,16 @@ Timestamps in seed/fixture rows are fixed constants, never `now()`, except the
 A3 §14 additions (refresh records, throttle rows and the rest) are M2
 migrations and are not here.
 
+## What 0002 contains, and why
+
+Migration `0002_admin_audit.sql` adds the `admin_audit` table (ADR-008
+§8.4.3, m1-spec §3.2): the append-only log for admin setup and session
+events (`setup_failed`, `setup_disabled`, `sealed`, `login_failed`,
+`login_throttled`, `login_ok`, `signout`, `recover_armed`). Rows are
+non-secret by construction (`detail` carries only counts and timestamps),
+so no new `ENCRYPTED_COLUMNS` entries. Its committed fixture
+(`fixtures/v0002.sql`) is byte-identical to v0001: the table ships empty.
+
 ## Files
 
 - `0001_initial.sql` — the migration. **Never edit an applied migration.**

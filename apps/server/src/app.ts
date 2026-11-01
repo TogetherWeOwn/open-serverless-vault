@@ -4,6 +4,7 @@
 
 import type { Handler } from "hono";
 import { Hono } from "hono";
+import { ADMIN_HANDLERS } from "./http/admin-routes";
 import {
   aliveHandler,
   apiAliveHandler,
@@ -42,6 +43,7 @@ const HANDLERS: Record<string, Handler<GuardedEnv> | undefined> = {
   "GET /index.html": indexRedirectHandler,
   "GET /app-id.json": appIdHandler,
   "GET /.well-known/apple-app-site-association": appleAssociationHandler,
+  ...ADMIN_HANDLERS,
 };
 
 export function createApp() {

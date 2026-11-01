@@ -5,11 +5,9 @@
  * token kind).
  *
  * The inventory test (`test/route-inventory.test.ts`) always checks that
- * every entry here is served by the router with a matching guard, and — once
- * {@link INVENTORY_STRICT} is true — that every route the router serves is
- * listed here. The authentication framework card adds the authenticated
- * routes and flips the flag; until then the inventory covers the scaffold
- * router and the flag stays false.
+ * every entry here is served by the router with a matching guard, and —
+ * since {@link INVENTORY_STRICT} is true — that every route the router
+ * serves is listed here.
  */
 
 export const AUTH_CLASSES = ["public", "authenticated", "admin"] as const;
@@ -24,9 +22,9 @@ export interface RouteAuthEntry {
 }
 
 /**
- * The full route inventory. One entry per served route. The client
- * first-contact slice (M1-9) serves everything below; authenticated routes
- * land with their own cards.
+ * The full route inventory. One entry per served route: the client
+ * first-contact slice (M1-9) plus the admin slice (M1-10); authenticated
+ * routes land with their own cards.
  */
 export const ROUTE_INVENTORY: readonly RouteAuthEntry[] = [
   { method: "GET", path: "/alive", auth: "public" },
@@ -44,6 +42,25 @@ export const ROUTE_INVENTORY: readonly RouteAuthEntry[] = [
   { method: "GET", path: "/index.html", auth: "public" },
   { method: "GET", path: "/app-id.json", auth: "public" },
   { method: "GET", path: "/.well-known/apple-app-site-association", auth: "public" },
+  { method: "GET", path: "/admin/setup", auth: "public" },
+  { method: "POST", path: "/admin/setup", auth: "public" },
+  // SI-06 404s: every extra `/admin/setup*` shape the router serves.
+  // Non-canonical paths never reach these entries — admission step 3
+  // rejects them with its generic 400 first, identically in every state.
+  { method: "ALL", path: "/admin/setup/*", auth: "public" },
+  { method: "PUT", path: "/admin/setup", auth: "public" },
+  { method: "PATCH", path: "/admin/setup", auth: "public" },
+  { method: "DELETE", path: "/admin/setup", auth: "public" },
+  { method: "OPTIONS", path: "/admin/setup", auth: "public" },
+  { method: "GET", path: "/admin/login", auth: "public" },
+  { method: "POST", path: "/admin/api/login", auth: "public" },
+  { method: "GET", path: "/admin", auth: "admin" },
+  { method: "GET", path: "/admin/api/session", auth: "admin" },
+  { method: "POST", path: "/admin/api/session/keepalive", auth: "admin" },
+  { method: "POST", path: "/admin/api/signout", auth: "admin" },
+  { method: "GET", path: "/admin/api/diagnostics", auth: "admin" },
+  { method: "GET", path: "/admin/app.js", auth: "public" },
+  { method: "GET", path: "/admin/styles.css", auth: "public" },
 ];
 
 /**

@@ -74,10 +74,11 @@ describe("MT-3 ciphertext preservation", () => {
   it("fixture ciphertext survives every migration after its version, byte-identical", async () => {
     const db = getTestDb();
     await emptyDatabase(db);
-    await applyMigrations(db, MIGRATION_FILES);
+    // The v0001 fixture loads on the v0001 schema: apply only up to its
+    // version first, then the later migrations exercise the real path.
+    await applyMigrations(db, MIGRATION_FILES.slice(0, 1));
     await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0001"] ?? "");
     const before = await snapshotEncryptedTables(db);
-    // Migrations after the fixture's version (none yet; the real path from 0002).
     const later = MIGRATION_FILES.slice(1);
     await applyMigrations(db, later);
     const after = await snapshotEncryptedTables(db);

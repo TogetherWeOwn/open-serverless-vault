@@ -29,6 +29,7 @@ set +a
 exec npx wrangler dev \
   --ip 0.0.0.0 \
   --port "$PORT" \
+  --inspector-ip 127.0.0.1 \
   --persist-to "$PERSIST_DIR" \
   --var "JWT_KEY_WRAP:$JWT_KEY_WRAP" \
   --var "AUTH_KEK:$AUTH_KEK" \

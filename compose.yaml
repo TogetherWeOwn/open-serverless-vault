@@ -12,7 +12,9 @@ services:
       dockerfile: docker/Dockerfile
     ports:
       # Loopback only: the lab clients and local dev reach it, nothing else.
-      - "127.0.0.1:8787:8787"
+      # Overridable with PORT (the entrypoint listens on $PORT inside the
+      # container, so host and container ports move together).
+      - "127.0.0.1:${PORT:-8787}:${PORT:-8787}"
     volumes:
       - osv-data:/data
     healthcheck:
@@ -21,7 +23,7 @@ services:
           "CMD",
           "node",
           "-e",
-          "fetch('http://127.0.0.1:8787/alive').then((r) => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))",
+          "fetch('http://127.0.0.1:${PORT:-8787}/alive').then((r) => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))",
         ]
       interval: 5s
       timeout: 3s

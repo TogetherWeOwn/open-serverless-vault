@@ -63,8 +63,12 @@ jobs:
       - name: State persists across restart and recreate
         run: |
           snapshot() {
+            # Every store file, not just the D1 SQLite databases: R2 persists
+            # blobs and DO namespaces persist non-SQLite state beside them.
+            # Transient -wal/-shm/-journal files are excluded (the server is
+            # running during the restart comparison).
             docker compose exec -T osv find /data/miniflare/v3/d1 /data/miniflare/v3/r2 /data/miniflare/v3/do \
-              -type f -name "*.sqlite" ! -name "*-wal" ! -name "*-shm" ! -name "*-journal" \
+              -type f ! -name "*-wal" ! -name "*-shm" ! -name "*-journal" \
               -exec sha256sum {} + | sort
           }
           before="$(snapshot)"

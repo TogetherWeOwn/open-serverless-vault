@@ -74,7 +74,8 @@ files, restarting, running `down`/`up`, and comparing. See
 
 - **Port 8787 in use** (local `wrangler dev` running?): stop the other
   process or override the port with `PORT=8788 docker compose up` — the
-  healthcheck and mapping still use 8787 unless you edit `compose.yaml`.
+  published mapping, the container listener and the healthcheck all follow
+  `$PORT` together (see `compose.yaml`).
 - **Stale state after pulling new migrations**: `docker compose down -v` and
   start fresh; local Miniflare applies `apps/server/migrations/` on boot.
 - **Lost setup token**: it is printed only on first start. If you missed it,
@@ -87,7 +88,8 @@ files, restarting, running `down`/`up`, and comparing. See
 
 - Not production, not a self-hosting recommendation, not a deploy target.
 - No real secrets: first-start values are random dev placeholders in the
-  volume; nothing secret is baked into the image, and `.dev.vars` files are
-  never copied in (see `.dockerignore`).
+  volume; nothing secret is baked into the image, and `.dev.vars`/`.env`
+  files (including `*.local` variants) are never copied in (see
+  `.dockerignore`).
 - No mail transport beyond what the app configures; evaluation mail stays
   plain local SMTP per ADR-007 when that card lands.

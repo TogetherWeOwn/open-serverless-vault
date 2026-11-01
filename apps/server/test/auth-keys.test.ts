@@ -327,6 +327,47 @@ describe("verification cache", () => {
     expect(tracked.calls()).toBe(readsAfterFirstUnknown);
   });
 
+  it("retries an early refresh after a failed load instead of holding the 60 s claim", async () => {
+    await seedServerKey(db, { kid: key.kid, publicJwk: key.publicJwk });
+    const nowMs = TEST_NOW_US / 1000;
+    const tracked = countingDb(db);
+    await getVerifyKeys(tracked.db, nowMs);
+    const readsAfterWarm = tracked.calls();
+    expect(readsAfterWarm).toBe(1);
+
+    // D1 fails during the early refresh: the failure propagates, and the
+    // failed attempt must not consume the unknown-kid budget, or valid
+    // tokens for a rotated key would 401 until the cache TTL lapses.
+    const failing = new Proxy(tracked.db, {
+      get(target, prop) {
+        if (prop === "prepare" || prop === "batch" || prop === "exec") {
+          return () => {
+            throw new Error("d1 down");
+          };
+        }
+        const value = Reflect.get(target, prop);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as D1Database;
+    await expect(refreshVerifyKeysForUnknownKid(failing, randomKid(), nowMs)).rejects.toThrow(
+      "d1 down",
+    );
+    // The failure throws before reaching D1, so the counting layer sees
+    // no new read; the rejects assertion above proves the load ran.
+    const readsAfterFailure = tracked.calls();
+    expect(readsAfterFailure).toBe(readsAfterWarm);
+
+    // An immediate re-request still holds the short retry backoff: no D1
+    // hammer while the outage lasts.
+    expect(await refreshVerifyKeysForUnknownKid(tracked.db, randomKid(), nowMs)).toBeNull();
+    expect(tracked.calls()).toBe(readsAfterFailure);
+
+    // Past the retry backoff but inside the 60 s budget, the next unknown
+    // kid retries the load instead of serving the stale miss.
+    expect(await refreshVerifyKeysForUnknownKid(tracked.db, randomKid(), nowMs + 6_000)).toBeNull();
+    expect(tracked.calls()).toBe(readsAfterFailure + 1);
+  });
+
   it("shares one load across concurrent TTL reloads", async () => {
     await seedServerKey(db, { kid: key.kid, publicJwk: key.publicJwk });
     const nowMs = TEST_NOW_US / 1000;

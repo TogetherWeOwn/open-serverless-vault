@@ -35,6 +35,13 @@ export const KEY_SETTLE_WINDOW_SEC = 600;
 export const VERIFY_SET_CACHE_TTL_MS = 60_000;
 /** Minimum gap between unknown-`kid` early refreshes on one isolate. */
 export const UNKNOWN_KID_REFRESH_GAP_MS = 60_000;
+/**
+ * Retry backoff after a *failed* early refresh. A failure must not consume
+ * the 60 s budget (valid tokens for a rotated key would 401 until the TTL
+ * lapses), but immediate retry would turn every unknown `kid` into a D1
+ * read for the whole outage, so failures keep most of the budget.
+ */
+export const EARLY_REFRESH_RETRY_MS = 5_000;
 /** RSA-2048 per the signing-key inventory row. */
 const SIGNING_KEY_BITS = 2048;
 /** `Retry-After` for signing paths inside the settle window. */
@@ -501,6 +508,10 @@ export async function getVerifyKeys(
 /**
  * Unknown-`kid` early refresh: at most one per isolate every 60 s, so
  * random `kid`s cannot turn the CPU-only admission step into D1 load.
+ * A failed load keeps only a 5 s retry backoff instead of the 60 s claim,
+ * so valid tokens for a rotated key recover promptly after a transient
+ * D1 error without hammering D1 for a sustained outage. Concurrent
+ * callers still join the one shared load either way.
  * Returns the key when the (possibly refreshed) set holds it.
  */
 export async function refreshVerifyKeysForUnknownKid(
@@ -521,12 +532,25 @@ export async function refreshVerifyKeysForUnknownKid(
   // cold isolate there is no row to mutate, so plant a placeholder carrying
   // the claim; its `fetchedAtMs` of 0 keeps it stale, so joiners still fall
   // through to the shared load below.
+  const previousEarlyRefreshMs = cached?.lastEarlyRefreshMs ?? 0;
   if (cached) {
     cached.lastEarlyRefreshMs = nowMs;
   } else {
     VERIFY_SET = { keys: new Map(), fetchedAtMs: 0, lastEarlyRefreshMs: nowMs };
   }
-  const loaded = await sharedLoadVerifySet(database, nowMs);
+  let loaded: { keys: Map<string, CryptoKey>; fetchedAtMs: number };
+  try {
+    loaded = await sharedLoadVerifySet(database, nowMs);
+  } catch (error) {
+    const latest = VERIFY_SET;
+    if (latest) {
+      latest.lastEarlyRefreshMs = Math.max(
+        previousEarlyRefreshMs,
+        nowMs - UNKNOWN_KID_REFRESH_GAP_MS + EARLY_REFRESH_RETRY_MS,
+      );
+    }
+    throw error;
+  }
   VERIFY_SET = { keys: loaded.keys, fetchedAtMs: loaded.fetchedAtMs, lastEarlyRefreshMs: nowMs };
   return loaded.keys.get(kid) ?? null;
 }

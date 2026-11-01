@@ -16,6 +16,8 @@ import {
   clearFallbackLimits,
   clientPrefixKey,
   extractBearerToken,
+  FALLBACK_MAX_WINDOWS,
+  fallbackLimitCount,
 } from "../src/http/admission";
 import type { RouteAuthEntry } from "../src/http/route-inventory";
 import { type GuardedEnv, registerRoute } from "../src/http/router";
@@ -374,5 +376,27 @@ describe("client keying and bearer parsing", () => {
     for (let i = 0; i < 100; i++) expect(checkFallbackLimit("k", now, 100, 10_000)).toBe(true);
     expect(checkFallbackLimit("k", now, 100, 10_000)).toBe(false);
     expect(checkFallbackLimit("k", now + 10_001, 100, 10_000)).toBe(true);
+  });
+
+  it("evicts expired fallback windows instead of retaining them", () => {
+    clearFallbackLimits();
+    const now = Date.now();
+    for (let i = 0; i < FALLBACK_MAX_WINDOWS + 100; i++) {
+      expect(checkFallbackLimit(`gone:${i}`, now, 100, 10_000)).toBe(true);
+    }
+    expect(fallbackLimitCount()).toBe(FALLBACK_MAX_WINDOWS);
+    // Every window above expired; the next admission sweeps them instead
+    // of growing the map without bound.
+    expect(checkFallbackLimit("fresh", now + 60_000, 100, 10_000)).toBe(true);
+    expect(fallbackLimitCount()).toBe(1);
+  });
+
+  it("caps live fallback windows at the bound, oldest first", () => {
+    clearFallbackLimits();
+    const now = Date.now();
+    for (let i = 0; i < FALLBACK_MAX_WINDOWS + 50; i++) {
+      expect(checkFallbackLimit(`live:${i}`, now, 100, 10_000)).toBe(true);
+    }
+    expect(fallbackLimitCount()).toBe(FALLBACK_MAX_WINDOWS);
   });
 });

@@ -50,9 +50,38 @@ interface FallbackWindow {
 /** Same-process fallback for absent/unusable bindings (tests, local runs). */
 const fallbackWindows = new Map<string, FallbackWindow>();
 
+/**
+ * Upper bound on retained fallback windows. Expired entries are swept
+ * first; if live entries still exceed the cap the oldest-inserted are
+ * dropped and their counters restart. This only binds in degraded mode
+ * (no usable rate-limit binding); provisioned deployments never touch it.
+ */
+export const FALLBACK_MAX_WINDOWS = 1024;
+
 /** Test hook: drop all fallback windows. */
 export function clearFallbackLimits(): void {
   fallbackWindows.clear();
+}
+
+/** Test hook: count retained fallback windows. */
+export function fallbackLimitCount(): number {
+  return fallbackWindows.size;
+}
+
+function evictOverflowFallbackWindows(nowMs: number): void {
+  if (fallbackWindows.size <= FALLBACK_MAX_WINDOWS) return;
+  // Over the cap: sweep every expired entry (deleting during Map
+  // iteration is safe), so one-shot clients can never accumulate.
+  for (const [key, window] of fallbackWindows) {
+    if (nowMs >= window.resetMs) fallbackWindows.delete(key);
+  }
+  // Still over the cap with live windows: drop oldest-inserted first so
+  // memory stays bounded; their counters restart (degraded mode only).
+  while (fallbackWindows.size > FALLBACK_MAX_WINDOWS) {
+    const oldest = fallbackWindows.keys().next();
+    if (oldest.done) break;
+    fallbackWindows.delete(oldest.value);
+  }
 }
 
 export function checkFallbackLimit(
@@ -62,13 +91,18 @@ export function checkFallbackLimit(
   windowMs: number,
 ): boolean {
   const current = fallbackWindows.get(key);
+  let allowed: boolean;
   if (!current || nowMs >= current.resetMs) {
     fallbackWindows.set(key, { count: 1, resetMs: nowMs + windowMs });
-    return true;
+    allowed = true;
+  } else if (current.count >= max) {
+    allowed = false;
+  } else {
+    current.count += 1;
+    allowed = true;
   }
-  if (current.count >= max) return false;
-  current.count += 1;
-  return true;
+  evictOverflowFallbackWindows(nowMs);
+  return allowed;
 }
 
 async function checkLimit(

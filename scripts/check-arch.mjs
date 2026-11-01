@@ -55,8 +55,10 @@
  *     (`subtle["decrypt"]`), library (`compactDecrypt`, `*_open`) and
  *     key-usage (`keyUsages: ["decrypt"]`) forms all fail. Explicitly
  *     reviewed server-secret exceptions (e.g. unwrapping a wrapped API
- *     key) must be recorded in `scripts/arch-allowlist.json` with a
- *     non-empty justification; anything unlisted (or unjustified) fails.
+ *     key) must be recorded in `scripts/arch-allowlist.json` pinned to the
+ *     exact 1-based source line with a non-empty justification; anything
+ *     unlisted, unjustified, unpinned, or on a different line fails, so a
+ *     later decrypt call in an excepted file is still caught.
  *
  * Usage: `node scripts/check-arch.mjs` (exit 0 = clean, 1 = violations).
  * `CHECK_ARCH_ROOT` overrides the repo root (used by the self-test
@@ -126,7 +128,9 @@ const IMPORT_ALLOW = {
   // (rule 3). No upward imports.
   db: new Set(["policy", "db"]),
   // storage/: R2 streaming only. Must not issue presigned URLs (rule 5).
-  storage: new Set([]),
+  // Targets resolve at one level of granularity (like db/services), so the
+  // self-grant keeps intra-module imports (store -> keys) working.
+  storage: new Set(["storage"]),
   // notify/: ids only, must not carry vault data (reviewed, not greppable).
   notify: new Set([]),
   // mail/: typed templates, must not receive secrets (reviewed, not greppable).
@@ -135,10 +139,12 @@ const IMPORT_ALLOW = {
   // write D1 (rule 2 covers it).
   do: new Set(["notify"]),
   // jobs/: Cron handlers, queue consumer, Workflows; may import services/*,
-  // db/*, workflows/*. Must not return row data from Workflow steps
-  // (reviewed at review time; the R6 step allow-list test lands with the
-  // backup card).
-  jobs: new Set(["services", "db", "workflows"]),
+  // db/*, workflows/*, and storage/keys only. The storage/keys grant is for
+  // the pure key-shape predicates (used by the Workflow step-output
+  // "objectKey" field kind); storage/store (R2 streaming) stays behind
+  // services/. Must not return row data from Workflow steps (reviewed at
+  // review time; the R6 step allow-list test lands with the backup card).
+  jobs: new Set(["services", "db", "workflows", "storage/keys"]),
   // crypto/: WebCrypto wrappers only. Must not contain any decryption path
   // for user data (rule 7 covers it). No internal imports at all.
   crypto: new Set([]),
@@ -322,8 +328,9 @@ function resolveInternalTarget(fromFile, spec) {
   const [first, second] = rel.split("/");
   // Unknown directory: no boundary row yet — fail closed, never <root>.
   if (!KNOWN_MODULES.has(first)) return `<unknown>/${first}`;
-  // Keep one level of granularity so policy/ can allow db/read but not db/write.
-  if (first === "db" || first === "services")
+  // Keep one level of granularity so policy/ can allow db/read but not
+  // db/write, and jobs/ can allow storage/keys but not storage/store.
+  if (first === "db" || first === "services" || first === "storage")
     return `${first}/${second.replace(SOURCE_EXT_RE, "")}`;
   return first;
 }
@@ -413,8 +420,10 @@ const GREP_RULES = [
 ];
 
 // AN-ZK-02: no server code path can decrypt user data. Any match below must
-// be recorded in scripts/arch-allowlist.json with a justification, otherwise
-// the lint fails. The allowlist is for explicitly reviewed server-secret
+// be recorded in scripts/arch-allowlist.json pinned to its exact 1-based
+// source line with a justification, otherwise the lint fails. Line-pinning
+// keeps an exception from covering later decrypt calls in the same file.
+// The allowlist is for explicitly reviewed server-secret
 // operations only (e.g. unwrapping a wrapped API key under its Worker
 // secret) — never for user, org, cipher, attachment or Send keys.
 // One case-insensitive alternation, no leading-dot requirement: catches
@@ -476,6 +485,22 @@ function stripComments(src) {
 function main() {
   const { sources: files, nonSources, symlinks } = listSourceFiles(SRC);
   const allowlist = JSON.parse(readFileSync(ALLOWLIST_PATH, "utf8"));
+
+  // Fail closed on malformed exceptions: an entry without an exact
+  // 1-based `line` would otherwise match nothing (per-line lookup below)
+  // while looking reviewed, so reject it here with a pointer at the file.
+  for (const [n, e] of (allowlist.exceptions ?? []).entries()) {
+    if (
+      typeof e?.file !== "string" ||
+      typeof e?.pattern !== "string" ||
+      !Number.isInteger(e?.line) ||
+      e.line < 1
+    ) {
+      violations.push(
+        `scripts/arch-allowlist.json: exception #${n} must pin {file, pattern, line} (line is the 1-based source line of the reviewed call): a file+pattern entry would also cover later decrypt calls in the same file`,
+      );
+    }
+  }
 
   for (const abs of nonSources) {
     const rel = relative(ROOT, abs).split(sep).join("/");
@@ -563,11 +588,13 @@ function main() {
           violations.push(`${rel}:${i + 1}: [${rule.id}] ${rule.message}`);
         }
       }
-      // 7. AN-ZK-02 no-decrypt-path.
+      // 7. AN-ZK-02 no-decrypt-path. Exceptions are pinned to the exact
+      // 1-based source line, so a later decrypt call in an excepted file
+      // still fails.
       for (const dp of DECRYPT_PATTERNS) {
         if (dp.test(line)) {
           const entry = (allowlist.exceptions ?? []).find(
-            (e) => e.file === rel && e.pattern === dp.source,
+            (e) => e.file === rel && e.pattern === dp.source && e.line === i + 1,
           );
           if (!entry) {
             violations.push(

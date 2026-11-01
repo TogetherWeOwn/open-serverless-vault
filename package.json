@@ -19,6 +19,8 @@
     "test:guards": "node --test \"scripts/test/*.test.mjs\"",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
+    "lint:arch": "node scripts/check-arch.mjs",
+    "lint:arch:test": "node --test scripts/check-arch.test.mjs",
     "format": "biome format --write .",
     "contract": "pnpm --filter @osv/contract contract",
     "check": "node scripts/check-builder-independence.mjs && node scripts/check-supply-chain.mjs",

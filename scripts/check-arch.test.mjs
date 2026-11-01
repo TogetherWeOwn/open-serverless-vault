@@ -137,6 +137,41 @@ test("jobs may import workflows, http may not", () => {
   );
 });
 
+// Platform bindings: workflows validate the "objectKey" step-output field
+// kind against the managed storage-key shapes, so jobs/ may import
+// storage/keys — but not storage/store (R2 streaming stays behind
+// services/).
+test("jobs may import storage keys but not the store", () => {
+  expectPass("jobs-storage-keys", {
+    [`${SRC_PREFIX}storage/keys.ts`]: `export function isManagedKey(k) {\n return k.startsWith("att/");\n}\n`,
+    [`${SRC_PREFIX}workflows/step-output.ts`]: `import { isManagedKey } from "../storage/keys";\nexport const ok = isManagedKey("att/x");\n`,
+  });
+  expectPass("storage-internal", {
+    [`${SRC_PREFIX}storage/keys.ts`]: `export function isManagedKey(k) {\n return k.startsWith("att/");\n}\n`,
+    [`${SRC_PREFIX}storage/store.ts`]: `import { isManagedKey } from "./keys";\nexport const ok = isManagedKey("att/x");\n`,
+  });
+  expectPass("services-storage-store", {
+    [`${SRC_PREFIX}storage/store.ts`]: `export function getBlob(k) {\n return k;\n}\n`,
+    [`${SRC_PREFIX}services/vault.ts`]: `import { getBlob } from "../storage/store";\nexport const g = getBlob;\n`,
+  });
+  expectFail(
+    "jobs-storage-store",
+    {
+      [`${SRC_PREFIX}storage/store.ts`]: `export function getBlob(k) {\n return k;\n}\n`,
+      [`${SRC_PREFIX}jobs/backup.ts`]: `import { getBlob } from "../storage/store";\nexport const g = getBlob;\n`,
+    },
+    /jobs\/ must not import storage\/store/,
+  );
+  expectFail(
+    "http-storage",
+    {
+      [`${SRC_PREFIX}storage/keys.ts`]: `export function isManagedKey(k) {\n return k.startsWith("att/");\n}\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `import { isManagedKey } from "../storage/keys";\nconsole.log(isManagedKey("att/x"));\n`,
+    },
+    /http\/ must not import storage\/keys/,
+  );
+});
+
 test("import type of a top-level file stays exempt", () => {
   expectPass("import-type-top-level", {
     [`${SRC_PREFIX}helpers.ts`]: `export interface H { x: number }\n`,
@@ -212,7 +247,7 @@ test("dynamic import of db/write from http fails", () => {
   );
 });
 
-// Finding 7: allowlist entries need a justification.
+// Finding 7: allowlist entries need a justification and a line pin.
 const DECRYPT_SOURCE = "decrypt|decipher|unwrapkey|_open\\b";
 
 test("allowlist entry without justification fails", () => {
@@ -222,7 +257,7 @@ test("allowlist entry without justification fails", () => {
       [`${SRC_PREFIX}crypto/wrap.ts`]: `export function f(k) {\n return k.unwrapKey("AES-GCM");\n}\n`,
     },
     /has no justification/,
-    { exceptions: [{ file: `${SRC_PREFIX}crypto/wrap.ts`, pattern: DECRYPT_SOURCE }] },
+    { exceptions: [{ file: `${SRC_PREFIX}crypto/wrap.ts`, pattern: DECRYPT_SOURCE, line: 2 }] },
   );
 });
 
@@ -237,8 +272,71 @@ test("allowlist entry with justification passes", () => {
         {
           file: `${SRC_PREFIX}crypto/wrap.ts`,
           pattern: DECRYPT_SOURCE,
+          line: 2,
           justification: "Test fixture: unwraps a wrapped API key under its Worker secret.",
           reviewedBy: "security-review",
+        },
+      ],
+    },
+  );
+});
+
+// S3 round 5 (Devin, PR #4): the exception covers its pinned line only. A
+// later decrypt call in the same file still fails, and an entry without a
+// line pin fails closed instead of silently covering nothing.
+test("allowlist entry pinned to another line fails", () => {
+  expectFail(
+    "allowlist-wrong-line",
+    {
+      [`${SRC_PREFIX}crypto/wrap.ts`]: `export function f(k) {\n return k.unwrapKey("AES-GCM");\n}\n`,
+    },
+    /\[no-decrypt-path\]/,
+    {
+      exceptions: [
+        {
+          file: `${SRC_PREFIX}crypto/wrap.ts`,
+          pattern: DECRYPT_SOURCE,
+          line: 3,
+          justification: "Test fixture: pinned to the wrong line.",
+        },
+      ],
+    },
+  );
+});
+
+test("second decrypt call in an excepted file fails", () => {
+  expectFail(
+    "allowlist-second-call",
+    {
+      [`${SRC_PREFIX}crypto/wrap.ts`]: `export function f(k) {\n return k.unwrapKey("AES-GCM");\n}\nexport function g(x) {\n return x.decrypt();\n}\n`,
+    },
+    /crypto\/wrap\.ts:5: \[no-decrypt-path\]/,
+    {
+      exceptions: [
+        {
+          file: `${SRC_PREFIX}crypto/wrap.ts`,
+          pattern: DECRYPT_SOURCE,
+          line: 2,
+          justification: "Test fixture: only the line-2 unwrap is reviewed.",
+        },
+      ],
+    },
+  );
+});
+
+test("allowlist entry without a line pin fails closed", () => {
+  expectFail(
+    "allowlist-no-line",
+    {
+      [`${SRC_PREFIX}crypto/wrap.ts`]: `export function f(k) {\n return k.unwrapKey("AES-GCM");\n}\n`,
+    },
+    /must pin \{file, pattern, line\}/,
+    {
+      exceptions: [
+        {
+          file: `${SRC_PREFIX}crypto/wrap.ts`,
+          pattern: DECRYPT_SOURCE,
+          justification: "Test fixture: no line pin.",
         },
       ],
     },

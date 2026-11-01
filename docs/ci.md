@@ -2,8 +2,7 @@
 
 Every job in `.github/workflows/ci.yml` is a required check on `main`: the
 `main-gate` branch ruleset blocks merging until each one is green. Later cards add
-their checks to this baseline (migration tests, architecture lints, the contract
-suite); this file is the current required-check list.
+their checks to this baseline (migration tests); this file is the current required-check list.
 
 ## Required checks
 
@@ -21,6 +20,7 @@ suite); this file is the current required-check list.
 | `dependency-scan`      | `pnpm audit --prod --audit-level high`                                                                                                                                                                                                                                               | R9 AT-75 (zero known critical/high, or a documented exception)     |
 | `gitleaks`             | Pinned gitleaks binary over the full git history                                                                                                                                                                                                                                     | Secret scanning                                                    |
 | `sbom`                 | Anchore SBOM over the repo, CycloneDX JSON uploaded as the `sbom-cyclonedx` artifact (90 days)                                                                                                                                                                                       | R9 AT-74: each release attaches the SBOM built from its own commit |
+| `arch-lints`           | `node scripts/check-arch.mjs` (module boundaries, DB/storage scoping, `withSession`/`BEGIN` bans, the AN-ZK-02 no-decrypt-path rule), its self-test (`node --test scripts/check-arch.test.mjs`), and the route auth-class inventory test                                             | Architecture boundary lints                                        |
 
 `builder-independence` deliberately checks dependency positions only (manifest names,
 lockfile entries, module specifiers, remote hosts, builder env names), not prose:
@@ -56,8 +56,7 @@ integration id. Keep `strict_required_status_checks_policy: false` and
 
 - Migration tests: a job running the MT-1/MT-3/MT-6 harness (the MT-2/MT-4/MT-5
   cases stay wired but skipped until the first released schema version).
-- Architecture lints: dependency-boundary rules, the route auth-class inventory,
-  the no-decrypt-path rule.
+- Architecture lints: done (`arch-lints` job).
 - Contract suite: done (`contract` job). The differential run against the oracle is
   `.github/workflows/differential.yml`: nightly, on demand, and on PRs that touch
   `oracle/` or `tools/contract/`. It is not a required check and never in a deploy path.

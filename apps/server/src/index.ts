@@ -9,6 +9,7 @@ import type { Env } from "./env";
 import { edgeNotFound } from "./http/first-contact";
 import { isCanonicalPath, rewriteRequestTarget } from "./http/normalize";
 import { runScheduled } from "./jobs/cron";
+import { consumeJobs, type JobMessage } from "./jobs/messages";
 import { ConfigError, parseDomainVar } from "./services/config";
 import { BackupWorkflow } from "./workflows/backup";
 import { KeyRotationWorkflow } from "./workflows/key-rotation";
@@ -106,6 +107,9 @@ export default {
     await runScheduled(env);
   },
 
-  // `JOBS` queue consumer. Typed messages land with the queue card.
-  async queue(_batch: MessageBatch<unknown>, _env: Env): Promise<void> {},
+  // `JOBS` queue consumer. Handler bodies land with their own cards. The
+  // batch arrives untyped; unknown variants throw inside the consumer.
+  async queue(batch: MessageBatch, env: Env): Promise<void> {
+    await consumeJobs(batch as MessageBatch<JobMessage>, env);
+  },
 } satisfies ExportedHandler<Env>;

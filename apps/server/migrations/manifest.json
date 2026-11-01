@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "algorithm": "sha256",
+  "files": {
+    "0001_initial.sql": "ab7f81382ee770b790ff1da950e52bcbc895871e27858a3ad66ec4718bed3b74"
+  }
+}

@@ -23,6 +23,8 @@ and Durable Objects). No Cloudflare account is needed and nothing is deployed.
 
 - `apps/server/` — the deployable app. It is self-contained: everything `wrangler` needs
   lives inside that directory, with no imports from outside it.
+- `parity/` — the parity matrix: `matrix.json` is the source of truth and `MATRIX.md` is
+  generated from it (`pnpm parity:generate`). See `parity/README.md`.
 - Full docs (README, CONTRIBUTING, SECURITY.md, local-dev and troubleshooting guides) land
   with the docs card.
 

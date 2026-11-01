@@ -1,18 +1,24 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Nightly differential run: the same cases against local OSV and the digest-pinned
 # reference instance, which only this job starts (loopback only, torn down at the end).
+# It also runs on PRs that change the oracle, the runner or this workflow.
 name: differential
 
 on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "oracle/**"
+      - "tools/contract/**"
+      - ".github/workflows/differential.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: differential
+  group: differential-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

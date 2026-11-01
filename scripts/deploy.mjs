@@ -400,8 +400,13 @@ export function collectMigratedClasses(config) {
       if (typeof c === "string") names.add(c);
     }
     for (const r of m?.renamed_classes ?? []) {
+      const from = typeof r === "string" ? null : r?.from;
       const target = typeof r === "string" ? r : r?.to;
+      if (typeof from === "string") names.delete(from);
       if (typeof target === "string") names.add(target);
+    }
+    for (const d of m?.deleted_classes ?? []) {
+      if (typeof d === "string") names.delete(d);
     }
   }
   return names;

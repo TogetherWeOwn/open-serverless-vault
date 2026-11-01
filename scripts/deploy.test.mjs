@@ -251,6 +251,21 @@ describe("migration tags and classes", () => {
     assert.ok(!collected.has("OldHub"), "rename source is not a live class");
     assert.ok(!collected.has("GoneHub"), "deleted classes are not live classes");
   });
+  it("drops classes deleted or renamed away in a later migration", () => {
+    const collected = collectMigratedClasses({
+      migrations: [
+        { tag: "v1", new_sqlite_classes: ["DoomedHub", "RenamedHub"] },
+        {
+          tag: "v2",
+          renamed_classes: [{ from: "RenamedHub", to: "FreshHub" }],
+          deleted_classes: ["DoomedHub"],
+        },
+      ],
+    });
+    assert.ok(!collected.has("DoomedHub"), "deleted class removed");
+    assert.ok(!collected.has("RenamedHub"), "rename source removed");
+    assert.ok(collected.has("FreshHub"), "rename target kept");
+  });
 });
 
 describe("scrub-then-truncate", () => {

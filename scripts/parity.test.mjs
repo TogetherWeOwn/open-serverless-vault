@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { check, findCitations, MATRIX_PATH, render, VIEW_PATH, validateMatrix } from "./parity.mjs";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const real = JSON.parse(readFileSync(join(ROOT, MATRIX_PATH), "utf8"));
+// IDs are assembled at runtime so this file does not itself cite them.
+const id = (...parts) => parts.join("-");
+
+const tmp = [];
+after(() => {
+  for (const d of tmp) rmSync(d, { recursive: true, force: true });
+});
+
+/** A throwaway repo root holding the real matrix and its generated view. */
+function fixture(mutate) {
+  const dir = mkdtempSync(join(tmpdir(), "parity-"));
+  tmp.push(dir);
+  const doc = structuredClone(real);
+  mutate?.(doc);
+  mkdirSync(join(dir, "parity"));
+  writeFileSync(join(dir, MATRIX_PATH), JSON.stringify(doc, null, 2));
+  writeFileSync(join(dir, VIEW_PATH), render(doc));
+  return dir;
+}
+
+describe("matrix in the repo", () => {
+  it("passes every check", () => {
+    assert.deepEqual(check(ROOT), []);
+  });
+
+  it("holds the 177 baseline rows with unique IDs", () => {
+    const base = real.features.filter((f) => f.parity_measure === "baseline-1.37.4");
+    assert.equal(base.length, 177);
+    assert.equal(new Set(real.features.map((f) => f.id)).size, real.features.length);
+  });
+
+  it("records the admin-authentication deviation", () => {
+    const admin = id("OSV", "ADMIN", "001");
+    assert.ok(real.deviations.some((d) => d.decision === "intended" && d.features.includes(admin)));
+  });
+});
+
+describe("feature-ID citations in tests", () => {
+  it("fails when a test cites an unknown ID", () => {
+    const dir = fixture();
+    mkdirSync(join(dir, "test"));
+    writeFileSync(
+      join(dir, "test", "a.test.ts"),
+      `it("${id("OSV", "CONFIG", "999")}", () => {});\n`,
+    );
+    const errors = check(dir);
+    assert.equal(errors.length, 1);
+    assert.equal(
+      errors[0],
+      `test/a.test.ts:1: cites unknown feature ID ${id("OSV", "CONFIG", "999")}`,
+    );
+  });
+
+  it("fails on an unknown domain prefix", () => {
+    const dir = fixture();
+    writeFileSync(join(dir, "x.spec.js"), `// ${id("OSV", "NOPE", "001")}\n`);
+    assert.ok(
+      check(dir)
+        .join("\n")
+        .includes(`unknown feature ID ${id("OSV", "NOPE", "001")}`),
+    );
+  });
+
+  it("accepts known feature and deviation IDs", () => {
+    const dir = fixture();
+    mkdirSync(join(dir, "contracts"));
+    writeFileSync(
+      join(dir, "contracts", "config.json"),
+      JSON.stringify({ covers: [id("OSV", "CONFIG", "001"), id("OSV", "DELTA", "001")] }),
+    );
+    assert.deepEqual(check(dir), []);
+    assert.equal(findCitations(dir).length, 2);
+  });
+
+  it("ignores files outside tests and node_modules", () => {
+    const dir = fixture();
+    writeFileSync(join(dir, "notes.md"), id("OSV", "CONFIG", "999"));
+    mkdirSync(join(dir, "node_modules", "test"), { recursive: true });
+    writeFileSync(join(dir, "node_modules", "test", "x.test.js"), id("OSV", "CONFIG", "999"));
+    assert.deepEqual(check(dir), []);
+  });
+
+  it("requires a test_coverage path to cite its row", () => {
+    const fid = id("OSV", "CONFIG", "003");
+    const dir = fixture((doc) => {
+      const row = doc.features.find((f) => f.id === fid);
+      row.test_coverage = [{ kind: "unit", path: "test/alive.test.ts" }];
+    });
+    mkdirSync(join(dir, "test"));
+    writeFileSync(join(dir, "test", "alive.test.ts"), "// no citation\n");
+    assert.match(
+      check(dir).join("\n"),
+      /test_coverage path test\/alive\.test\.ts is not a test file/,
+    );
+    writeFileSync(join(dir, "test", "alive.test.ts"), `// ${fid}\n`);
+    assert.deepEqual(check(dir), []);
+  });
+});
+
+describe("generated view", () => {
+  it("fails when hand-edited", () => {
+    const dir = fixture();
+    writeFileSync(join(dir, VIEW_PATH), `${render(real)}\nedited\n`);
+    assert.match(check(dir).join("\n"), /out of date or hand-edited/);
+  });
+
+  it("fails when the matrix changed without regenerating", () => {
+    const dir = fixture();
+    const doc = structuredClone(real);
+    doc.features[0].status = "In development";
+    doc.features[0].implementation_owner = "Software Engineer 1";
+    writeFileSync(join(dir, MATRIX_PATH), JSON.stringify(doc));
+    assert.match(check(dir).join("\n"), /out of date/);
+  });
+});
+
+describe("schema validation", () => {
+  const errorsFor = (mutate) => {
+    const doc = structuredClone(real);
+    mutate(doc);
+    return validateMatrix(doc).join("\n");
+  };
+
+  it("rejects duplicate IDs", () => {
+    assert.match(
+      errorsFor((d) => d.features.push(structuredClone(d.features[0]))),
+      /duplicate ID/,
+    );
+  });
+
+  it("rejects an unknown status and a Blocked row without a blocker", () => {
+    assert.match(
+      errorsFor((d) => (d.features[0].status = "Done")),
+      /unknown status "Done"/,
+    );
+    assert.match(
+      errorsFor((d) => (d.features[0].status = "Blocked")),
+      /needs a blocker/,
+    );
+  });
+
+  it("requires an owner once work has started", () => {
+    assert.match(
+      errorsFor((d) => (d.features[0].status = "Implemented")),
+      /needs an owner/,
+    );
+  });
+
+  it("rejects unknown depends_on, ux_ref and deviation features", () => {
+    assert.match(
+      errorsFor((d) => d.features[0].depends_on.push(id("OSV", "VAULT", "999"))),
+      /depends_on OSV-VAULT-\d+ is unknown/,
+    );
+    assert.match(
+      errorsFor((d) => d.features[0].ux_ref.push("XX-01")),
+      /ux_ref/,
+    );
+    assert.match(
+      errorsFor((d) => d.deviations[0].features.push(id("OSV", "ADMIN", "999"))),
+      /feature OSV-ADMIN-\d+ is unknown/,
+    );
+  });
+
+  it("rejects a bad parity_measure", () => {
+    assert.match(
+      errorsFor((d) => (d.features[0].parity_measure = "latest")),
+      /parity_measure must be/,
+    );
+  });
+
+  it("accepts a current-release-parity row", () => {
+    assert.equal(
+      errorsFor((d) =>
+        d.features.push({
+          ...structuredClone(d.features.at(-1)),
+          id: id("OSV", "CONFIG", "009"),
+          parity_measure: "crp-1.38.0",
+        }),
+      ),
+      "",
+    );
+  });
+});

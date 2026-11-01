@@ -18,7 +18,10 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check .",
-    "format": "biome format --write ."
+    "format": "biome format --write .",
+    "parity:generate": "node scripts/parity.mjs generate",
+    "parity:check": "node scripts/parity.mjs check",
+    "test:parity": "node --test scripts/*.test.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",

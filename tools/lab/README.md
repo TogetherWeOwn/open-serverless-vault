@@ -46,8 +46,9 @@ mkcert certificate for `localhost` that is created for each run and never instal
 system-wide. The CLI trusts it through `NODE_EXTRA_CA_CERTS`. The Chromium-based clients
 trust only that leaf, through `--ignore-certificate-errors-spki-list`. The front writes
 one JSON line per request to `requests-<target>.jsonl`, the server-side half of the
-evidence. It logs metadata only: method, path, status, origin, user agent and the
-`Bitwarden-Client-*` and `Device-Type` headers. It never logs bodies or credentials.
+evidence. It logs metadata only: method, path, the names (not values) of query parameters,
+status, origin, user agent and the `Bitwarden-Client-*` and `Device-Type` headers. It
+never logs bodies or credentials.
 
 ## What counts as a pass
 

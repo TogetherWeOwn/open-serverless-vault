@@ -5,8 +5,9 @@
  * to the request log. The log is the server-side evidence for a scenario: which client
  * fetched which path, with which client headers, and what status it got back.
  *
- * Only metadata is logged (no bodies, no Authorization or Cookie values). Synthetic data
- * only, but the log still never carries credentials.
+ * Only metadata is logged: no bodies, no Authorization or Cookie values, and only the
+ * names of query parameters. Synthetic data only, but the log still never carries
+ * credentials.
  */
 import { appendFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -15,7 +16,10 @@ import { createServer, type Server } from "node:https";
 export interface LogEntry {
   at: string;
   method: string;
+  /** Path without the query string. */
   path: string;
+  /** Query parameter names only; values can carry tokens. */
+  query: string[];
   status: number;
   origin: string | null;
   userAgent: string | null;
@@ -30,6 +34,11 @@ export interface ProxyOptions {
   cert: string;
   key: string;
   logFile: string;
+}
+
+function splitUrl(url: string | undefined): { path: string; query: string[] } {
+  const u = new URL(url ?? "/", "https://lab.invalid");
+  return { path: u.pathname, query: [...u.searchParams.keys()] };
 }
 
 function header(value: string | string[] | undefined): string | null {
@@ -52,7 +61,7 @@ export function startProxy(opts: ProxyOptions): Promise<Server> {
         const entry: LogEntry = {
           at: new Date().toISOString(),
           method: req.method ?? "",
-          path: req.url ?? "",
+          ...splitUrl(req.url),
           status: up.statusCode ?? 0,
           origin: header(req.headers.origin),
           userAgent: header(req.headers["user-agent"]),
@@ -68,7 +77,7 @@ export function startProxy(opts: ProxyOptions): Promise<Server> {
     upstream.on("error", (err) => {
       appendFileSync(
         opts.logFile,
-        `${JSON.stringify({ at: new Date().toISOString(), method: req.method, path: req.url, status: 502, error: err.message })}\n`,
+        `${JSON.stringify({ at: new Date().toISOString(), method: req.method, ...splitUrl(req.url), status: 502, error: err.message })}\n`,
       );
       if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" });
       res.end("lab proxy: upstream unavailable");

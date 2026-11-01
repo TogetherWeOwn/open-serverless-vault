@@ -83,9 +83,7 @@ export function judge(
     detail: `client state base URL ${JSON.stringify(s.baseUrl)}${client.ui ? `; UI toast ${client.ui.savedToast}, selector shows ${JSON.stringify(client.ui.regionLabel)}` : ""}${client.cli ? `; \`bw config server\` saved ${client.cli.savedServer}` : ""}`,
   });
 
-  const configGets = mine.filter(
-    (e) => e.method === "GET" && e.path.split("?")[0] === "/api/config",
-  );
+  const configGets = mine.filter((e) => e.method === "GET" && e.path === "/api/config");
   const versionOk = configGets.every((e) => e.clientVersion === version);
   checks.push({
     id: "config",
@@ -93,7 +91,9 @@ export function judge(
       configGets.length > 0 &&
       configGets.some((e) => e.status === 200) &&
       versionOk &&
-      s.configEnvironment !== null,
+      s.configEnvironment !== null &&
+      s.configVersion !== null &&
+      s.configServerName !== null,
     detail: `${configGets.length} GET /api/config from ${client.clientName} ${version} (statuses ${[...new Set(configGets.map((e) => e.status))].join(",") || "none"}); client cached config version ${JSON.stringify(s.configVersion)}, server.name ${JSON.stringify(s.configServerName)}`,
   });
 

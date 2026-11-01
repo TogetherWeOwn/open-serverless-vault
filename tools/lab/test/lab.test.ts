@@ -59,6 +59,7 @@ const entry = (path: string, method = "GET", status = 200, clientName = "cli") =
   at: "2026-11-01T00:00:00.000Z",
   method,
   path,
+  query: [],
   status,
   origin: null,
   userAgent: null,
@@ -110,6 +111,14 @@ describe("scenario 1 verdict", () => {
       "signIn",
       "resolve",
     ]);
+  });
+
+  it("fails the config check when the cached config has no version or server name", () => {
+    const log = [entry("/api/config"), entry("/identity/accounts/prelogin/password", "POST")];
+    for (const over of [{ configVersion: null }, { configServerName: null }]) {
+      const cell = judge(target, cliRun(over), "2026.10.1", log, resolvedOk);
+      expect(check(cell, "config")).toBe(false);
+    }
   });
 
   it("ignores requests from other clients", () => {
@@ -199,7 +208,7 @@ describe("TLS front", () => {
       { stdio: "ignore" },
     );
     const upstream = createServer((req, res) => {
-      res.writeHead(req.url === "/api/config" ? 200 : 404, { "content-type": "application/json" });
+      res.writeHead(req.url?.startsWith("/api/config?") ? 200 : 404, { "content-type": "application/json" });
       res.end("{}");
     });
     await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", r));
@@ -215,7 +224,7 @@ describe("TLS front", () => {
     try {
       const status = await new Promise<number | string>((resolve) => {
         const r = request(
-          `https://localhost:${port}/api/config`,
+          `https://localhost:${port}/api/config?access_token=synthetic-query-secret&x=1`,
           {
             ca: readFileSync(cert, "utf8"),
             headers: {
@@ -235,11 +244,13 @@ describe("TLS front", () => {
       expect(status).toBe(200);
       expect(await probe(`https://localhost:${port}/nope`, readFileSync(cert, "utf8"))).toBe(404);
       const log = readLog(logFile);
-      expect(log.map((e) => [e.method, e.path, e.status, e.clientName])).toEqual([
-        ["GET", "/api/config", 200, "cli"],
-        ["GET", "/nope", 404, null],
+      expect(log.map((e) => [e.method, e.path, e.query, e.status, e.clientName])).toEqual([
+        ["GET", "/api/config", ["access_token", "x"], 200, "cli"],
+        ["GET", "/nope", [], 404, null],
       ]);
-      expect(readFileSync(logFile, "utf8")).not.toContain("synthetic-token");
+      const raw = readFileSync(logFile, "utf8");
+      expect(raw).not.toContain("synthetic-token");
+      expect(raw).not.toContain("synthetic-query-secret");
     } finally {
       proxy.close();
       upstream.close();

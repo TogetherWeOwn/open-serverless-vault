@@ -1,0 +1,102 @@
+# Deploying OSV to Cloudflare
+
+All paths run the same eight steps in `scripts/deploy.mjs`: (1) validate the
+environment first — nothing is provisioned until validation passes,
+(2) provision D1/R2/Queue/DO classes/Workflows, (3) generate-if-absent
+secrets, (4) record a D1 Time Travel bookmark, (5) apply migrations,
+(6) deploy, (7) health-check, (8) hand off. Every failure prints an
+`OSV-Dnnn` code with its fix; see `docs/troubleshooting.md`.
+
+## Entry points
+
+| #   | Path                     | Command                                                                            |
+| --- | ------------------------ | ---------------------------------------------------------------------------------- |
+| 1   | Cloudflare Deploy button | Points at this repo; runs the same scripted steps server-side.                     |
+| 2   | Local CLI                | `pnpm deploy:cloudflare` (i.e. `node scripts/deploy.mjs [--target local\|remote]`) |
+| 3   | GitHub Actions           | `.github/workflows/deploy.yml`, `workflow_dispatch` with `mode: validate\|deploy`  |
+
+`validate` is read-only and safe in CI: it checks wrangler, bindings, DOMAIN,
+migrations, and authentication without provisioning or writing secrets. The
+Deploy button and the workflow both start there.
+
+`ENV=dev` is refused for remote targets (OSV-D104). Local rehearsal
+(`--target local`, the default) mirrors the remote flow against Miniflare/
+workerd targets: secrets go to `.dev.vars` (mode `0600`), migrations run
+locally, and the deploy step is a dry-run rehearsal.
+
+## Cloudflare token permissions (least privilege)
+
+Create the deployer token with only these account permissions, scoped to the
+one account; no zone permissions, no billing, no account-settings access:
+
+| Permission group    | Level | Used for                                                                  |
+| ------------------- | ----- | ------------------------------------------------------------------------- |
+| Workers Scripts     | Edit  | `deploy`, `rollback`, `secret put/list`, `deployments list`               |
+| D1                  | Edit  | database creation, `d1 execute`, migrations, Time Travel bookmark/restore |
+| R2 (Object Storage) | Edit  | bucket creation                                                           |
+| Queues              | Edit  | queue creation                                                            |
+| Workflows           | Edit  | workflow deployment and `workflows trigger` for the pre-migration backup  |
+
+`wrangler whoami` needs nothing beyond a valid token. Confirm the exact group
+names against the dashboard permission picker — if a step fails with an auth
+error, the missing scope is named in the output (OSV-D103/D301/D302/D403).
+Rotate the token by replacing it; the secret values it manages are untouched.
+
+## Secrets and the setup token
+
+Managed roots (`JWT_KEY_WRAP`, `AUTH_KEK`, `PRELOGIN_KEY`) are
+generate-if-absent: present secrets are kept after format validation, absent
+ones are generated with `crypto.randomBytes` and piped to `wrangler secret
+put` over stdin. Values are never passed as argv, never printed, and never
+written to logs — the output scrubber redacts them even if a subprocess
+echoes them back (covered by the adversarial-echo rehearsal test), and the
+Actions step summary lists secret _names_ only.
+
+The admin setup token (`ADMIN_SETUP_TOKEN`, 20 Crockford chars shown grouped
+5×4) follows the terminal-only delivery rule:
+
+- Interactive CLI run: if no token is piped on stdin and none is in the
+  environment, the tool generates one and prints it **once, to an interactive
+  terminal only** (refused otherwise: OSV-D304 in CI, OSV-D305 without a TTY).
+- Actions run: the tool never generates or prints the token. The operator
+  pastes the terminal-shown token into the masked `ADMIN_SETUP_TOKEN` repo
+  secret once; the workflow maps it to the environment, the script consumes it
+  via stdin, and a canary assertion in the test suite proves the value cannot
+  appear in CI/build output. That is the whole answer to the masked-secret
+  question: masked repo secret in, stdin transport, names-only summary, canary
+  test — no generated value, no printed value, no artifact.
+- After the first admin completes setup the server seals and the token is
+  single-use: it cannot be reused. **Delete every stored copy** (notes, chat
+  logs, screenshots) once seal is confirmed; later rotations go through
+  `admin:recover`, never through this tool (OSV-D901).
+- Piping the token on stdin (`printf '%s' "$TOKEN" | node scripts/deploy.mjs
+  ...`) keeps it out of shell history.
+
+## Rate-limit namespaces
+
+The repo ships `ratelimits` with `namespace_id: "unprovisioned"`. Create two
+namespaces for the account, then pass their IDs — the tool overlays them onto
+a temporary config and never edits `wrangler.jsonc` (see
+`docs/troubleshooting.md` for the full steps). Remote runs stop at OSV-D202
+until this is done.
+
+## Cost
+
+A single-vault deployment fits the Workers Paid plan (about $5/month),
+dominated by D1 rows read/written and Worker requests; R2, Queues, and the
+three workflows stay inside their free quotas at this scale. Confirm Workers
+Paid is active before uploading large files (OSV-D105).
+
+## After the deploy
+
+- The hand-off prints the Worker URL and the `/admin/setup` link: open it,
+  complete first-admin setup, confirm the seal, then delete stored token
+  copies as above.
+- Each run writes `.deploy/receipts/<timestamp>-<target>-<outcome>.json`
+  (plus `latest.json`) with the schema version, DO class set, Time Travel
+  bookmark, and outcome. Rollback decisions read this receipt; keep the
+  directory with the release it belongs to.
+- To roll back Worker code: `node scripts/deploy.mjs --rollback [--to
+  <version-id>] --target remote`. D1 is never rolled back; data recovery is
+  the printed Time Travel restore command. Full runbook:
+  `docs/troubleshooting.md`.

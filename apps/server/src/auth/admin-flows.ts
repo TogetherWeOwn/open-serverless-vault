@@ -5,9 +5,12 @@
  *
  * This module is the auth-layer domain logic behind the admin routes. Every
  * handler takes the whole `Env` and touches D1 only through `db/admin.ts`;
- * the Hono wiring lives in `http/admin-routes.ts` (which must not import
- * `db/` or read the `DB` binding), and the served paths are declared in
- * the route-auth inventory (`http/route-inventory.ts`).
+ * the Hono wiring is the `ADMIN_HANDLERS` map in `http/admin-routes.ts`
+ * (which must not import `db/` or read the `DB` binding), served through
+ * `registerRoute` by the shell (`app.ts`), and the served paths are declared
+ * in the route-auth inventory (`http/route-inventory.ts`). The `admin` auth
+ * class is verified by the admission guard (`http/admission.ts`) via
+ * `auth/admin-guard.ts`, which reuses the refusal shapes below.
  *
  * Every `/admin/setup*` and `/admin/login` POST runs, in order: the A-5
  * pre-checks (Origin, Sec-Fetch-Site, Content-Type — before any reservation
@@ -44,6 +47,7 @@ import {
 } from "../db/admin";
 import type { Env } from "../env";
 import { buildDiagnostics } from "./admin-diagnostics";
+import { adminHeaders } from "./admin-guard";
 import { checkClassLimits, LOGIN_LIMITS, SETUP_LIMITS } from "./admin-rate-limit";
 import {
   base64urlDecode,
@@ -86,15 +90,8 @@ import {
   verifyPassphrase,
 } from "./admin-verifier";
 
-const FULL_CSP =
-  "default-src 'none'; style-src 'self'; script-src 'self'; " +
-  "img-src 'self'; connect-src 'self'; frame-ancestors 'none'; " +
-  "base-uri 'none'; form-action 'self'";
-
-export function adminHeaders(): Record<string, string> {
-  return { "Cache-Control": "no-store", "Content-Security-Policy": FULL_CSP };
-}
-
+// adminHeaders is defined in `./admin-guard` (shared with the admission
+// guard's `admin` refusal) and used by `deny` below.
 // biome-ignore lint/suspicious/noExplicitAny: Hono context type varies by call site.
 type Ctx = any;
 
@@ -560,13 +557,11 @@ export async function handleLoginGet(c: Ctx, env: Env): Promise<Response> {
 }
 
 export async function handleAdminGet(c: Ctx, env: Env): Promise<Response> {
-  // Without a live session, /admin is the first stop: send the caller to
-  // sign-in rather than revealing the shell.
+  // The admission guard already refused anonymous callers with the same 401;
+  // this re-check keeps the handler safe on its own and never reveals the
+  // shell without a live session.
   const session = await liveSession(c, env);
-  if (!session) {
-    c.header("Cache-Control", "no-store");
-    return c.redirect("/admin/login", 302);
-  }
+  if (!session) return unauthorized(c);
   return c.html(diagnosticsPage(configuredHost(env) ?? "unknown"), 200, adminHeaders());
 }
 

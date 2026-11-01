@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * Admin route wiring (Hono only). Every handler lives in
- * `auth/admin-flows.ts`; this module maps paths to handlers and serves the
- * static admin bundle (`auth/admin-ui/`). It reads no binding and runs no
- * domain logic, so the `http/` layer never touches the database directly
- * (A1 §1.3). Served paths are declared in `route-inventory.ts`.
+ * Admin route handlers keyed by inventoried route (Hono only).
+ *
+ * Every handler lives in `auth/admin-flows.ts`; this module maps
+ * `"<METHOD> <path>"` to a `Handler<GuardedEnv>` for the shell (`app.ts`),
+ * which serves each one through `registerRoute` behind its inventoried auth
+ * class. It reads no binding and runs no domain logic, so the `http/` layer
+ * never touches the database directly (A1 §1.3). Served paths are declared
+ * in `route-inventory.ts`.
  */
 
-import type { Hono } from "hono";
+import type { Handler } from "hono";
 import {
-  adminHeaders,
   adminSetupWildcard,
   handleAdminGet,
   handleDiagnosticsGet,
@@ -21,41 +23,51 @@ import {
   handleSetupPost,
   handleSignoutPost,
 } from "../auth/admin-flows";
+import { adminHeaders } from "../auth/admin-guard";
 import { APP_JS } from "../auth/admin-ui/app-js";
 import { STYLES_CSS } from "../auth/admin-ui/styles";
 import type { Env } from "../env";
+import type { GuardedEnv } from "./router";
 
-export function registerAdminRoutes(app: Hono<{ Bindings: Env }>): void {
-  app.get("/admin/app.js", (c) => {
-    return c.body(APP_JS, 200, {
-      ...adminHeaders(),
-      "Content-Type": "text/javascript; charset=utf-8",
-    });
-  });
+// biome-ignore lint/suspicious/noExplicitAny: handler contexts vary by route.
+type AnyHandler = (c: any, env: Env) => Response | Promise<Response>;
 
-  app.get("/admin/styles.css", (c) => {
-    return c.body(STYLES_CSS, 200, {
-      ...adminHeaders(),
-      "Content-Type": "text/css; charset=utf-8",
-    });
-  });
-
-  app.get("/admin/setup", (c) => handleSetupGet(c, c.env as Env));
-  app.post("/admin/setup", (c) => handleSetupPost(c, c.env as Env));
-  // SI-06: every `/admin/setup*` path answers the byte-identical S7 404
-  // (with the admin CSP), not the generic no-CSP `notFound`.
-  app.all("/admin/setup/*", (c) => adminSetupWildcard(c));
-  app.put("/admin/setup", (c) => adminSetupWildcard(c));
-  app.patch("/admin/setup", (c) => adminSetupWildcard(c));
-  app.delete("/admin/setup", (c) => adminSetupWildcard(c));
-  app.options("/admin/setup", (c) => adminSetupWildcard(c));
-
-  app.get("/admin/login", (c) => handleLoginGet(c, c.env as Env));
-  app.post("/admin/api/login", (c) => handleLoginPost(c, c.env as Env));
-
-  app.get("/admin", (c) => handleAdminGet(c, c.env as Env));
-  app.get("/admin/api/session", (c) => handleSessionGet(c, c.env as Env));
-  app.post("/admin/api/session/keepalive", (c) => handleKeepalivePost(c, c.env as Env));
-  app.post("/admin/api/signout", (c) => handleSignoutPost(c, c.env as Env));
-  app.get("/admin/api/diagnostics", (c) => handleDiagnosticsGet(c, c.env as Env));
+function wrap(fn: AnyHandler): Handler<GuardedEnv> {
+  return (c) => fn(c, c.env as Env);
 }
+
+function staticAsset(body: string, contentType: string): Handler<GuardedEnv> {
+  return (c) => {
+    return c.body(body, 200, {
+      ...adminHeaders(),
+      "Content-Type": contentType,
+    });
+  };
+}
+
+/** Admin handlers by inventoried route. One entry per served admin route. */
+export const ADMIN_HANDLERS: Record<string, Handler<GuardedEnv> | undefined> = {
+  "GET /admin/app.js": staticAsset(APP_JS, "text/javascript; charset=utf-8"),
+  "GET /admin/styles.css": staticAsset(STYLES_CSS, "text/css; charset=utf-8"),
+
+  "GET /admin/setup": wrap(handleSetupGet),
+  "POST /admin/setup": wrap(handleSetupPost),
+  // SI-06: every `/admin/setup*` path that is not the setup route itself
+  // answers the byte-identical S7 404 (with the admin CSP), not the generic
+  // `notFound`. Non-canonical shapes never reach these: admission step 3
+  // rejects them with its generic 400 first, identically in every state.
+  "ALL /admin/setup/*": wrap(adminSetupWildcard),
+  "PUT /admin/setup": wrap(adminSetupWildcard),
+  "PATCH /admin/setup": wrap(adminSetupWildcard),
+  "DELETE /admin/setup": wrap(adminSetupWildcard),
+  "OPTIONS /admin/setup": wrap(adminSetupWildcard),
+
+  "GET /admin/login": wrap(handleLoginGet),
+  "POST /admin/api/login": wrap(handleLoginPost),
+
+  "GET /admin": wrap(handleAdminGet),
+  "GET /admin/api/session": wrap(handleSessionGet),
+  "POST /admin/api/session/keepalive": wrap(handleKeepalivePost),
+  "POST /admin/api/signout": wrap(handleSignoutPost),
+  "GET /admin/api/diagnostics": wrap(handleDiagnosticsGet),
+};

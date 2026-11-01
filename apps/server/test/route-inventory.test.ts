@@ -38,9 +38,12 @@ describe("route auth inventory", () => {
     for (const entry of ROUTE_INVENTORY) {
       const k = key(entry.method, entry.path);
       expect(served.has(k), `inventoried route not served: ${k}`).toBe(true);
+      // `ALL` is not a fetchable method: probe the wildcard with GET, which
+      // the `ALL` route also serves.
+      const probeMethod = entry.method === "ALL" ? "GET" : entry.method;
       if (entry.auth === "public") {
         const res = await SELF.fetch(`https://example.com${entry.path}`, {
-          method: entry.method,
+          method: probeMethod,
           redirect: "manual",
         });
         // A bare probe carries no Origin, so state-gated public routes
@@ -49,13 +52,14 @@ describe("route auth inventory", () => {
         expect(res.status, `${k} is public but not served`).toBeLessThan(500);
       } else {
         const res = await SELF.fetch(`https://example.com${entry.path}`, {
-          method: entry.method,
+          method: probeMethod,
           redirect: "manual",
         });
-        // Browser admin routes redirect to sign-in (302); APIs refuse
-        // (401/403). Anything else means the guard is missing.
+        // Unauthenticated callers never reach an admin handler: the
+        // admission guard refuses with 401 (403 stays possible for future
+        // rule-1 denials). Anything else means the guard is missing.
         expect(
-          [401, 403, 302].includes(res.status),
+          [401, 403].includes(res.status),
           `${k} declares ${entry.auth} but answers ${res.status} unauthenticated`,
         ).toBe(true);
       }

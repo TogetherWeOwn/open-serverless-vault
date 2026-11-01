@@ -21,11 +21,12 @@ export interface Env {
    * deploy tooling (card 14) provisions the required ones, and the admin
    * routes answer fail-closed when one they need is absent. Card 9 owns
    * startup validation (`OSV-CONFIG-005`); until then each reader validates
-   * the format of the secret it uses.
+   * the format of the secret it uses. Access-token verification uses the
+   * public `server_keys` set, never these secrets.
    */
   /** Row 5: 20 Crockford characters. Present until the seal, then deleted. */
   ADMIN_SETUP_TOKEN?: string;
-  /** Row 1: `<kid>.<key>` root format. */
+  /** Row 1: `<kid>.<key>` root format. Needed for signing-key wrap/rotation only. */
   JWT_KEY_WRAP?: string;
   /** Row 3: `<kid>.<key>` root format. Keys the Tier 2 throttle HMAC. */
   AUTH_KEK?: string;

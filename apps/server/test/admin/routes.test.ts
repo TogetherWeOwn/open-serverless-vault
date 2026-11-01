@@ -17,6 +17,7 @@ import { deriveSubKey, parseRoot, throttleRowKey } from "../../src/auth/admin-th
 import { generateToken, generationHash } from "../../src/auth/admin-token";
 import { readCounter, recordLoginAttempt, recordSetupFailure } from "../../src/db/admin";
 import type { Env } from "../../src/env";
+import { clearFallbackLimits } from "../../src/http/admission";
 import { applySqlScript } from "../migrations/harness";
 
 const DOMAIN = "vault.example";
@@ -154,6 +155,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   resetFallbackForTests();
+  clearFallbackLimits();
   await resetAdmin(db());
 });
 
@@ -879,7 +881,7 @@ describe("GET /admin/setup follows the generation", () => {
 });
 
 describe("setup subpaths and malformed secrets", () => {
-  it("every /admin/setup* path answers the byte-identical S7 404 with CSP", async () => {
+  it("canonical /admin/setup* shapes answer the byte-identical S7 404 with CSP", async () => {
     const e = testEnv();
     const ref = await postSetup(
       app,
@@ -892,15 +894,36 @@ describe("setup subpaths and malformed secrets", () => {
     );
     expect(ref.status).toBe(404);
     for (const res of [
-      await app.request("https://vault.example/admin/setup/", {}, e),
       await app.request("https://vault.example/admin/setup/anything", {}, e),
       await app.request("https://vault.example/admin/setup", { method: "PUT" }, e),
+      await app.request("https://vault.example/admin/setup", { method: "PATCH" }, e),
+      await app.request("https://vault.example/admin/setup", { method: "DELETE" }, e),
+      await app.request("https://vault.example/admin/setup", { method: "OPTIONS" }, e),
     ]) {
       expect(res.status).toBe(404);
       expect(await res.text()).toBe(ref.text);
       expect(res.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
       expect(res.headers.get("Cache-Control")).toBe("no-store");
     }
+  });
+
+  it("a non-canonical /admin/setup path gets the generic admission 400, identically in every state", async () => {
+    // Admission step 3 rejects the trailing slash before any state read, so
+    // this answers 400 — not S7 — but reveals nothing: status, body and D1
+    // writes are identical sealed or unsealed.
+    const e = testEnv();
+    const unsealedRes = await app.request("https://vault.example/admin/setup/", {}, e);
+    expect(unsealedRes.status).toBe(400);
+    const unsealedText = await unsealedRes.text();
+    expect(JSON.parse(unsealedText)).toMatchObject({ error: "bad_request" });
+
+    await sealBySql(db());
+    const sealedRes = await app.request("https://vault.example/admin/setup/", {}, e);
+    expect(sealedRes.status).toBe(400);
+    expect(await sealedRes.text()).toBe(unsealedText);
+
+    expect(await failCount(db())).toBe(0);
+    expect(await auditCount(db(), "login_failed")).toBe(0);
   });
 
   it("a malformed configured secret fails closed as S7 and writes nothing", async () => {

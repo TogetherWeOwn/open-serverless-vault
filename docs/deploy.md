@@ -105,6 +105,19 @@ steps). Ids are not secrets, but record the chosen pair with the run so a
 later run does not accidentally share counters with it. Remote runs stop at
 OSV-D202 until valid ids are supplied.
 
+## DOMAIN origin
+
+The repo ships `vars.DOMAIN` as `http://localhost:8787` (local rehearsal).
+A remote run needs the public origin — for a first deploy that is the
+auto-assigned `https://<worker-name>.<account-subdomain>.workers.dev` URL —
+and stops at OSV-D106 until one is supplied. Pass it on every remote run:
+`--set-domain https://<worker-name>.<account-subdomain>.workers.dev`
+(CLI), `DOMAIN` env (same name the `deploy.yml` workflow maps its `domain`
+input to; the script validates the origin before use and `--set-domain`
+wins on conflict), or both. The tool overlays it onto a temporary config
+and never edits `wrangler.jsonc`. DOMAIN is not a secret; record the value
+with the run.
+
 ## D1 provisioning (step 2, remote only)
 
 The repo config ships the D1 binding with no `database_id` on purpose. Step 2

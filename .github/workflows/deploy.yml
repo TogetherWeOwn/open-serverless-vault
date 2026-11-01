@@ -27,6 +27,10 @@ on:
         description: "Rate-limit namespace id for RL_CLIENT (positive integer, unique on the account; not a secret)"
         type: string
         default: ""
+      domain:
+        description: "Public origin for vars.DOMAIN (remote must be https, no localhost; not a secret)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -65,8 +69,10 @@ jobs:
           ADMIN_SETUP_TOKEN: ${{ secrets.ADMIN_SETUP_TOKEN }}
           RL_GLOBAL_ID: ${{ inputs.rl_global_id }}
           RL_CLIENT_ID: ${{ inputs.rl_client_id }}
+          DOMAIN: ${{ inputs.domain }}
         # Only the skip_backup boolean is interpolated above: free-text inputs
-        # stay in env and are validated by the script (^[1-9][0-9]{0,9}$).
+        # stay in env and are validated by the script (RL ids ^[1-9][0-9]{0,9}$,
+        # DOMAIN an https non-localhost origin).
         run: >-
           node scripts/deploy.mjs --target remote
           ${{ inputs.skip_backup && '--skip-backup' || '' }}

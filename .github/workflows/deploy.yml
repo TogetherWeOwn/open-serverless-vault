@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Remote deploy, behind a manual dispatch only. `mode: validate` is read-only
 # (step 1 of scripts/deploy.mjs: no provisioning, no secrets); `mode: deploy`
-# runs the full eight steps against the remote account. Secrets arrive as
-# masked repo secrets mapped to env and are piped to wrangler over stdin —
+# runs the full eight steps against the remote account, only from `main` and
+# only under the `production` environment. Secrets arrive as masked
+# environment secrets mapped to env and are piped to wrangler over stdin —
 # they are never printed, echoed, or uploaded as artifacts.
 name: Deploy
 
@@ -38,8 +39,12 @@ jobs:
 
   deploy:
     needs: validate
-    if: inputs.mode == 'deploy'
+    if: inputs.mode == 'deploy' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

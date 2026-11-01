@@ -13,7 +13,7 @@ secrets, (4) record a D1 Time Travel bookmark, (5) apply migrations,
 | --- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | Cloudflare Deploy button | Points at this repo; Cloudflare provisions the Worker shell from `wrangler.jsonc`. Run the scripted steps below (CLI or Actions) to complete secrets, migrations, health, and hand-off. |
 | 2   | Local CLI                | `pnpm deploy:cloudflare` (i.e. `node scripts/deploy.mjs [--target local\|remote]`; `scripts/deploy` is a thin executable wrapper around it)                                             |
-| 3   | GitHub Actions           | `.github/workflows/deploy.yml`, `workflow_dispatch` with `mode: validate\|deploy`                                                                                                       |
+| 3   | GitHub Actions           | `.github/workflows/deploy.yml`, `workflow_dispatch` with `mode: validate\|deploy` (deploy runs only from `main`, under the `production` environment, one run at a time)                 |
 
 `validate` is read-only and safe in CI: it checks wrangler, bindings, DOMAIN,
 migrations, and authentication without provisioning or writing secrets. The
@@ -42,6 +42,17 @@ names against the dashboard permission picker — if a step fails with an auth
 error, the missing scope is named in the output (OSV-D103/D301/D302/D403).
 Rotate the token by replacing it; the secret values it manages are untouched.
 
+## GitHub environment setup (one time, owner)
+
+Store `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and
+`ADMIN_SETUP_TOKEN` as **environment** secrets on the `production`
+environment — never as repo secrets. Restrict the `production` environment
+to the `main` branch and require a reviewer before the `deploy` job can run
+(the workflow additionally refuses any ref other than `main` and serializes
+deploys with a `deploy-production` concurrency group). Configuring the
+environment itself is an owner setting: it is done in the repo settings, not
+by this tooling.
+
 ## Secrets and the setup token
 
 Managed roots (`JWT_KEY_WRAP`, `AUTH_KEK`, `PRELOGIN_KEY`) are
@@ -59,12 +70,14 @@ The admin setup token (`ADMIN_SETUP_TOKEN`, 20 Crockford chars shown grouped
   environment, the tool generates one and prints it **once, to an interactive
   terminal only** (refused otherwise: OSV-D304 in CI, OSV-D305 without a TTY).
 - Actions run: the tool never generates or prints the token. The operator
-  pastes the terminal-shown token into the masked `ADMIN_SETUP_TOKEN` repo
-  secret once; the workflow maps it to the environment, the script consumes it
+  pastes the terminal-shown token into the masked `ADMIN_SETUP_TOKEN`
+  **environment** secret once (on the `production` environment, never a repo
+  secret); the workflow maps it to the environment, the script consumes it
   via stdin, and a canary assertion in the test suite proves the value cannot
-  appear in CI/build output. That is the whole answer to the masked-secret
-  question: masked repo secret in, stdin transport, names-only summary, canary
-  test — no generated value, no printed value, no artifact.
+  appear in CI/build output — including the Actions step summary, which lists
+  secret names only. That is the whole answer to the masked-secret
+  question: masked environment secret in, stdin transport, names-only
+  summary, canary test — no generated value, no printed value, no artifact.
 - After the first admin completes setup the server seals and the token is
   single-use: it cannot be reused. **Delete every stored copy** (notes, chat
   logs, screenshots) once seal is confirmed; later rotations go through
@@ -102,14 +115,18 @@ Paid is active before uploading large files (OSV-D105).
   complete first-admin setup, confirm the seal, then delete stored token
   copies as above.
 - Each run writes `.deploy/receipts/<timestamp>-<target>-<outcome>.json`
-  with the schema version, DO class set, Time Travel bookmark, and outcome.
-  Only a successful run also moves `latest.json` (and archives the previous
-  baseline to `previous.json`); a failed run leaves a diagnostic file and
-  keeps the last good receipt, so the rollback baseline always points at a
-  release that actually deployed. Rollback refuses whenever the last deploy
-  added a Durable Object class (comparing `latest.json` against
-  `previous.json`); D1 is never rolled back. Keep the directory with the
-  release it belongs to.
+  with the schema version, DO migration tags, Time Travel bookmark, and
+  outcome. Baselines are per target (`latest-<target>.json` /
+  `previous-<target>.json`), so a local rehearsal never moves the remote
+  baseline. The baseline moves the moment step 6 succeeds — recorded as
+  `deployed-unhealthy` until the step-7 health check passes — so a deploy
+  that went live but failed health still gates rollback. A failed run leaves
+  a diagnostic file and keeps the live baseline. Rollback refuses whenever
+  the migration tags changed between the last two deploys (OSV-D801), and
+  fails closed when the target history is unavailable (OSV-D803): after a
+  rollback the tool records the rolled-back release as live and drops the
+  older history, so a second rollback one version further back is refused.
+  D1 is never rolled back. Keep the directory with the release it belongs to.
 - The step-7 health check compares the serving Worker's `/api/config`
   version against this release's `CONFIG_VERSION` (OSV-D702 on mismatch), so
   a stale route serving an older build cannot pass.

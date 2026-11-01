@@ -31,6 +31,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -254,6 +255,23 @@ export function scrub(text) {
   }
   return out;
 }
+/**
+ * Scrub-then-truncate: cutting first can split a secret so the remnant no
+ * longer matches the scrubber and leaks. Always scrub the raw text, then cut.
+ */
+export function excerpt(text, n = 200) {
+  return scrub(String(text ?? ""))
+    .trim()
+    .slice(0, n);
+}
+export function tailExcerpt(text, lines = 5, n = 300) {
+  return scrub(String(text ?? ""))
+    .trim()
+    .split("\n")
+    .slice(-lines)
+    .join(" ")
+    .slice(0, n);
+}
 function out(line = "") {
   process.stdout.write(`${scrub(line)}\n`);
 }
@@ -360,6 +378,35 @@ export function loadWranglerConfig(appDir, configPath = join(appDir, "wrangler.j
   }
 }
 
+/**
+ * Ordered DO migration tags from `config.migrations`. The rollback gate
+ * compares these — not class names — so every migration kind (new, sqlite,
+ * renamed, deleted classes) trips it when the tag history changes.
+ */
+export function migrationTags(config) {
+  const list = Array.isArray(config?.migrations) ? config.migrations : [];
+  return list.map((m) => m?.tag).filter((t) => typeof t === "string");
+}
+
+/**
+ * Every class a migration introduces, across all migration kinds. Step 1
+ * accepts a binding class listed under any of them; the gate itself keys on
+ * tags (see `migrationTags`), with the class set kept as a backstop.
+ */
+export function collectMigratedClasses(config) {
+  const names = new Set();
+  for (const m of config?.migrations ?? []) {
+    for (const c of [...(m?.new_classes ?? []), ...(m?.new_sqlite_classes ?? [])]) {
+      if (typeof c === "string") names.add(c);
+    }
+    for (const r of m?.renamed_classes ?? []) {
+      const target = typeof r === "string" ? r : r?.to;
+      if (typeof target === "string") names.add(target);
+    }
+  }
+  return names;
+}
+
 /** Values from the shipped example file can never be real secrets (F3). */
 export function loadPublishedSamples(appDir) {
   const samples = new Set();
@@ -464,12 +511,16 @@ function compareVersions(have, floor) {
 
 /** Runs wrangler with secrets never in argv; callers pass values only via `input`. */
 export function runWrangler(wranglerBin, args, { cwd, input = null, timeoutMs = 120000 } = {}) {
+  const childEnv = { ...process.env, WRANGLER_SEND_METRICS: "false" };
+  // wrangler never needs the setup token: keep it out of the child's
+  // environment so a chatty subprocess cannot exfiltrate it.
+  delete childEnv.ADMIN_SETUP_TOKEN;
   const result = spawnSync(wranglerBin, args, {
     cwd,
     input,
     encoding: "utf8",
     timeout: timeoutMs,
-    env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
+    env: childEnv,
   });
   return {
     status: result.status ?? 1,
@@ -544,7 +595,7 @@ export function ensureD1(ctx) {
     cwd: ctx.appDir,
   });
   if (listed.status !== 0) {
-    throw new DeployError("D201", `d1 list failed: ${listed.stderr.trim().slice(0, 200)}`);
+    throw new DeployError("D201", `d1 list failed: ${excerpt(listed.stderr)}`);
   }
   let existing = null;
   try {
@@ -569,10 +620,7 @@ export function ensureD1(ctx) {
     },
   );
   if (created.status !== 0) {
-    throw new DeployError(
-      "D201",
-      `d1 create ${name} failed: ${created.stderr.trim().slice(0, 200)}`,
-    );
+    throw new DeployError("D201", `d1 create ${name} failed: ${excerpt(created.stderr)}`);
   }
   let uuid = null;
   try {
@@ -603,10 +651,7 @@ export function stepValidate(ctx) {
   const versionLine = `${wranglerVersion.stdout}\n${wranglerVersion.stderr}`.trim();
   const versionMatch = /(\d+\.\d+\.\d+)/.exec(versionLine);
   if (wranglerVersion.status !== 0 || !versionMatch) {
-    throw new DeployError(
-      "D101",
-      `wrangler did not run: ${versionLine.slice(0, 200) || "no output"}`,
-    );
+    throw new DeployError("D101", `wrangler did not run: ${excerpt(versionLine) || "no output"}`);
   }
   let floor = "0.0.0";
   try {
@@ -632,7 +677,7 @@ export function stepValidate(ctx) {
   if (!config.d1_databases?.some((d) => d.binding === "DB")) missing.push("d1 binding DB");
   if (!config.r2_buckets?.some((b) => b.binding === "BLOBS")) missing.push("r2 binding BLOBS");
   if (!config.queues?.producers?.some((p) => p.binding === "JOBS")) missing.push("queue JOBS");
-  const classes = new Set((config.migrations ?? []).flatMap((m) => m.new_sqlite_classes ?? []));
+  const classes = collectMigratedClasses(config);
   for (const name of (config.durable_objects?.bindings ?? []).map((b) => b.class_name)) {
     if (!classes.has(name)) missing.push(`DO class migration for ${name}`);
   }
@@ -664,7 +709,7 @@ export function stepValidate(ctx) {
 
   if (ctx.target === "remote") {
     const who = runWrangler(ctx.wrangler, wranglerArgs(ctx, "whoami"), { cwd: ctx.appDir });
-    if (who.status !== 0) throw new DeployError("D103", who.stderr.trim().slice(0, 200));
+    if (who.status !== 0) throw new DeployError("D103", excerpt(who.stderr));
     out("  authenticated with Cloudflare");
     err(
       `  note: ${PREFIX}-D105 plan/zone limits are unverifiable with a least-privilege token; ` +
@@ -675,6 +720,7 @@ export function stepValidate(ctx) {
   ctx.domain = domain;
   ctx.config = config;
   ctx.doClasses = [...classes].sort();
+  ctx.migrationTags = migrationTags(config);
   const expectedVersion = loadExpectedVersion(ctx.appDir);
   if (!expectedVersion) throw new DeployError("D111", "CONFIG_VERSION unreadable");
   ctx.expectedVersion = expectedVersion;
@@ -709,12 +755,15 @@ function secretNames(output) {
 /** Step 3: generate-if-absent roots and the setup token; stdin only, never printed. */
 export function stepSecrets(ctx) {
   out("Step 3/8: secrets (generate if absent, stdin only, never printed)…");
-  const list = runWrangler(ctx.wrangler, wranglerArgs(ctx, "secret", "list"), { cwd: ctx.appDir });
   let present;
   if (ctx.target === "local") {
     present = readDevVars(ctx);
   } else {
-    if (list.status !== 0) throw new DeployError("D301", list.stderr.trim().slice(0, 200));
+    // Remote only: a local rehearsal must not touch the remote account.
+    const list = runWrangler(ctx.wrangler, wranglerArgs(ctx, "secret", "list"), {
+      cwd: ctx.appDir,
+    });
+    if (list.status !== 0) throw new DeployError("D301", excerpt(list.stderr));
     present = new Map(secretNames(list.stdout).map((name) => [name, true]));
   }
   const samples = loadPublishedSamples(ctx.appDir);
@@ -725,8 +774,7 @@ export function stepSecrets(ctx) {
       cwd: ctx.appDir,
       input: value.endsWith("\n") ? value : `${value}\n`,
     });
-    if (put.status !== 0)
-      throw new DeployError("D302", `${name}: ${put.stderr.trim().slice(0, 200)}`);
+    if (put.status !== 0) throw new DeployError("D302", `${name}: ${excerpt(put.stderr)}`);
   };
 
   for (const name of MANAGED_ROOTS) {
@@ -886,7 +934,7 @@ export function stepSafety(ctx) {
   } else if (ctx.target === "local") {
     fresh = true;
   } else {
-    throw new DeployError("D401", query.stderr.trim().slice(0, 200));
+    throw new DeployError("D401", excerpt(query.stderr));
   }
 
   if (!fresh && remoteVersion !== null && remoteVersion > expected) {
@@ -909,7 +957,7 @@ export function stepSafety(ctx) {
       wranglerArgs(ctx, "d1", "time-travel", "info", "DB", "--timestamp", stamp, "--json"),
       { cwd: ctx.appDir },
     );
-    if (info.status !== 0) throw new DeployError("D403", info.stderr.trim().slice(0, 200));
+    if (info.status !== 0) throw new DeployError("D403", excerpt(info.stderr));
     ctx.bookmark = extractBookmark(info.stdout, stamp);
     if (!ctx.bookmark) throw new DeployError("D403", "no bookmark in time-travel output");
     out(`  Time Travel bookmark: ${ctx.bookmark}`);
@@ -987,7 +1035,7 @@ export function stepProvision(ctx) {
   if (dry.status !== 0) {
     err(scrub(dry.stdout));
     err(scrub(dry.stderr));
-    throw new DeployError("D201", dry.stderr.trim().split("\n").slice(-5).join(" ").slice(0, 300));
+    throw new DeployError("D201", tailExcerpt(dry.stderr));
   }
   out("  dry-run clean: R2, Queue auto-provision on deploy; DO classes and Workflows from config");
   // D1 is queried in steps 4-5, before the step-6 deploy that would otherwise
@@ -1010,10 +1058,7 @@ export function stepDeploy(ctx) {
   if (deployed.status !== 0) {
     err(scrub(deployed.stdout));
     err(scrub(deployed.stderr));
-    throw new DeployError(
-      "D601",
-      deployed.stderr.trim().split("\n").slice(-5).join(" ").slice(0, 300),
-    );
+    throw new DeployError("D601", tailExcerpt(deployed.stderr));
   }
   const urlMatch = /https:\/\/[^\s)]+/.exec(`${deployed.stdout}\n${deployed.stderr}`);
   if (urlMatch) ctx.deployedUrl = urlMatch[0].replace(/[.,;]+$/, "");
@@ -1099,8 +1144,18 @@ export function stepHandoff(ctx) {
   return ctx;
 }
 
-export function writeReceipt(ctx, outcome) {
-  const dir = join(ctx.appDir, ".deploy", "receipts");
+/** Baselines are per target: a local rehearsal must never move the remote baseline. */
+export function receiptPaths(appDir, target) {
+  const dir = join(appDir, ".deploy", "receipts");
+  return {
+    dir,
+    latest: join(dir, `latest-${target}.json`),
+    previous: join(dir, `previous-${target}.json`),
+  };
+}
+
+export function writeReceipt(ctx, outcome, opts = {}) {
+  const { dir, latest, previous } = receiptPaths(ctx.appDir, ctx.target);
   mkdirSync(dir, { recursive: true });
   const receipt = {
     tool: "scripts/deploy.mjs",
@@ -1112,27 +1167,30 @@ export function writeReceipt(ctx, outcome) {
     bookmark: ctx.bookmark ?? null,
     backup: ctx.backup ?? null,
     health: ctx.health ?? null,
+    migrationTags: ctx.migrationTags ?? [],
     doClasses: ctx.doClasses ?? [],
     wranglerConfig: ctx.configPath,
   };
   const name = `${receipt.at.replace(/[:.]/g, "-")}-${ctx.target}-${outcome}.json`;
   writeFileSync(join(dir, name), `${JSON.stringify(receipt, null, 2)}\n`);
-  // Only a successful deploy moves the rollback baseline: a failed attempt
-  // must never erase the last good release (and validation failures carry
-  // an empty class set that would trip the D801 gate spuriously).
-  if (outcome === "success") {
-    const latestPath = join(dir, "latest.json");
-    if (existsSync(latestPath)) {
-      writeFileSync(join(dir, "previous.json"), readFileSync(latestPath, "utf8"));
+  // The baseline moves only when a release goes live: the moment step 6
+  // succeeds (recorded as `deployed-unhealthy` until step 7 passes) and the
+  // final success receipt. A failed run leaves a diagnostic file and keeps
+  // the live baseline, so the rollback gate always sees what is serving.
+  // A remote success overwrites the same-run unhealthy receipt in place, so
+  // `previous` still points at the release before the live one; local
+  // rehearsals shift instead (their baseline is rehearsal-only).
+  if (outcome === "deployed-unhealthy" || outcome === "success") {
+    if (!(outcome === "success" && opts.overwriteLive) && existsSync(latest)) {
+      writeFileSync(previous, readFileSync(latest, "utf8"));
     }
-    writeFileSync(latestPath, `${JSON.stringify({ ...receipt, file: name }, null, 2)}\n`);
+    writeFileSync(latest, `${JSON.stringify({ ...receipt, file: name }, null, 2)}\n`);
   }
   out(`  receipt: .deploy/receipts/${name}`);
   return receipt;
 }
 
-function readReceipt(appDir, name) {
-  const path = join(appDir, ".deploy", "receipts", name);
+function readReceiptFile(path) {
   if (!existsSync(path)) return null;
   try {
     return JSON.parse(readFileSync(path, "utf8"));
@@ -1141,33 +1199,49 @@ function readReceipt(appDir, name) {
   }
 }
 
-export function readLatestReceipt(appDir) {
-  return readReceipt(appDir, "latest.json");
+export function readLatestReceipt(appDir, target = "local") {
+  return readReceiptFile(receiptPaths(appDir, target).latest);
 }
 
-export function readPreviousReceipt(appDir) {
-  return readReceipt(appDir, "previous.json");
+export function readPreviousReceipt(appDir, target = "local") {
+  return readReceiptFile(receiptPaths(appDir, target).previous);
 }
 
 /**
  * Pure rollback gate: the rollback target is the previous successful deploy,
- * so the gate compares the deployed class set (latest receipt) against it —
- * never the live config against itself, which can only ever agree.
+ * so the gate compares the live release's migration tags (latest receipt)
+ * against it — never the live config against itself, which can only agree.
+ * Any tag difference (new, sqlite, renamed or deleted classes) refuses with
+ * D801; unknown history fails closed with D803. The class set is a backstop
+ * when both receipts carry it.
  */
-export function decideRollback({ deployed, target }) {
-  if (!deployed) return { ok: false, code: "D803" };
-  if (!target) return { ok: false, code: "D803" };
-  const before = new Set(target ?? []);
-  const now = new Set(deployed ?? []);
-  if (before.size !== now.size || [...before].some((c) => !now.has(c))) {
-    return { ok: false, code: "D801" };
+export function decideRollback({
+  deployedTags,
+  targetTags,
+  deployedClasses = null,
+  targetClasses = null,
+}) {
+  if (!Array.isArray(deployedTags) || !Array.isArray(targetTags)) {
+    return { ok: false, code: "D803" };
+  }
+  const sameTags =
+    deployedTags.length === targetTags.length &&
+    deployedTags.every((tag, i) => tag === targetTags[i]);
+  if (!sameTags) return { ok: false, code: "D801" };
+  if (Array.isArray(deployedClasses) && Array.isArray(targetClasses)) {
+    const before = new Set(targetClasses);
+    const now = new Set(deployedClasses);
+    if (before.size !== now.size || [...before].some((c) => !now.has(c))) {
+      return { ok: false, code: "D801" };
+    }
   }
   return { ok: true };
 }
 
 export function commandRollback(ctx, args) {
-  const latest = readLatestReceipt(ctx.appDir);
-  if (!latest) {
+  const { latest, previous } = receiptPaths(ctx.appDir, ctx.target);
+  const live = readReceiptFile(latest);
+  if (!live) {
     if (!args.rollbackTo) throw new DeployError("D803", "no deploy receipt on this machine");
     // Recovery path: the operator named an explicit version, so there is no
     // baseline to verify the class gate against. Proceed loudly.
@@ -1175,32 +1249,84 @@ export function commandRollback(ctx, args) {
       "  warning: no deploy receipt — the DO-class gate could not be verified; " +
         "confirm the target predates any class migration before relying on it.",
     );
-    runRollback(ctx, args);
+    if (runRollback(ctx, args) === "executed") {
+      recordLiveAfterRollback(ctx, {
+        migrationTags: null,
+        doClasses: [],
+        note: "explicit --to with no receipt baseline: target history unknown",
+      });
+    }
     return;
   }
-  out(`Last deploy: ${latest.at} (${latest.target}); D1 is never rolled back.`);
-  if (latest.bookmark) {
+  out(`Last deploy: ${live.at} (${live.target}); D1 is never rolled back.`);
+  if (live.bookmark) {
     out(
-      `Data restore (operator decision only): wrangler d1 time-travel restore DB --bookmark ${latest.bookmark}`,
+      `Data restore (operator decision only): wrangler d1 time-travel restore DB --bookmark ${live.bookmark}`,
     );
   }
-  const previous = readPreviousReceipt(ctx.appDir);
-  if (!args.rollbackTo && !previous) {
+  const before = readReceiptFile(previous);
+  if (!args.rollbackTo && !before) {
     throw new DeployError("D803", "no earlier successful deploy to roll back to");
   }
   // The default target is the previous successful deploy; an explicit --to
-  // is still bounded by the last-deploy boundary: when the last deploy
-  // crossed a class migration, no rollback is safe.
+  // is still bounded by the last-deploy boundary: when the live release
+  // crossed a migration, no rollback is safe.
   const decision = decideRollback({
-    deployed: latest.doClasses ?? [],
-    target: previous?.doClasses ?? latest.doClasses ?? [],
+    deployedTags: live.migrationTags ?? null,
+    targetTags: (before ?? live).migrationTags ?? null,
+    deployedClasses: live.doClasses ?? null,
+    targetClasses: (before ?? live).doClasses ?? null,
   });
-  if (!decision.ok)
-    throw new DeployError("D801", "DO class set changed between the last two deploys");
-  if (args.rollbackTo && previous) {
+  if (!decision.ok) {
+    if (decision.code === "D803") {
+      throw new DeployError(
+        "D803",
+        "migration history of the rollback boundary is unavailable: confirm the target predates any class migration",
+      );
+    }
+    throw new DeployError("D801", "DO migration tags changed between the last two deploys");
+  }
+  if (args.rollbackTo && before) {
     out("  note: only the last-deploy boundary was verified for --to; older history is unknown");
   }
-  runRollback(ctx, args);
+  if (runRollback(ctx, args) !== "executed") return;
+  if (args.rollbackTo) {
+    // An explicit version's migration history is unknown, so future
+    // rollbacks must fail closed until a fresh deploy records the tags.
+    recordLiveAfterRollback(ctx, { ...live, migrationTags: null });
+  } else {
+    recordLiveAfterRollback(ctx, before);
+  }
+}
+
+/**
+ * After a rollback the live Worker is the target, not the old receipt pair:
+ * move the target into `latest` and drop `previous`. Anything older is
+ * unverified history — the next rollback must fail closed (D803) rather than
+ * re-check a boundary it already crossed.
+ */
+function recordLiveAfterRollback(ctx, liveReceipt) {
+  const { dir, latest, previous } = receiptPaths(ctx.appDir, ctx.target);
+  mkdirSync(dir, { recursive: true });
+  const receipt = {
+    tool: "scripts/deploy.mjs",
+    at: new Date().toISOString(),
+    target: ctx.target,
+    outcome: "rollback",
+    domain: liveReceipt?.domain ?? null,
+    schemaVersion: liveReceipt?.schemaVersion ?? null,
+    bookmark: liveReceipt?.bookmark ?? null,
+    backup: liveReceipt?.backup ?? null,
+    health: liveReceipt?.health ?? null,
+    migrationTags: liveReceipt?.migrationTags ?? null,
+    doClasses: liveReceipt?.doClasses ?? [],
+    wranglerConfig: ctx.configPath,
+  };
+  const name = `${receipt.at.replace(/[:.]/g, "-")}-${ctx.target}-rollback.json`;
+  writeFileSync(join(dir, name), `${JSON.stringify(receipt, null, 2)}\n`);
+  writeFileSync(latest, `${JSON.stringify({ ...receipt, file: name }, null, 2)}\n`);
+  if (existsSync(previous)) rmSync(previous);
+  out(`  receipt: .deploy/receipts/${name} (live baseline updated)`);
 }
 
 function runRollback(ctx, args) {
@@ -1208,7 +1334,7 @@ function runRollback(ctx, args) {
     out(
       `local rehearsal: would run \`wrangler rollback${args.rollbackTo ? ` ${args.rollbackTo}` : ""}\``,
     );
-    return;
+    return "rehearsed";
   }
   const rolled = runWrangler(
     ctx.wrangler,
@@ -1218,12 +1344,10 @@ function runRollback(ctx, args) {
   if (rolled.status !== 0) {
     err(scrub(rolled.stdout));
     err(scrub(rolled.stderr));
-    throw new DeployError(
-      "D802",
-      rolled.stderr.trim().split("\n").slice(-5).join(" ").slice(0, 300),
-    );
+    throw new DeployError("D802", tailExcerpt(rolled.stderr));
   }
   out("Rollback complete (code only; D1 untouched).");
+  return "executed";
 }
 
 export function commandRotate(ctx, args) {
@@ -1252,7 +1376,7 @@ export function commandRotate(ctx, args) {
     cwd: ctx.appDir,
     input: `${value}\n`,
   });
-  if (put.status !== 0) throw new DeployError("D902", put.stderr.trim().slice(0, 200));
+  if (put.status !== 0) throw new DeployError("D902", excerpt(put.stderr));
   out(`  ${name}: rotated (new value never printed)`);
 }
 
@@ -1308,6 +1432,7 @@ async function main() {
     domain: null,
     config: null,
     doClasses: [],
+    migrationTags: [],
     migrationFiles: [],
     schemaVersion: null,
     bookmark: null,
@@ -1340,9 +1465,14 @@ async function main() {
     stepSafety(ctx);
     stepMigrate(ctx);
     stepDeploy(ctx);
+    if (ctx.target === "remote") {
+      // Step 6 succeeded: this code is live even if step 7 fails, so move
+      // the rollback baseline now (marked deployed-unhealthy).
+      writeReceipt(ctx, "deployed-unhealthy");
+    }
     await stepHealth(ctx);
     stepHandoff(ctx);
-    writeReceipt(ctx, outcome);
+    writeReceipt(ctx, outcome, ctx.target === "remote" ? { overwriteLive: true } : {});
   } catch (error) {
     if (error instanceof DeployError) {
       err(error.message);

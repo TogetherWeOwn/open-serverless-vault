@@ -22,9 +22,11 @@ import { fileURLToPath } from "node:url";
 
 import {
   canonicalToken,
+  collectMigratedClasses,
   DCODES,
   decideRollback,
   ensureD1,
+  excerpt,
   extractBookmark,
   generateRoot,
   generateSetupToken,
@@ -32,9 +34,14 @@ import {
   loadExpectedVersion,
   loadPrefix,
   loadPublishedSamples,
+  migrationTags,
   parseArgs,
+  protect,
+  readLatestReceipt,
+  readPreviousReceipt,
   stepHealth,
   stripJsonc,
+  tailExcerpt,
   validateDomain,
   validateRootFormat,
   validateSetupToken,
@@ -150,31 +157,64 @@ describe("validators", () => {
 
 describe("rollback gate", () => {
   const classes = ["AuthRequestHub", "ConnLease", "UserHub"];
-  it("allows when the deployed and previous class sets match", () => {
-    assert.deepEqual(decideRollback({ deployed: [...classes], target: [...classes] }), {
-      ok: true,
-    });
+  it("allows when the deployed and previous tag histories match", () => {
+    assert.deepEqual(
+      decideRollback({
+        deployedTags: ["v1", "v2"],
+        targetTags: ["v1", "v2"],
+        deployedClasses: [...classes],
+        targetClasses: [...classes],
+      }),
+      { ok: true },
+    );
   });
-  it("refuses across a class migration between the last two deploys", () => {
+  it("refuses when a migration tag was added between the last two deploys", () => {
     // Release N+1 added NewHub and deployed; rolling back now crosses it,
     // even though the config and the latest receipt agree with each other.
-    assert.deepEqual(decideRollback({ deployed: [...classes, "NewHub"], target: classes }), {
-      ok: false,
-      code: "D801",
-    });
-    assert.deepEqual(decideRollback({ deployed: [], target: classes }), {
-      ok: false,
-      code: "D801",
-    });
+    assert.deepEqual(
+      decideRollback({
+        deployedTags: ["v1", "v2"],
+        targetTags: ["v1"],
+        deployedClasses: [...classes, "NewHub"],
+        targetClasses: classes,
+      }),
+      { ok: false, code: "D801" },
+    );
   });
-  it("refuses with no deploy baseline", () => {
-    assert.deepEqual(decideRollback({ deployed: null, target: classes }), {
+  it("refuses on tag drift even when the class sets are identical", () => {
+    // A delete-plus-add (or rename) can leave the same class names while the
+    // migration history differs: tags — not names — decide.
+    assert.deepEqual(
+      decideRollback({
+        deployedTags: ["v1", "v2"],
+        targetTags: ["v1"],
+        deployedClasses: [...classes],
+        targetClasses: [...classes],
+      }),
+      { ok: false, code: "D801" },
+    );
+  });
+  it("refuses via the class backstop when tags match but classes differ", () => {
+    assert.deepEqual(
+      decideRollback({
+        deployedTags: ["v1"],
+        targetTags: ["v1"],
+        deployedClasses: [...classes, "NewHub"],
+        targetClasses: classes,
+      }),
+      { ok: false, code: "D801" },
+    );
+  });
+  it("fails closed when either migration history is unavailable", () => {
+    assert.deepEqual(decideRollback({ deployedTags: null, targetTags: ["v1"] }), {
       ok: false,
       code: "D803",
     });
-  });
-  it("refuses with no earlier release to return to", () => {
-    assert.deepEqual(decideRollback({ deployed: [...classes], target: null }), {
+    assert.deepEqual(decideRollback({ deployedTags: ["v1"], targetTags: null }), {
+      ok: false,
+      code: "D803",
+    });
+    assert.deepEqual(decideRollback({ deployedTags: ["v1"] }), {
       ok: false,
       code: "D803",
     });
@@ -183,6 +223,49 @@ describe("rollback gate", () => {
     assert.equal(extractBookmark('{"bookmark":"b1"}'), "b1");
     assert.equal(extractBookmark('{"bookmark_id":"b2"}'), "b2");
     assert.equal(extractBookmark("not json"), null);
+  });
+});
+
+describe("migration tags and classes", () => {
+  it("records the ordered tag list, skipping malformed entries", () => {
+    assert.deepEqual(migrationTags({ migrations: [{ tag: "v1" }, { tag: "v2" }] }), ["v1", "v2"]);
+    assert.deepEqual(migrationTags({ migrations: [{ tag: "v1" }, {}, { tag: 7 }] }), ["v1"]);
+    assert.deepEqual(migrationTags({}), []);
+    assert.deepEqual(migrationTags(null), []);
+  });
+  it("collects classes from every migration kind", () => {
+    const collected = collectMigratedClasses({
+      migrations: [
+        {
+          tag: "v2",
+          new_classes: ["PlainHub"],
+          new_sqlite_classes: ["UserHub"],
+          renamed_classes: [{ from: "OldHub", to: "NewHub" }],
+          deleted_classes: ["GoneHub"],
+        },
+      ],
+    });
+    assert.ok(collected.has("PlainHub"), "new_classes covered");
+    assert.ok(collected.has("UserHub"), "new_sqlite_classes covered");
+    assert.ok(collected.has("NewHub"), "rename target covered");
+    assert.ok(!collected.has("OldHub"), "rename source is not a live class");
+    assert.ok(!collected.has("GoneHub"), "deleted classes are not live classes");
+  });
+});
+
+describe("scrub-then-truncate", () => {
+  it("never leaks a secret split by truncation", () => {
+    const secret = "s3cret-VALUE-0123456789abcdef";
+    protect(secret);
+    // Cutting the raw text first would leave "s3cret-VA" unredacted.
+    const cut = excerpt(`prefix ${secret} suffix`, 30);
+    assert.ok(!cut.includes(secret.slice(0, 10)), `leaked prefix in: ${cut}`);
+    assert.match(cut, /\[redacted\]/);
+    // Even when truncation cuts into the marker itself, no secret remains.
+    const tiny = excerpt(`prefix ${secret} suffix`, 14);
+    assert.ok(!tiny.includes(secret.slice(0, 10)), `leaked prefix in: ${tiny}`);
+    const tail = tailExcerpt(`line1\nline2 ${secret} end`, 1, 20);
+    assert.ok(!tail.includes(secret.slice(0, 10)), `leaked prefix in: ${tail}`);
   });
 });
 
@@ -254,6 +337,10 @@ function makeStub(dir, { echoSecrets = false, failSecretPut = false } = {}) {
 }
 
 function runDeploy(fixture, stub, cliArgs, env = {}, stdin = null) {
+  // The Actions summary is part of CI output (R6 N4): point it at a temp
+  // file so the canary tests can prove no secret reaches it either.
+  const summaryFile = join(fixture, "step-summary.md");
+  if (!existsSync(summaryFile)) writeFileSync(summaryFile, "");
   return spawnSync("node", [DEPLOY, ...cliArgs, "--app-dir", fixture], {
     encoding: "utf8",
     input: stdin,
@@ -262,11 +349,29 @@ function runDeploy(fixture, stub, cliArgs, env = {}, stdin = null) {
       CI: "",
       ENV: "",
       ADMIN_SETUP_TOKEN: "",
-      GITHUB_STEP_SUMMARY: "",
+      GITHUB_STEP_SUMMARY: summaryFile,
       WRANGLER_BIN: stub,
       ...env,
     },
   });
+}
+
+/** Piped and generated values must reach neither the console nor the summary. */
+function assertNoLeak(fixture, output, secrets) {
+  const summary = readFileSync(join(fixture, "step-summary.md"), "utf8");
+  for (const secret of secrets.filter(Boolean)) {
+    assert.ok(!output.includes(secret), "secret value leaked to console output");
+    assert.ok(!summary.includes(secret), "secret value leaked to the Actions summary");
+  }
+  return summary;
+}
+
+function writeReceiptFile(fixture, target, name, receipt) {
+  mkdirSync(join(fixture, ".deploy", "receipts"), { recursive: true });
+  writeFileSync(
+    join(fixture, ".deploy", "receipts", `${name}-${target}.json`),
+    JSON.stringify({ target, ...receipt }),
+  );
 }
 
 describe("local rehearsal", () => {
@@ -305,24 +410,23 @@ describe("local rehearsal", () => {
       assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
       const output = `${result.stdout}\n${result.stderr}`;
       assert.match(output, /Deploy complete/);
-      // The canary token never appears, even though the stub echoed
-      // secret material back at us.
-      assert.ok(!output.includes(CANARY_TOKEN), "canary token leaked");
       const devVars = readFileSync(join(fixture, ".dev.vars"), "utf8");
       const generated = devVars.split("\n").filter((l) => l.includes("="));
       assert.ok(generated.length >= 4, "expected generated secrets in .dev.vars");
-      for (const line of generated) {
-        const value = line.split("=").slice(1).join("=");
-        if (value)
-          assert.ok(!output.includes(value), `generated value leaked: ${line.split("=")[0]}`);
-      }
+      // The canary token and every generated value stay out of the console
+      // and the Actions summary, even though the stub echoed secret
+      // material back at us.
+      const values = generated.map((l) => l.split("=").slice(1).join("="));
+      const summary = assertNoLeak(fixture, output, [CANARY_TOKEN, ...values]);
       // Secret names are fine to print; values are not.
       assert.match(output, /JWT_KEY_WRAP: generated/);
+      assert.match(summary, /secret names only/);
       const receipt = JSON.parse(
-        readFileSync(join(fixture, ".deploy", "receipts", "latest.json"), "utf8"),
+        readFileSync(join(fixture, ".deploy", "receipts", "latest-local.json"), "utf8"),
       );
       assert.equal(receipt.outcome, "success");
       assert.equal(receipt.target, "local");
+      assert.deepEqual(receipt.migrationTags, ["v1"]);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
@@ -346,21 +450,22 @@ describe("local rehearsal", () => {
     }
   });
 
-  it("rollback refuses when the last deploy crossed a class migration", () => {
+  it("rollback refuses when the last deploy crossed a migration", () => {
     const fixture = makeFixture();
     try {
       const stub = makeStub(fixture);
-      mkdirSync(join(fixture, ".deploy", "receipts"), { recursive: true });
-      // previous release {A,B}, latest release added NewHub: any rollback
-      // now would cross that migration, even though the config matches latest.
-      writeFileSync(
-        join(fixture, ".deploy", "receipts", "previous.json"),
-        JSON.stringify({ at: "t0", target: "local", doClasses: ["UserHub"] }),
-      );
-      writeFileSync(
-        join(fixture, ".deploy", "receipts", "latest.json"),
-        JSON.stringify({ at: "t1", target: "local", doClasses: ["NewHub", "UserHub"] }),
-      );
+      // previous release [v1], latest release added the v2 migration: any
+      // rollback now would cross it, even though the config matches latest.
+      writeReceiptFile(fixture, "local", "previous", {
+        at: "t0",
+        migrationTags: ["v1"],
+        doClasses: ["UserHub"],
+      });
+      writeReceiptFile(fixture, "local", "latest", {
+        at: "t1",
+        migrationTags: ["v1", "v2"],
+        doClasses: ["NewHub", "UserHub"],
+      });
       const refused = runDeploy(fixture, stub, ["--rollback"]);
       assert.notEqual(refused.status, 0);
       assert.match(`${refused.stdout}\n${refused.stderr}`, /D801/);
@@ -369,22 +474,101 @@ describe("local rehearsal", () => {
     }
   });
 
-  it("rollback proceeds when the last deploy added no classes", () => {
+  it("rollback proceeds when the last deploy added no migration", () => {
     const fixture = makeFixture();
     try {
       const stub = makeStub(fixture);
-      mkdirSync(join(fixture, ".deploy", "receipts"), { recursive: true });
       const receipt = {
         at: "t",
-        target: "local",
+        migrationTags: ["v1"],
         doClasses: ["AuthRequestHub", "ConnLease", "UserHub"],
         bookmark: "b1",
       };
-      writeFileSync(join(fixture, ".deploy", "receipts", "previous.json"), JSON.stringify(receipt));
-      writeFileSync(join(fixture, ".deploy", "receipts", "latest.json"), JSON.stringify(receipt));
+      writeReceiptFile(fixture, "local", "previous", receipt);
+      writeReceiptFile(fixture, "local", "latest", receipt);
       const allowed = runDeploy(fixture, stub, ["--rollback"]);
       assert.equal(allowed.status, 0, `${allowed.stdout}\n${allowed.stderr}`);
       assert.match(allowed.stdout, /would run `wrangler rollback`/);
+      // A local rehearsal rolls back nothing, so the baseline is untouched.
+      assert.deepEqual(readLatestReceipt(fixture, "local").migrationTags, ["v1"]);
+      assert.ok(readPreviousReceipt(fixture, "local"));
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it("a local rehearsal never moves the remote rollback baseline", () => {
+    const fixture = makeFixture();
+    try {
+      const stub = makeStub(fixture);
+      // Remote baseline refuses: latest crossed v2, previous predates it.
+      writeReceiptFile(fixture, "remote", "previous", {
+        at: "t0",
+        migrationTags: ["v1"],
+        doClasses: ["UserHub"],
+      });
+      writeReceiptFile(fixture, "remote", "latest", {
+        at: "t1",
+        migrationTags: ["v1", "v2"],
+        doClasses: ["NewHub", "UserHub"],
+      });
+      const beforeLatest = readFileSync(
+        join(fixture, ".deploy", "receipts", "latest-remote.json"),
+        "utf8",
+      );
+      const beforePrevious = readFileSync(
+        join(fixture, ".deploy", "receipts", "previous-remote.json"),
+        "utf8",
+      );
+      // A full local rehearsal of the same code succeeds on its own baseline…
+      const rehearsed = runDeploy(fixture, stub, [], { ADMIN_SETUP_TOKEN: CANARY_TOKEN });
+      assert.equal(rehearsed.status, 0, `${rehearsed.stdout}\n${rehearsed.stderr}`);
+      assert.ok(existsSync(join(fixture, ".deploy", "receipts", "latest-local.json")));
+      assert.ok(
+        !existsSync(join(fixture, ".deploy", "receipts", "latest.json")),
+        "targets must not share one baseline file",
+      );
+      // …while the remote baseline is byte-identical and still refuses.
+      assert.equal(
+        readFileSync(join(fixture, ".deploy", "receipts", "latest-remote.json"), "utf8"),
+        beforeLatest,
+      );
+      assert.equal(
+        readFileSync(join(fixture, ".deploy", "receipts", "previous-remote.json"), "utf8"),
+        beforePrevious,
+      );
+      const refused = runDeploy(fixture, stub, ["--rollback", "--target", "remote"]);
+      assert.notEqual(refused.status, 0);
+      assert.match(`${refused.stdout}\n${refused.stderr}`, /D801/);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it("a repeated rollback fails closed once older history is gone", () => {
+    const fixture = makeFixture();
+    try {
+      const stub = makeStub(fixture);
+      const receipt = {
+        at: "t",
+        migrationTags: ["v1"],
+        doClasses: ["AuthRequestHub", "ConnLease", "UserHub"],
+        bookmark: "b1",
+      };
+      writeReceiptFile(fixture, "remote", "previous", receipt);
+      writeReceiptFile(fixture, "remote", "latest", receipt);
+      // First rollback: same tags, allowed; the live baseline becomes the
+      // target and the older history is dropped.
+      const first = runDeploy(fixture, stub, ["--rollback", "--target", "remote"]);
+      assert.equal(first.status, 0, `${first.stdout}\n${first.stderr}`);
+      assert.match(`${first.stdout}\n${first.stderr}`, /Rollback complete/);
+      assert.equal(readLatestReceipt(fixture, "remote").outcome, "rollback");
+      assert.deepEqual(readLatestReceipt(fixture, "remote").migrationTags, ["v1"]);
+      assert.equal(readPreviousReceipt(fixture, "remote"), null);
+      // Second rollback: one version further back is unverifiable — refuse.
+      const second = runDeploy(fixture, stub, ["--rollback", "--target", "remote"]);
+      assert.notEqual(second.status, 0);
+      assert.match(`${second.stdout}\n${second.stderr}`, /D803/);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
@@ -418,14 +602,13 @@ describe("local rehearsal", () => {
     const fixture = makeFixture();
     try {
       const stub = makeStub(fixture);
-      mkdirSync(join(fixture, ".deploy", "receipts"), { recursive: true });
       const good = {
         at: "t0",
-        target: "local",
         outcome: "success",
+        migrationTags: ["v1"],
         doClasses: ["AuthRequestHub", "ConnLease", "UserHub"],
       };
-      writeFileSync(join(fixture, ".deploy", "receipts", "latest.json"), JSON.stringify(good));
+      writeReceiptFile(fixture, "local", "latest", good);
       // Break validation (bad DOMAIN) so the full run fails at step 1.
       const configPath = join(fixture, "wrangler.jsonc");
       writeFileSync(
@@ -435,7 +618,7 @@ describe("local rehearsal", () => {
       const failed = runDeploy(fixture, stub, []);
       assert.notEqual(failed.status, 0);
       assert.equal(
-        JSON.parse(readFileSync(join(fixture, ".deploy", "receipts", "latest.json"), "utf8"))
+        JSON.parse(readFileSync(join(fixture, ".deploy", "receipts", "latest-local.json"), "utf8"))
           .outcome,
         "success",
         "failed run must not overwrite the rollback baseline",
@@ -496,7 +679,7 @@ describe("local rehearsal", () => {
 });
 
 describe("remote rehearsal", () => {
-  it("runs steps 1-6 against the stub, scrubs echoed secrets, then maps health failure to D701", () => {
+  it("marks a health-failed deploy live-unhealthy and gates rollback on it", () => {
     const fixture = makeFixture();
     try {
       // Remote runs need an https DOMAIN and provisioned RL namespaces.
@@ -508,6 +691,12 @@ describe("remote rehearsal", () => {
           "https://osv-test.invalid",
         ),
       );
+      // An older remote release predating the v1 migration.
+      writeReceiptFile(fixture, "remote", "previous", {
+        at: "t0",
+        migrationTags: ["v0"],
+        doClasses: ["UserHub"],
+      });
       const stub = makeStub(fixture, { echoSecrets: true });
       const result = runDeploy(
         fixture,
@@ -527,16 +716,18 @@ describe("remote rehearsal", () => {
       const output = `${result.stdout}\n${result.stderr}`;
       assert.notEqual(result.status, 0, output);
       assert.match(output, /D701/, output);
-      // The stub echoed every piped secret back; none may reach output.
-      assert.ok(!output.includes(CANARY_TOKEN), "canary token leaked");
+      // The stub echoed every piped secret back; none may reach the
+      // console or the Actions summary.
+      assertNoLeak(fixture, output, [CANARY_TOKEN]);
       assert.match(output, /Time Travel bookmark: stub-bookmark-1/);
       assert.match(output, /Deploy complete|D701/);
-      // A failed run leaves a diagnostic file but must not invent a
-      // rollback baseline: latest.json is only ever a successful deploy.
-      assert.ok(
-        !existsSync(join(fixture, ".deploy", "receipts", "latest.json")),
-        "failed run must not write latest.json",
-      );
+      // Step 6 succeeded, so this code is live despite the failed health
+      // check: the baseline moves to deployed-unhealthy, and a diagnostic
+      // file records the failure.
+      const live = readLatestReceipt(fixture, "remote");
+      assert.equal(live.outcome, "deployed-unhealthy");
+      assert.deepEqual(live.migrationTags, ["v1"]);
+      assert.equal(live.bookmark, "stub-bookmark-1");
       const names = readdirSync(join(fixture, ".deploy", "receipts"));
       const failed = names.find((n) => n.endsWith("-failed.json"));
       assert.ok(failed, "failed run leaves a diagnostic receipt file");
@@ -545,6 +736,10 @@ describe("remote rehearsal", () => {
       );
       assert.equal(receipt.outcome, "failed");
       assert.equal(receipt.bookmark, "stub-bookmark-1");
+      // Rollback is gated on the unhealthy live baseline (v1 vs v0): refuse.
+      const refused = runDeploy(fixture, stub, ["--rollback", "--target", "remote"]);
+      assert.notEqual(refused.status, 0);
+      assert.match(`${refused.stdout}\n${refused.stderr}`, /D801/);
       // Step 2 pinned the stub-created D1 id into the overlay for the later steps.
       const overlay = JSON.parse(
         readFileSync(join(fixture, ".deploy", "wrangler.overlay.json"), "utf8"),
@@ -611,8 +806,7 @@ describe("canonical-token scrubbing", () => {
       const result = runDeploy(fixture, stub, [], { ADMIN_SETUP_TOKEN: raw });
       const output = `${result.stdout}\n${result.stderr}`;
       assert.equal(result.status, 0, output);
-      assert.ok(!output.includes("0123456789ABCDEFGHJK"), "canonical token leaked");
-      assert.ok(!output.includes(raw), "raw token leaked");
+      assertNoLeak(fixture, output, [raw, "0123456789ABCDEFGHJK"]);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }

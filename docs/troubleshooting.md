@@ -25,7 +25,7 @@ plus the restore and rotation runbooks.
 | OSV-D202 | 2        | rate-limit namespaces still unprovisioned                     | Provision the RL namespaces and re-run with `--set-ratelimit RL_GLOBAL=<id> --set-ratelimit RL_CLIENT=<id>` (`docs/deploy.md`).                                                              |
 | OSV-D301 | 3        | `wrangler secret list` failed                                 | Check authentication and token scopes (secret read), then re-run; nothing was changed.                                                                                                       |
 | OSV-D302 | 3        | `wrangler secret put` failed                                  | Check token scopes (secret write) and re-run; present secrets were kept, absent ones retried.                                                                                                |
-| OSV-D304 | 3        | setup-token generation refused: CI is set                     | The Actions path never generates a token. Enter it as the masked `ADMIN_SETUP_TOKEN` repo secret.                                                                                            |
+| OSV-D304 | 3        | setup-token generation refused: CI is set                     | The Actions path never generates a token. Enter it as the masked `ADMIN_SETUP_TOKEN` environment secret (on the `production` environment).                                                   |
 | OSV-D305 | 3        | setup-token display refused: stdout is not a terminal         | Run on an interactive terminal, pipe a token on stdin, or use `admin:recover`.                                                                                                               |
 | OSV-D306 | 3        | setup token absent and cannot be generated here               | Provide it (interactive terminal, piped stdin, or the masked `ADMIN_SETUP_TOKEN` secret).                                                                                                    |
 | OSV-D401 | 4        | remote schema version unreadable                              | Check D1/token scopes and re-run; nothing was migrated.                                                                                                                                      |
@@ -48,12 +48,16 @@ plus the restore and rotation runbooks.
 ## Rollback runbook
 
 Prefer rolling **forward** with a fix. Roll back only the Worker code, and
-only when the last deploy added no Durable Object classes —
-the tool compares the latest successful receipt against the previous one
-(`.deploy/receipts/latest.json` vs `previous.json`) and refuses
-with OSV-D801 otherwise. Only successful deploys move this baseline;
-failed runs leave a timestamped diagnostic file and keep the last good
-receipt. D1 is **never** rolled back; data recovery is the
+only when the last deploy added no Durable Object migration —
+the tool compares the live release's migration tags against the previous
+one (`.deploy/receipts/latest-<target>.json` vs `previous-<target>.json`)
+and refuses with OSV-D801 on any tag change, or OSV-D803 when the target
+history is unavailable. The baseline moves the moment step 6 succeeds
+(`deployed-unhealthy`), so a deploy that went live but failed health still
+gates rollback; failed runs leave a timestamped diagnostic file and keep
+the live baseline. After a rollback the tool records the rolled-back
+release as live and drops the older history, so a second rollback further
+back is refused. D1 is **never** rolled back; data recovery is the
 Time Travel restore below.
 
 Button path (Cloudflare dashboard), where available, mirrors the CLI:

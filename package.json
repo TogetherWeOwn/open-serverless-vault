@@ -21,7 +21,9 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "contract": "pnpm --filter @osv/contract contract",
-    "check": "node scripts/check-builder-independence.mjs && node scripts/check-supply-chain.mjs"
+    "check": "node scripts/check-builder-independence.mjs && node scripts/check-supply-chain.mjs",
+    "lint:arch": "node scripts/check-arch.mjs",
+    "lint:arch:test": "node --test scripts/check-arch.test.mjs",
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",

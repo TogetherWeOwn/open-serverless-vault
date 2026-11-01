@@ -26,3 +26,13 @@
 - `docs/ci.md` is the required-check list. Adding a check is one job in
   `.github/workflows/ci.yml` plus one ruleset entry; the `supply-chain` job rejects
   unpinned Actions, write permissions and `pull_request_target`.
+
+## Architecture lints
+
+- `pnpm lint:arch` (also the `arch-lints` CI workflow) enforces the module
+  boundary rules, the DB/storage scoping, the `withSession`/`BEGIN` bans and
+  the no-decrypt-path rule — see the header of `scripts/check-arch.mjs`.
+  Reviewed server-secret exceptions go in `scripts/arch-allowlist.json`.
+- `apps/server/src/http/route-inventory.ts` is the route auth-class inventory;
+  every served route must be listed there with its guard. The completeness
+  gate (`INVENTORY_STRICT`) flips true when authentication lands.

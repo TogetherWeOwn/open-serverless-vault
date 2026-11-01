@@ -139,6 +139,18 @@ jobs:
           path: ${{ runner.temp }}/contract
           retention-days: 14
 
+  parity:
+    # Parity matrix (parity/README.md): matrix.json schema, MATRIX.md regenerated
+    # in sync, and every feature ID cited by a test exists. Then the checker's tests.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm parity:check
+      - run: pnpm test:parity
+
   builder-independence:
     runs-on: ubuntu-latest
     steps:

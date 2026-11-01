@@ -2,7 +2,7 @@
   "name": "open-serverless-vault",
   "version": "0.0.0",
   "private": true,
-  "description": "A from-scratch, Bitwarden-compatible password manager on Cloudflare (AGPL-3.0-or-later).",
+  "description": "An independent password-manager server on Cloudflare Workers, compatible with the official Bitwarden apps (AGPL-3.0-or-later).",
   "license": "AGPL-3.0-or-later",
   "repository": {
     "type": "git",

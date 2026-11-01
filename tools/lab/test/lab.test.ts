@@ -208,7 +208,9 @@ describe("TLS front", () => {
       { stdio: "ignore" },
     );
     const upstream = createServer((req, res) => {
-      res.writeHead(req.url?.startsWith("/api/config?") ? 200 : 404, { "content-type": "application/json" });
+      res.writeHead(req.url?.startsWith("/api/config?") ? 200 : 404, {
+        "content-type": "application/json",
+      });
       res.end("{}");
     });
     await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", r));

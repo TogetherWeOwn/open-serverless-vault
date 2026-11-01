@@ -12,7 +12,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -22,13 +22,21 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const CHECKER = join(HERE, "check-arch.mjs");
 const SRC_PREFIX = "apps/server/src/";
 
-function runFixture(files, allowlist = { exceptions: [] }) {
+function runFixture(files, allowlist = { exceptions: [] }, symlinks = []) {
   const root = mkdtempSync(join(tmpdir(), "check-arch-"));
   try {
     for (const [rel, content] of Object.entries(files)) {
       const abs = join(root, rel);
       mkdirSync(dirname(abs), { recursive: true });
       writeFileSync(abs, content);
+    }
+    // symlinks: [[linkRel, targetStr]] — targetStr is stored verbatim, so
+    // "../db/write.ts" resolves relative to the link's directory, like a
+    // real checked-in symlink.
+    for (const [linkRel, targetStr] of symlinks) {
+      const abs = join(root, linkRel);
+      mkdirSync(dirname(abs), { recursive: true });
+      symlinkSync(targetStr, abs);
     }
     mkdirSync(join(root, "scripts"), { recursive: true });
     writeFileSync(join(root, "scripts", "arch-allowlist.json"), JSON.stringify(allowlist));
@@ -46,14 +54,14 @@ function runFixture(files, allowlist = { exceptions: [] }) {
   }
 }
 
-function expectFail(name, files, token, allowlist) {
-  const r = runFixture(files, allowlist);
+function expectFail(name, files, token, allowlist, symlinks) {
+  const r = runFixture(files, allowlist, symlinks);
   assert.equal(r.code, 1, `${name}: expected exit 1, got ${r.code}\n${r.out}`);
   assert.match(r.out, token, `${name}: expected ${token} in output\n${r.out}`);
 }
 
-function expectPass(name, files, allowlist) {
-  const r = runFixture(files, allowlist);
+function expectPass(name, files, allowlist, symlinks) {
+  const r = runFixture(files, allowlist, symlinks);
   assert.equal(r.code, 0, `${name}: expected exit 0, got ${r.code}\n${r.out}`);
   assert.match(r.out, /arch-lint OK/, `${name}: expected OK banner\n${r.out}`);
 }
@@ -234,5 +242,126 @@ test("allowlist entry with justification passes", () => {
         },
       ],
     },
+  );
+});
+
+// S3 round 2, item 1: shared top-level files cannot launder imports. A
+// runtime re-export in product.ts fails even though http/ may import
+// product.ts itself; type-only imports in shared files stay green.
+test("shared top-level file with runtime re-export fails", () => {
+  expectFail(
+    "shared-launder",
+    {
+      [`${SRC_PREFIX}product.ts`]: `export * from "./db/write";\n`,
+      [`${SRC_PREFIX}db/write.ts`]: `export const w = 1;\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `import { w } from "../product";\nconsole.log(w);\n`,
+    },
+    /src\/product is shared shell/,
+  );
+});
+
+test("shared top-level file with only type imports passes", () => {
+  expectPass("shared-type-only", {
+    [`${SRC_PREFIX}product.ts`]: `import type { W } from "./db/write";\nexport type P = W;\n`,
+    [`${SRC_PREFIX}db/write.ts`]: `export type W = number;\n`,
+    [`${SRC_PREFIX}http/a.ts`]: `import type { P } from "../product";\nconst a: P | null = null;\nconsole.log(a);\n`,
+  });
+});
+
+test("typeof import in global.d.ts stays exempt", () => {
+  expectPass("typeof-import", {
+    [`${SRC_PREFIX}global.d.ts`]: `declare namespace Cloudflare {\n  interface GlobalProps {\n    mainModule: typeof import("./index");\n  }\n}\n`,
+    [`${SRC_PREFIX}index.ts`]: `export const x = 1;\n`,
+  });
+});
+
+// S3 round 2, item 2: env.ts exemption is narrowed to the declaration
+// lines. A helper smuggling e.DB through the shared module still fails.
+test("env.ts helper smuggling DB fails", () => {
+  expectFail(
+    "env-getdb",
+    {
+      [`${SRC_PREFIX}env.ts`]: `export interface Env {\n  DB: D1Database;\n}\nexport const getDb = (e) => e.DB;\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `import { getDb } from "../env";\nconsole.log(getDb);\n`,
+    },
+    /\[no-direct-db\]/,
+  );
+});
+
+test("env.ts declaration lines stay green", () => {
+  expectPass("env-decl", {
+    [`${SRC_PREFIX}env.ts`]: `export interface Env {\n  DB: D1Database;\n  BLOBS: R2Bucket;\n}\n`,
+  });
+});
+
+// S3 round 2, item 3: require() is scanned like import.
+test("require of db/write from http fails", () => {
+  expectFail(
+    "require-boundary",
+    {
+      [`${SRC_PREFIX}db/write.ts`]: `export const w = 1;\n`,
+      [`${SRC_PREFIX}http/a.cjs`]: `const m = require("../db/write");\nconsole.log(m);\n`,
+    },
+    /http\/ must not import db\/write/,
+  );
+});
+
+// S3 round 2, item 4: dynamic import with a backtick literal is checked,
+// and computed arguments fail closed.
+test("dynamic import with backtick literal fails", () => {
+  expectFail(
+    "dynamic-backtick",
+    {
+      [`${SRC_PREFIX}db/write.ts`]: `export const w = 1;\n`,
+      [`${SRC_PREFIX}http/a.ts`]: "const m = await import(`../db/write`);\nconsole.log(m);\n",
+    },
+    /http\/ must not import db\/write/,
+  );
+});
+
+test("dynamic import with computed argument fails closed", () => {
+  expectFail(
+    "dynamic-computed",
+    {
+      [`${SRC_PREFIX}http/a.ts`]: `const p = "../db/";\nconst m = await import(p + "write");\nconsole.log(m);\n`,
+    },
+    /non-literal/,
+  );
+});
+
+test("dynamic import with template substitution fails closed", () => {
+  // Split so the fixture source contains a ${...} substitution without
+  // tripping noTemplateCurlyInString on this file.
+  const subst = "const m = await import(`../db/$" + '{"write"}`);\nconsole.log(m);\n';
+  expectFail(
+    "dynamic-template-subst",
+    {
+      [`${SRC_PREFIX}http/a.ts`]: subst,
+    },
+    /non-literal/,
+  );
+});
+
+test("require with non-literal argument fails closed", () => {
+  expectFail(
+    "require-computed",
+    {
+      [`${SRC_PREFIX}http/a.ts`]: `const m = require(name);\nconsole.log(m);\n`,
+    },
+    /non-literal/,
+  );
+});
+
+// S3 round 2, item 5: symlinks under src/ fail.
+test("symlink under src fails", () => {
+  expectFail(
+    "symlink",
+    {
+      [`${SRC_PREFIX}db/write.ts`]: `export const w = 1;\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `import { w } from "./link";\nconsole.log(w);\n`,
+    },
+    /symlink/,
+    undefined,
+    [[`${SRC_PREFIX}http/link.ts`, "../db/write.ts"]],
   );
 });

@@ -7,19 +7,28 @@
  *
  *  1. Import boundaries per module (the "must not" column of A1 §1.3).
  *     `import type` lines are exempt everywhere: they carry no runtime
- *     dependency. `src/workflows/*` follows the `jobs/` row (A1 puts
- *     Workflows under `jobs/`). Unknown directories under `src/` fail
- *     closed (no boundary row yet); top-level `src/*.ts` wiring files are
- *     importable at runtime only by the `<root>` shell or, for the shared
- *     shell modules (`env`, `product`, `global.d`), by anyone.
+ *     dependency, as is `typeof import("...")` (a type query, erased at
+ *     compile). Static `import`/`export ... from`, dynamic `import()`,
+ *     and `require()` are all scanned; backtick literals count the same
+ *     as quoted ones, and any `import()`/`require()` whose argument is
+ *     not a single string literal fails closed (esbuild may glob it).
+ *     `src/workflows/*` follows the `jobs/` row (A1 puts Workflows under
+ *     `jobs/`). Unknown directories under `src/` fail closed (no boundary
+ *     row yet); top-level `src/*.ts` wiring files are importable at
+ *     runtime only by the `<root>` shell or, for the shared shell modules
+ *     (`env`, `product`, `global.d`), by anyone — and those shared
+ *     modules may have no internal runtime imports or re-exports at all,
+ *     so they cannot launder a banned import. Any symlink under `src/`
+ *     is itself a violation (links bypass module resolution).
  *  2. No `DB` outside `src/db/` and no `BLOBS` outside `src/storage/`.
  *     The bare binding names are matched (not just `env.DB`), so
  *     destructuring (`const { DB } = c.env`) and bracket access
  *     (`env["DB"]`) cannot smuggle the binding in. This subsumes "no
  *     `env.DB.prepare`/`env.DB.batch` outside `db/`" and keeps `http/`
  *     from touching the database/storage bindings directly and `do/`
- *     away from D1 entirely. The single exemption is the `Env`
- *     declaration itself (`src/env.ts`).
+ *     away from D1 entirely. Only the `DB:`/`BLOBS:` declaration lines
+ *     in `src/env.ts` are exempt — the rest of that file is checked, so
+ *     a helper smuggling `e.DB` through the shared module still fails.
  *  3. No `withSession(` anywhere (no read replicas in v1).
  *  4. No `BEGIN` in `src/` (`batch()` is the only atomic unit).
  *  5. No presigned-URL issuance in `src/storage/`.
@@ -38,7 +47,7 @@
  * `scripts/check-arch.test.mjs` to lint fixture trees).
  */
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -128,6 +137,20 @@ const KNOWN_MODULES = new Set([
 // it is listed here so the rule is explicit, not because one is expected.
 const TOP_LEVEL_SHARED = new Set(["env", "product", "global.d"]);
 
+// Key of a top-level file for the shared-shell check: "env.ts" -> "env",
+// "global.d.ts" -> "global.d" (a naive extension strip would give "global").
+function topLevelKey(topRel) {
+  if (topRel.endsWith(".d.ts")) return `${topRel.slice(0, -".d.ts".length)}.d`;
+  const dot = topRel.lastIndexOf(".");
+  return dot === -1 ? topRel : topRel.slice(0, dot);
+}
+
+function isTopLevelSharedFile(absPath) {
+  const rel = relative(SRC, absPath).split(sep).join("/");
+  if (rel.includes("/")) return false;
+  return TOP_LEVEL_SHARED.has(topLevelKey(rel));
+}
+
 // Source extensions the Worker bundler (wrangler) will compile. Every one
 // of these is linted; an unlisted source file under src/ is itself a
 // violation (fail closed on extension tricks).
@@ -137,12 +160,21 @@ const SOURCE_EXT_RE = /\.(?:d\.ts|ts|mts|cts|tsx|jsx|js|mjs|cjs)$/;
 function listSourceFiles(dir) {
   const sources = [];
   const nonSources = [];
+  const symlinks = [];
   for (const entry of readdirSync(dir)) {
     const abs = join(dir, entry);
-    if (statSync(abs).isDirectory()) {
+    // lstat (not stat): a symlink to a banned module resolves through stat
+    // and reads straight through it, laundering the import. Any symlink
+    // under src/ is itself a violation — never followed.
+    if (lstatSync(abs).isSymbolicLink()) {
+      symlinks.push(abs);
+      continue;
+    }
+    if (lstatSync(abs).isDirectory()) {
       const sub = listSourceFiles(abs);
       sources.push(...sub.sources);
       nonSources.push(...sub.nonSources);
+      symlinks.push(...sub.symlinks);
     } else if (SOURCE_EXTS.some((ext) => entry.endsWith(ext))) {
       sources.push(abs);
     } else if (entry.includes(".")) {
@@ -151,13 +183,24 @@ function listSourceFiles(dir) {
       nonSources.push(abs);
     }
   }
-  return { sources, nonSources };
+  return { sources, nonSources, symlinks };
 }
 
-const IMPORT_RE = /^\s*import\s+(?!type\b)(?:[^'"]*?\sfrom\s+)?['"]([^'"]+)['"]/gm;
-const EXPORT_FROM_RE = /^\s*export\s+(?!type\b)[^'"]*?\sfrom\s+['"]([^'"]+)['"]/gm;
-// Bare dynamic imports: const m = await import("../db/write").
-const DYNAMIC_IMPORT_RE = /\bimport\s*\(\s*['"]([^'"]+)['"]/g;
+const IMPORT_RE = /^\s*import\s+(?!type\b)(?:[^'"`]*?\sfrom\s+)?['"`]([^'"`]+)['"`]/gm;
+const EXPORT_FROM_RE = /^\s*export\s+(?!type\b)[^'"`]*?\sfrom\s+['"`]([^'"`]+)['"`]/gm;
+// Bare dynamic imports: const m = await import("../db/write"). Backtick
+// literals count the same as quoted ones (esbuild treats a
+// no-substitution template as a string). `typeof import("...")` is a type
+// query (erased at compile) and is stripped before scanning, so it is
+// never a runtime dependency.
+const DYNAMIC_IMPORT_RE = /\bimport\s*\(\s*(['"`])((?:(?!\1|\\).|\\.)*?)\1\s*\)/g;
+const REQUIRE_RE = /\brequire\s*\(\s*(['"`])((?:(?!\1|\\).|\\.)*?)\1\s*\)/g;
+// Fail closed: import()/require() whose argument is not a single string
+// literal (a variable, concatenation, or template with substitutions).
+// esbuild turns concatenations into globs, so these may bundle anything.
+const DYNAMIC_NONLITERAL_RE = /\bimport\s*\((?!\s*['"`])/g;
+const REQUIRE_NONLITERAL_RE = /\brequire\s*\((?!\s*['"`])/g;
+const TYPEOF_IMPORT_RE = /typeof\s+import\s*\(/g;
 
 function resolveInternalTarget(fromFile, spec) {
   if (!spec.startsWith(".")) return null; // external package
@@ -166,7 +209,7 @@ function resolveInternalTarget(fromFile, spec) {
   if (rel === ".." || rel.startsWith("../")) return "<outside>";
   if (rel === "" || !rel.includes("/")) {
     // Sibling file at src/ top level, or the directory itself.
-    const top = rel === "" ? null : rel.replace(SOURCE_EXT_RE, "");
+    const top = rel === "" ? null : topLevelKey(rel);
     if (top === null) return "<root>";
     if (KNOWN_MODULES.has(top)) return top;
     // A top-level file: distinguishable so only <root> (and, for the
@@ -203,27 +246,30 @@ function targetAllowed(importerModule, target) {
   return false;
 }
 
-// The Env binding declaration is the one legitimate bare use of the
-// binding names; every other file outside the owning module is checked.
+// The Env binding declaration lines are the only legitimate bare uses of
+// the binding names in src/env.ts; every other line of that file (e.g. an
+// appended `export const getDb = (e) => e.DB` helper) is checked like any
+// other non-owning module, so the exemption cannot launder the bindings.
 function isEnvDecl(f) {
   return relative(ROOT, f).split(sep).join("/") === "apps/server/src/env.ts";
 }
+const ENV_DECL_LINE_RE = /^\s*(DB|BLOBS)\s*:/;
 
 // Grep rules: { id, where(files), pattern, message, allowlistedBy? }
 const GREP_RULES = [
   {
     id: "no-direct-db",
-    where: (f) => moduleOf(f) !== "db" && !isEnvDecl(f),
+    where: (f) => moduleOf(f) !== "db",
     pattern: /\bDB\b/,
     message:
-      'DB is only reachable from src/db/ (A1 §1.3: http/ must not touch env.DB; do/ must not read or write D1). Bare match is deliberate: destructuring (const { DB } = c.env) and env["DB"] cannot smuggle it in',
+      'DB is only reachable from src/db/ (A1 §1.3: http/ must not touch env.DB; do/ must not read or write D1). Bare match is deliberate: destructuring (const { DB } = c.env) and env["DB"] cannot smuggle it in. Only the `DB: ...` declaration lines in src/env.ts are exempt',
   },
   {
     id: "no-direct-blobs",
-    where: (f) => moduleOf(f) !== "storage" && !isEnvDecl(f),
+    where: (f) => moduleOf(f) !== "storage",
     pattern: /\bBLOBS\b/,
     message:
-      'BLOBS is only reachable from src/storage/ (A1 §1.3: http/ must not touch env.BLOBS directly). Bare match is deliberate: destructuring and env["BLOBS"] cannot smuggle it in',
+      'BLOBS is only reachable from src/storage/ (A1 §1.3: http/ must not touch env.BLOBS directly). Bare match is deliberate: destructuring and env["BLOBS"] cannot smuggle it in. Only the `BLOBS: ...` declaration lines in src/env.ts are exempt',
   },
   {
     id: "no-with-session",
@@ -314,7 +360,7 @@ function stripComments(src) {
 }
 
 function main() {
-  const { sources: files, nonSources } = listSourceFiles(SRC);
+  const { sources: files, nonSources, symlinks } = listSourceFiles(SRC);
   const allowlist = JSON.parse(readFileSync(ALLOWLIST_PATH, "utf8"));
 
   for (const abs of nonSources) {
@@ -324,17 +370,63 @@ function main() {
     );
   }
 
+  for (const abs of symlinks) {
+    const rel = relative(ROOT, abs).split(sep).join("/");
+    violations.push(
+      `${rel}: symlink under apps/server/src is banned: links bypass module resolution and can launder a banned import — inline the file instead`,
+    );
+  }
+
   for (const file of files) {
     const rel = relative(ROOT, file).split(sep).join("/");
     const mod = moduleOf(file);
-    const src = stripComments(readFileSync(file, "utf8"));
+    const raw = stripComments(readFileSync(file, "utf8"));
+    // `typeof import("...")` is a type query (erased at compile), not a
+    // runtime dependency — strip it before the import scan so ambient
+    // declarations like global.d.ts stay green.
+    const src = raw.replace(TYPEOF_IMPORT_RE, "typeof __typeImport__(");
 
     // 1. Import boundaries (runtime imports only; `import type` exempt).
+    // require() counts the same as import: wrangler bundles .cjs/.js too.
     const specs = new Set();
     for (const re of [IMPORT_RE, EXPORT_FROM_RE]) {
       for (const m of src.matchAll(re)) specs.add(m[1]);
     }
-    for (const m of src.matchAll(DYNAMIC_IMPORT_RE)) specs.add(m[1]);
+    for (const m of src.matchAll(DYNAMIC_IMPORT_RE)) {
+      const [quote, body] = [m[1], m[2]];
+      // A template with substitutions is not a string literal — esbuild
+      // may glob it. Fail closed below instead of boundary-checking it.
+      if (quote === "`" && body.includes("${")) {
+        violations.push(
+          `${rel}: dynamic import() with non-literal argument (\`${body}\`): the bundler may include any module — use a static string literal so the boundary lint can check it`,
+        );
+        continue;
+      }
+      specs.add(body);
+    }
+    for (const m of src.matchAll(REQUIRE_RE)) {
+      const [quote, body] = [m[1], m[2]];
+      if (quote === "`" && body.includes("${")) {
+        violations.push(
+          `${rel}: require() with non-literal argument (\`${body}\`): the bundler may include any module — use a static string literal so the boundary lint can check it`,
+        );
+        continue;
+      }
+      specs.add(body);
+    }
+    for (const _m of src.matchAll(DYNAMIC_NONLITERAL_RE)) {
+      violations.push(
+        `${rel}: dynamic import() with non-literal argument: the bundler may include any module — use a static string literal so the boundary lint can check it`,
+      );
+    }
+    for (const _m of src.matchAll(REQUIRE_NONLITERAL_RE)) {
+      violations.push(
+        `${rel}: require() with non-literal argument: the bundler may include any module — use a static string literal so the boundary lint can check it`,
+      );
+    }
+    const sharedKey = isTopLevelSharedFile(file)
+      ? topLevelKey(relative(SRC, file).split(sep).join("/"))
+      : null;
     for (const spec of specs) {
       const target = resolveInternalTarget(file, spec);
       if (target === null || target === "<outside>") {
@@ -343,6 +435,15 @@ function main() {
             `${rel}: imports outside apps/server/src (${spec}): the server app is self-contained`,
           );
         }
+        continue;
+      }
+      // Shared shell modules (env/product/global.d) are importable by
+      // anyone but may not themselves launder imports: no internal
+      // runtime imports or re-exports at all.
+      if (sharedKey !== null) {
+        violations.push(
+          `${rel}: src/${sharedKey} is shared shell: must not have internal runtime imports or re-exports (got ${target} via "${spec}"): keep wiring in the <root> shell instead (A1 §1.3)`,
+        );
         continue;
       }
       if (!targetAllowed(mod, target)) {
@@ -355,6 +456,15 @@ function main() {
     lines.forEach((line, i) => {
       for (const rule of GREP_RULES) {
         if (rule.where(file) && rule.pattern.test(line)) {
+          // Narrow env.ts exemption: only the `DB:`/`BLOBS:` declaration
+          // lines are exempt, the rest of the file is checked.
+          if (
+            (rule.id === "no-direct-db" || rule.id === "no-direct-blobs") &&
+            isEnvDecl(file) &&
+            ENV_DECL_LINE_RE.test(line)
+          ) {
+            continue;
+          }
           violations.push(`${rel}:${i + 1}: [${rule.id}] ${rule.message}`);
         }
       }

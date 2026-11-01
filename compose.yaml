@@ -12,9 +12,12 @@ services:
       dockerfile: docker/Dockerfile
     ports:
       # Loopback only: the lab clients and local dev reach it, nothing else.
-      # Overridable with PORT (the entrypoint listens on $PORT inside the
-      # container, so host and container ports move together).
+      # Overridable with PORT: the published mapping, the healthcheck and the
+      # entrypoint listener all follow it (compose interpolates the first two
+      # from the host env; `environment` forwards it into the container).
       - "127.0.0.1:${PORT:-8787}:${PORT:-8787}"
+    environment:
+      PORT: ${PORT:-8787}
     volumes:
       - osv-data:/data
     healthcheck:

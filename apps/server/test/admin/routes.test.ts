@@ -20,8 +20,10 @@ import type { Env } from "../../src/env";
 import { clearFallbackLimits } from "../../src/http/admission";
 import { applySqlScript } from "../migrations/harness";
 
-const DOMAIN = "vault.example";
-const ORIGIN = `https://${DOMAIN}`;
+const HOST = "vault.example";
+const ORIGIN = `https://${HOST}`;
+/** `DOMAIN` is always an origin URL (`parseDomainVar`, deploy check OSV-D106). */
+const DOMAIN = ORIGIN;
 const PASS = "correct horse battery staple extra words here";
 
 function b64url(bytes: Uint8Array): string {
@@ -647,12 +649,62 @@ describe("host comes from config, never the request (A-6, S9)", () => {
     const page = await app.request("https://evil.example/admin/login", {}, e);
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain(DOMAIN);
+    expect(html).toContain(HOST);
     expect(html).not.toContain("evil.example");
 
     const setup = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp());
     expect(setup.status).toBe(200);
   }, 30_000);
+});
+
+describe("Origin matches the origin parsed from DOMAIN", () => {
+  it.each([
+    ["https origin", "https://vault.example", "https://vault.example", "vault.example"],
+    [
+      "https origin with a subpath",
+      "https://example.com/vault",
+      "https://example.com",
+      "example.com",
+    ],
+    ["local dev", "http://localhost:8787", "http://localhost:8787", "localhost:8787"],
+  ])(
+    "%s: setup seals and pages name the host",
+    async (_name, domain, origin, host) => {
+      const e = testEnv({ DOMAIN: domain });
+      const page = await app.request(`${origin}/admin/setup`, {}, e);
+      expect(page.status).toBe(200);
+      const html = await page.text();
+      expect(html).toContain(host);
+      expect(html).not.toContain("unknown");
+
+      const setup = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp(), origin);
+      expect(setup.status).toBe(200);
+    },
+    30_000,
+  );
+
+  it.each([
+    ["scheme differs", "http://localhost:8787", "https://localhost:8787"],
+    ["port differs", "http://localhost:8787", "http://localhost:8788"],
+    ["path is not part of the origin", "https://example.com/vault", "https://example.com/vault"],
+    ["host differs", "https://example.com/vault", "https://vault.example"],
+  ])("%s: 403 origin before any counter", async (_name, domain, origin) => {
+    const e = testEnv({ DOMAIN: domain });
+    const res = await postSetup(app, e, { code: WRONG[0], passphrase: PASS }, freshIp(), origin);
+    expect(res.status).toBe(403);
+    expect(res.body).toMatchObject({ reason: "origin" });
+    expect(await failCount(db())).toBe(0);
+  });
+
+  it.each([
+    ["bare host", "vault.example"],
+    ["unset", undefined],
+  ])("invalid DOMAIN (%s) fails closed with 403 origin", async (_name, domain) => {
+    const e = testEnv({ DOMAIN: domain });
+    const res = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp(), ORIGIN);
+    expect(res.status).toBe(403);
+    expect(res.body).toMatchObject({ reason: "origin" });
+  });
 });
 
 describe("canary: the token and roots never appear in served output", () => {

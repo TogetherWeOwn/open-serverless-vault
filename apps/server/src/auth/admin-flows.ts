@@ -121,10 +121,14 @@ function unauthorized(c: Ctx): Response {
   return deny(c, 401, { error: "unauthorized" });
 }
 
-function configuredHost(env: Env): string | null {
-  const domain = (env.DOMAIN ?? "").trim().toLowerCase();
-  if (!domain || /[\s/]/.test(domain)) return null;
-  return domain;
+/**
+ * The host (with any non-default port) the admin pages name, from the
+ * configured origin. `siteOrigin` is the scheme, host and port parsed from
+ * `DOMAIN` by the `http/` layer, without the path prefix; null when `DOMAIN`
+ * is invalid, so every check below fails closed.
+ */
+function configuredHost(siteOrigin: string | null): string {
+  return siteOrigin === null ? "unknown" : new URL(siteOrigin).host;
 }
 
 /**
@@ -135,12 +139,11 @@ function configuredHost(env: Env): string | null {
  * copy with reason `csrf`, and only a present-but-wrong Origin answers S9
  * with reason `origin` (A-6).
  */
-function admissionPrechecks(c: Ctx, env: Env): Response | null {
-  const host = configuredHost(env);
-  if (!host) return forbidden(c, "origin");
+function admissionPrechecks(c: Ctx, siteOrigin: string | null): Response | null {
+  if (!siteOrigin) return forbidden(c, "origin");
   const origin = c.req.header("Origin");
   if (!origin) return forbidden(c, "csrf");
-  if (origin !== `https://${host}`) return forbidden(c, "origin");
+  if (origin !== siteOrigin) return forbidden(c, "origin");
   const sfs = c.req.header("Sec-Fetch-Site");
   if (sfs && sfs !== "same-origin") return forbidden(c, "csrf");
   const ct = c.req.header("Content-Type") ?? "";
@@ -197,8 +200,12 @@ interface SetupPost {
   confirm?: unknown;
 }
 
-export async function handleSetupPost(c: Ctx, env: Env): Promise<Response> {
-  const precheck = admissionPrechecks(c, env);
+export async function handleSetupPost(
+  c: Ctx,
+  env: Env,
+  siteOrigin: string | null,
+): Promise<Response> {
+  const precheck = admissionPrechecks(c, siteOrigin);
   if (precheck) return precheck;
 
   const prefix = requestPrefix(c);
@@ -359,8 +366,12 @@ export async function handleSetupPost(c: Ctx, env: Env): Promise<Response> {
   return c.json({ ok: true }, 200, adminHeaders());
 }
 
-export async function handleLoginPost(c: Ctx, env: Env): Promise<Response> {
-  const precheck = admissionPrechecks(c, env);
+export async function handleLoginPost(
+  c: Ctx,
+  env: Env,
+  siteOrigin: string | null,
+): Promise<Response> {
+  const precheck = admissionPrechecks(c, siteOrigin);
   if (precheck) return precheck;
 
   const prefix = requestPrefix(c);
@@ -503,7 +514,11 @@ export async function handleLoginPost(c: Ctx, env: Env): Promise<Response> {
   );
 }
 
-export async function handleSetupGet(c: Ctx, env: Env): Promise<Response> {
+export async function handleSetupGet(
+  c: Ctx,
+  env: Env,
+  siteOrigin: string | null,
+): Promise<Response> {
   const rl = await checkClassLimits(
     { global: env.RL_GLOBAL, client: env.RL_CLIENT },
     "admin-setup",
@@ -531,10 +546,14 @@ export async function handleSetupGet(c: Ctx, env: Env): Promise<Response> {
   } else if (admin.setupBurned) {
     return bare404(c);
   }
-  return c.html(setupPage(configuredHost(env) ?? "unknown"), 200, adminHeaders());
+  return c.html(setupPage(configuredHost(siteOrigin)), 200, adminHeaders());
 }
 
-export async function handleLoginGet(c: Ctx, env: Env): Promise<Response> {
+export async function handleLoginGet(
+  c: Ctx,
+  env: Env,
+  siteOrigin: string | null,
+): Promise<Response> {
   const rl = await checkClassLimits(
     { global: env.RL_GLOBAL, client: env.RL_CLIENT },
     "admin-login",
@@ -546,7 +565,7 @@ export async function handleLoginGet(c: Ctx, env: Env): Promise<Response> {
     return deny(c, 429, { error: "rate_limited" }, { "Retry-After": String(rl.retryAfterS) });
   }
   const admin = await readAdminState(env);
-  const host = configuredHost(env) ?? "unknown";
+  const host = configuredHost(siteOrigin);
   if (!admin || admin.state === "unsealed") {
     return c.html(notSetUpPage(host), 200, adminHeaders());
   }
@@ -556,13 +575,17 @@ export async function handleLoginGet(c: Ctx, env: Env): Promise<Response> {
   return c.html(loginPage(host), 200, adminHeaders());
 }
 
-export async function handleAdminGet(c: Ctx, env: Env): Promise<Response> {
+export async function handleAdminGet(
+  c: Ctx,
+  env: Env,
+  siteOrigin: string | null,
+): Promise<Response> {
   // The admission guard already refused anonymous callers with the same 401;
   // this re-check keeps the handler safe on its own and never reveals the
   // shell without a live session.
   const session = await liveSession(c, env);
   if (!session) return unauthorized(c);
-  return c.html(diagnosticsPage(configuredHost(env) ?? "unknown"), 200, adminHeaders());
+  return c.html(diagnosticsPage(configuredHost(siteOrigin)), 200, adminHeaders());
 }
 
 export async function handleSessionGet(c: Ctx, env: Env): Promise<Response> {
@@ -583,10 +606,14 @@ export async function handleSessionGet(c: Ctx, env: Env): Promise<Response> {
   );
 }
 
-export async function handleKeepalivePost(c: Ctx, env: Env): Promise<Response> {
+export async function handleKeepalivePost(
+  c: Ctx,
+  env: Env,
+  siteOrigin: string | null,
+): Promise<Response> {
   const session = await liveSession(c, env);
   if (!session) return unauthorized(c);
-  const precheck = admissionPrechecks(c, env);
+  const precheck = admissionPrechecks(c, siteOrigin);
   if (precheck) return precheck;
   if (!checkCsrf(c, session)) return forbidden(c, "csrf");
   const secret = parseSessionCookie(c.req.header("Cookie"));
@@ -610,10 +637,14 @@ export async function handleKeepalivePost(c: Ctx, env: Env): Promise<Response> {
   );
 }
 
-export async function handleSignoutPost(c: Ctx, env: Env): Promise<Response> {
+export async function handleSignoutPost(
+  c: Ctx,
+  env: Env,
+  siteOrigin: string | null,
+): Promise<Response> {
   const session = await liveSession(c, env);
   if (!session) return unauthorized(c);
-  const precheck = admissionPrechecks(c, env);
+  const precheck = admissionPrechecks(c, siteOrigin);
   if (precheck) return precheck;
   if (!checkCsrf(c, session)) return forbidden(c, "csrf");
   const secret = parseSessionCookie(c.req.header("Cookie"));

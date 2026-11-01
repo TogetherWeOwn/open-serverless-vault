@@ -12,6 +12,18 @@ useDefault = true
 # positive, so they are allow-listed here. Real migrations, app code, and config
 # are still fully scanned.
 
-[allowlist]
+[[allowlists]]
 description = "deterministic synthetic migration fixtures, fake by construction"
 paths = ['''apps/server/test/migrations/fixtures/v[0-9]+\.sql''']
+
+# Historical synthetic setup-token literal (`ABCD1234EFGH5678JKMN`, a sequential
+# fake) committed in the superseded PR-branch commit 450a2c6
+# (apps/server/test/admin/diagnostics.test.ts:112). The live test generates its
+# token at runtime, so no current tree contains the literal; the blob persists
+# only in that dead commit, which cannot be edited without rewriting the
+# reviewed SHAs. Scoped to that commit SHA only (criteria are ORed, so no path
+# or regex is added here): every other commit — past and future — is fully
+# scanned, and reintroducing the literal in new code would flag again.
+[[allowlists]]
+description = "superseded-commit synthetic test token, history only"
+commits = ['''450a2c69f826ce315f504311279dfa1e74f09d8e''']

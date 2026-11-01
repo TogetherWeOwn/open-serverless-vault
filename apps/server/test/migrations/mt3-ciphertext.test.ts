@@ -11,7 +11,7 @@
  * with zero test changes.
  */
 import { describe, expect, it } from "vitest";
-import { ENCRYPTED_COLUMNS } from "./fixtures";
+import { ENCRYPTED_COLUMN_EXCLUSIONS, ENCRYPTED_COLUMNS } from "./fixtures";
 import {
   applyMigrations,
   applySqlScript,
@@ -22,7 +22,22 @@ import {
   MIGRATION_FILES,
   snapshotEncryptedTables,
   tableInfo,
+  tableNames,
 } from "./harness";
+
+/**
+ * Name shapes that mean "ciphertext or secret" by convention. A later feature
+ * migration that adds such a column must register it in ENCRYPTED_COLUMNS
+ * (or justify an ENCRYPTED_COLUMN_EXCLUSIONS entry) or this test goes red.
+ */
+const SENSITIVE_NAME_RULES: Array<(column: string) => boolean> = [
+  (c) => c.endsWith("_wrapped"),
+  (c) => c.endsWith("_hash"),
+  (c) => c.endsWith("_salt"),
+  (c) => c.endsWith("_jwk"),
+  (c) => c === "akey",
+  (c) => c === "push_token",
+];
 
 describe("MT-3 ciphertext preservation", () => {
   it("every registry column exists in the current schema", async () => {
@@ -37,6 +52,23 @@ describe("MT-3 ciphertext preservation", () => {
         `registry column ${col} exists`,
       ).toBe(true);
     }
+  });
+
+  it("no sensitive-looking column escapes the registry (completeness)", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES);
+    const unregistered: string[] = [];
+    for (const table of await tableNames(db)) {
+      for (const col of await tableInfo(db, table)) {
+        const qualified = `${table}.${col.name}`;
+        if (!SENSITIVE_NAME_RULES.some((rule) => rule(col.name))) continue;
+        if (ENCRYPTED_COLUMNS.includes(qualified)) continue;
+        if (ENCRYPTED_COLUMN_EXCLUSIONS.includes(qualified)) continue;
+        unregistered.push(qualified);
+      }
+    }
+    expect(unregistered).toEqual([]);
   });
 
   it("fixture ciphertext survives every migration after its version, byte-identical", async () => {

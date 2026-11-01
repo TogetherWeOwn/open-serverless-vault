@@ -18,7 +18,7 @@
 
 CREATE TABLE users (
   id TEXT PRIMARY KEY,
-  email TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL UNIQUE CHECK (email = lower(email)),
   email_verified INTEGER NOT NULL DEFAULT 0 CHECK (email_verified IN (0, 1)),
   name TEXT NULL,
   enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
@@ -32,7 +32,7 @@ CREATE TABLE users (
   kdf_memory INTEGER NULL,
   kdf_parallelism INTEGER NULL,
   akey TEXT NULL,
-  key_id TEXT NULL CHECK (key_id IS NULL OR (length(key_id) = 32 AND key_id GLOB '[0-9a-f]*')),
+  key_id TEXT NULL CHECK (key_id IS NULL OR (length(key_id) = 32 AND key_id NOT GLOB '*[^0-9a-f]*')),
   public_key TEXT NULL,
   private_key_wrapped TEXT NULL,
   security_stamp TEXT NULL,
@@ -143,14 +143,15 @@ CREATE TABLE admin_sessions (
 ) STRICT;
 
 CREATE TABLE server_keys (
-  kid TEXT PRIMARY KEY,
+  kid TEXT PRIMARY KEY CHECK (length(kid) = 16 AND kid NOT GLOB '*[^0-9a-f]*'),
   alg TEXT NOT NULL CHECK (alg = 'RS256'),
   public_jwk TEXT NOT NULL,
   private_wrapped TEXT NOT NULL,
   wrap_kid TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   retired_at INTEGER NULL,
-  revoked_at INTEGER NULL
+  revoked_at INTEGER NULL,
+  CHECK (revoked_at IS NULL OR retired_at IS NOT NULL)
 ) STRICT;
 
 -- At most one active signing key; a losing racer re-reads (ADR-008 8.4.1).

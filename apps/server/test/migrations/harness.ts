@@ -9,7 +9,7 @@ import { env } from "cloudflare:test";
 import migration0001 from "../../migrations/0001_initial.sql?raw";
 import manifestJson from "../../migrations/manifest.json";
 import releasesJson from "../../migrations/releases.json";
-import snapshotSql from "../../migrations/schema.snapshot.sql?raw";
+import snapshotSql from "../../schema/schema.snapshot.sql?raw";
 import type { Env } from "../../src/env";
 import { CRYPTO_MIGRATION_ALLOWLIST, ENCRYPTED_COLUMNS } from "./fixtures";
 import fixtureV0001 from "./fixtures/v0001.sql?raw";
@@ -214,9 +214,9 @@ export async function dumpSchema(db: D1Database): Promise<string> {
   const rows = await db.prepare(SCHEMA_DUMP_QUERY).all<{ sql: string }>();
   const body = rows.results.map((r) => `${canonStoredSql(r.sql)};`).join("\n\n");
   const header =
-    "// SPDX-License-Identifier: AGPL-3.0-or-later\n" +
-    "// schema.snapshot.sql: pinned schema after applying every migration in order.\n" +
-    "// Do not hand-edit. Regenerate: pnpm migrations:regen\n";
+    "-- SPDX-License-Identifier: AGPL-3.0-or-later\n" +
+    "-- schema.snapshot.sql: pinned schema after applying every migration in order.\n" +
+    "-- Do not hand-edit. Regenerate: pnpm migrations:regen\n";
   return `${header}${body}\n`;
 }
 

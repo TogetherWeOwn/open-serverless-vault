@@ -115,6 +115,16 @@ export const ENCRYPTED_COLUMNS: string[] = [
 /** Migrations whose documented purpose is to transform crypto material. */
 export const CRYPTO_MIGRATION_ALLOWLIST: string[] = [];
 
+/**
+ * Columns that look secret by name (see SENSITIVE_NAME_RULES in the MT-3
+ * completeness test) but are explicitly reviewed as non-secret, in
+ * `table.column` form. Empty in v0: every sensitive-looking column is in
+ * ENCRYPTED_COLUMNS. A later migration that adds a ciphertext column must
+ * either register it in ENCRYPTED_COLUMNS or justify an entry here, or the
+ * MT-3 completeness test goes red.
+ */
+export const ENCRYPTED_COLUMN_EXCLUSIONS: string[] = [];
+
 const T = (minutes: number): number => FIXTURE_BASE_US + minutes * 60_000_000;
 
 export function generateFixtureTables(): FixtureTable[] {
@@ -401,7 +411,7 @@ export function generateFixtureSql(): string {
     "-- SPDX-License-Identifier: AGPL-3.0-or-later",
     `-- Synthetic fixture, generator v${FIXTURE_GENERATOR_VERSION}, seed ${FIXTURE_SEED}.`,
     "-- Generated output only: never hand-edit, never add real data.",
-    "-- Regenerate with: pnpm migrations:fixture",
+    "-- Regenerate with: pnpm migrations:regen",
   ];
   for (const t of tables) {
     if (t.name === "__update_admin_state__") {

@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:migrations": "vitest run test/migrations",
     "migrations:regen": "node scripts/migrations.mjs all",
+    "migrations:check": "node scripts/migrations.mjs check",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

@@ -30,10 +30,14 @@ migrations and are not here.
 ## Files
 
 - `0001_initial.sql` — the migration. **Never edit an applied migration.**
+  `migrations/` holds _only_ applied-migration files matching
+  `NNNN_name.sql`: `wrangler d1 migrations apply` queues every `.sql` file
+  in this directory, so anything else here would run in production.
 - `manifest.json` — SHA-256 over the normalized bytes of every migration file.
   MT-1 fails CI if a file changes, gains, or loses its entry.
-- `schema.snapshot.sql` — pinned schema after applying every migration in
-  order. MT-1 fails CI on any drift.
+- `../schema/schema.snapshot.sql` — pinned schema after applying every
+  migration in order, kept out of `migrations/` for the wrangler reason
+  above. MT-1 fails CI on any drift.
 - `releases.json` — released schema versions. Empty pre-release; the first
   release pins its version here and MT-2/MT-4/MT-5 activate automatically.
 - `../test/migrations/` — the harness: `harness.ts`, `fixtures.ts`
@@ -44,22 +48,34 @@ migrations and are not here.
 
 ```sh
 pnpm migrations:regen   # manifest + snapshot + committed fixtures, all from sources
+pnpm migrations:check   # read-only gate for CI (see below)
 ```
 
 `schema.snapshot.sql` and `fixtures/vNNNN.sql` are generated, never
 hand-edited. A migration PR must ship the new fixture for its version or the
 MT-2 gate goes red (A1 §2.6: no schema version without a fixture).
 
+`pnpm migrations:check` is the rule-3 gate (A1 §2.5: an applied migration is
+never edited). The manifest alone cannot prove that — regen rewrites it from
+the same tree — so `check` verifies, read-only: (a) every `migrations/*.sql`
+file matches `NNNN_name.sql`, and the directory, the manifest, and the
+harness's static `MIGRATION_FILES` imports agree exactly (a file wrangler
+would apply but no MT test covers is red); (b) every manifest entry pinned
+on `origin/main` is unchanged — only new keys may be added; (c) regen output
+matches the committed bytes (no hand edits, no forgotten regen); (d) the
+real production path, `wrangler d1 migrations apply DB --local` against a
+scratch dir, succeeds (local Miniflare only: no account, no spend).
+
 ## The six-test gate (A1 §2.6)
 
-| Test                         | State  | Passes when                                                                                                                                                                                                           |
-| ---------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| MT-1 fresh apply             | Active | Empty D1 applies cleanly; schema equals the snapshot; `foreign_key_check` empty; manifest pins every file                                                                                                             |
-| MT-2 upgrade path            | Wired  | Per released fixture: later migrations apply, FK check empty, row counts preserved. Pre-release: fixture-per-migration rule + loader wiring                                                                           |
-| MT-3 ciphertext preservation | Active | Every `ENCRYPTED_COLUMNS` cell byte-identical across later migrations, plus a tamper control that proves the comparator fails                                                                                         |
-| MT-4 decrypt after migration | Wired  | Generator reproducibility + committed-fixture parity now; real KDF vectors at the first released version (fail-closed until they land)                                                                                |
-| MT-5 N-1 compatibility       | Wired  | Previous release contract suite green on the new schema (fail-closed hook)                                                                                                                                            |
-| MT-6 guard survival          | Active | R6 probes P6–P10 and P12 green on the migrated schema. P11 (conditional flip) needs cipher/staging tables from a later feature migration: skipped with a tripwire that fails if those tables appear without the probe |
+| Test                         | State  | Passes when                                                                                                                                                                                                                         |
+| ---------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MT-1 fresh apply             | Active | Empty D1 applies cleanly; schema equals the snapshot; `foreign_key_check` empty; manifest pins every file (`migrations:check` additionally pins the directory shape, the merge-base, regen drift, and the real wrangler apply path) |
+| MT-2 upgrade path            | Wired  | Per released fixture: later migrations apply, FK check empty, row counts preserved. Pre-release: fixture-per-migration rule + loader wiring                                                                                         |
+| MT-3 ciphertext preservation | Active | Every `ENCRYPTED_COLUMNS` cell byte-identical across later migrations, plus a tamper control that proves the comparator fails                                                                                                       |
+| MT-4 decrypt after migration | Wired  | Generator reproducibility + committed-fixture parity now; real KDF vectors at the first released version (fail-closed until they land)                                                                                              |
+| MT-5 N-1 compatibility       | Wired  | Previous release contract suite green on the new schema (fail-closed hook)                                                                                                                                                          |
+| MT-6 guard survival          | Active | R6 probes P6–P10 and P12 green on the migrated schema. P11 (conditional flip) needs cipher/staging tables from a later feature migration: skipped with a tripwire that fails if those tables appear without the probe               |
 
 ## Local answers recorded (M1-6)
 

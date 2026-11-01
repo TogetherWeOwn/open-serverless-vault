@@ -24,10 +24,12 @@ import {
   canonicalToken,
   DCODES,
   decideRollback,
+  ensureD1,
   extractBookmark,
   generateRoot,
   generateSetupToken,
   groupToken,
+  loadExpectedVersion,
   loadPrefix,
   loadPublishedSamples,
   parseArgs,
@@ -107,6 +109,18 @@ describe("validators", () => {
     assert.throws(() => validateDomain("not a url", "remote"), /D106/);
     assert.equal(validateDomain("http://localhost:8787", "local").domain, "http://localhost:8787");
   });
+  it("mirrors the Worker domain rules (no credentials, query, fragment, or deep paths)", () => {
+    // Single path segment is the most the Worker accepts (R2 §F).
+    assert.equal(
+      validateDomain("https://vault.test/vault", "remote").domain,
+      "https://vault.test/vault",
+    );
+    assert.throws(() => validateDomain("https://user:pw@vault.test", "remote"), /D106/);
+    assert.throws(() => validateDomain("https://vault.test/?next=1", "remote"), /D106/);
+    assert.throws(() => validateDomain("https://vault.test/#frag", "remote"), /D106/);
+    assert.throws(() => validateDomain("https://vault.test/a/b", "remote"), /D106/);
+    assert.throws(() => validateDomain("https://vault.test/vault/", "remote"), /D106/);
+  });
   it("validates root and token formats", () => {
     assert.ok(validateRootFormat(generateRoot()));
     assert.ok(!validateRootFormat("generate-with-command-above"));
@@ -136,18 +150,34 @@ describe("validators", () => {
 
 describe("rollback gate", () => {
   const classes = ["AuthRequestHub", "ConnLease", "UserHub"];
-  it("allows when the class set is unchanged", () => {
-    assert.deepEqual(decideRollback(classes, { doClasses: [...classes] }), { ok: true });
+  it("allows when the deployed and previous class sets match", () => {
+    assert.deepEqual(decideRollback({ deployed: [...classes], target: [...classes] }), {
+      ok: true,
+    });
   });
-  it("refuses across a class migration", () => {
-    assert.deepEqual(decideRollback([...classes, "NewHub"], { doClasses: classes }), {
+  it("refuses across a class migration between the last two deploys", () => {
+    // Release N+1 added NewHub and deployed; rolling back now crosses it,
+    // even though the config and the latest receipt agree with each other.
+    assert.deepEqual(decideRollback({ deployed: [...classes, "NewHub"], target: classes }), {
       ok: false,
       code: "D801",
     });
-    assert.deepEqual(decideRollback([], { doClasses: classes }), { ok: false, code: "D801" });
+    assert.deepEqual(decideRollback({ deployed: [], target: classes }), {
+      ok: false,
+      code: "D801",
+    });
   });
-  it("refuses with no receipt", () => {
-    assert.deepEqual(decideRollback(classes, null), { ok: false, code: "D803" });
+  it("refuses with no deploy baseline", () => {
+    assert.deepEqual(decideRollback({ deployed: null, target: classes }), {
+      ok: false,
+      code: "D803",
+    });
+  });
+  it("refuses with no earlier release to return to", () => {
+    assert.deepEqual(decideRollback({ deployed: [...classes], target: null }), {
+      ok: false,
+      code: "D803",
+    });
   });
   it("extracts bookmarks from tolerant shapes", () => {
     assert.equal(extractBookmark('{"bookmark":"b1"}'), "b1");
@@ -167,10 +197,12 @@ function makeFixture() {
   copy(".dev.vars.example");
   mkdirSync(join(dir, "migrations"), { recursive: true });
   mkdirSync(join(dir, "src"), { recursive: true });
+  mkdirSync(join(dir, "src", "services"), { recursive: true });
   for (const name of readdirSync(join(REAL_APP, "migrations"))) {
     copy(`migrations/${name}`);
   }
   copy("src/product.ts");
+  copy("src/services/config.ts");
   return dir;
 }
 
@@ -179,11 +211,13 @@ function makeFixture() {
  * makes `secret put` echo the piped value back — the adversarial case that
  * proves output scrubbing (SI-02 canary).
  */
-function makeStub(dir, { echoSecrets = false } = {}) {
+function makeStub(dir, { echoSecrets = false, failSecretPut = false } = {}) {
   const path = join(dir, "wrangler-stub.mjs");
-  const putLine = echoSecrets
-    ? 'out = "created " + name + " with: " + stdin;'
-    : 'out = "created secret " + name;';
+  const putLine = failSecretPut
+    ? 'code = 1; out = "auth error";'
+    : echoSecrets
+      ? 'out = "created " + name + " with: " + stdin;'
+      : 'out = "created secret " + name;';
   writeFileSync(
     path,
     [
@@ -199,6 +233,8 @@ function makeStub(dir, { echoSecrets = false } = {}) {
       '  const stdin = readFileSync(0, "utf8").trim();',
       `  ${putLine}`,
       "}",
+      'else if (has("d1", "list")) out = \'[{"uuid":"stub-uuid-9","name":"other-db"}]\';',
+      'else if (has("d1", "create")) out = \'{"uuid":"stub-uuid-1","name":"created-db"}\';',
       'else if (has("d1", "execute")) out = \'[{"results":[{"schema_version":1}]}]\';',
       'else if (has("time-travel", "info")) out = \'{"bookmark":"stub-bookmark-1"}\';',
       'else if (has("d1", "migrations", "apply")) out = "applied";',
@@ -310,27 +346,42 @@ describe("local rehearsal", () => {
     }
   });
 
-  it("rollback rehearses the refusal and the allow path", () => {
+  it("rollback refuses when the last deploy crossed a class migration", () => {
     const fixture = makeFixture();
     try {
       const stub = makeStub(fixture);
       mkdirSync(join(fixture, ".deploy", "receipts"), { recursive: true });
+      // previous release {A,B}, latest release added NewHub: any rollback
+      // now would cross that migration, even though the config matches latest.
+      writeFileSync(
+        join(fixture, ".deploy", "receipts", "previous.json"),
+        JSON.stringify({ at: "t0", target: "local", doClasses: ["UserHub"] }),
+      );
       writeFileSync(
         join(fixture, ".deploy", "receipts", "latest.json"),
-        JSON.stringify({ at: "t", target: "local", doClasses: ["UserHub"] }),
+        JSON.stringify({ at: "t1", target: "local", doClasses: ["NewHub", "UserHub"] }),
       );
       const refused = runDeploy(fixture, stub, ["--rollback"]);
       assert.notEqual(refused.status, 0);
       assert.match(`${refused.stdout}\n${refused.stderr}`, /D801/);
-      writeFileSync(
-        join(fixture, ".deploy", "receipts", "latest.json"),
-        JSON.stringify({
-          at: "t",
-          target: "local",
-          doClasses: ["AuthRequestHub", "ConnLease", "UserHub"],
-          bookmark: "b1",
-        }),
-      );
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it("rollback proceeds when the last deploy added no classes", () => {
+    const fixture = makeFixture();
+    try {
+      const stub = makeStub(fixture);
+      mkdirSync(join(fixture, ".deploy", "receipts"), { recursive: true });
+      const receipt = {
+        at: "t",
+        target: "local",
+        doClasses: ["AuthRequestHub", "ConnLease", "UserHub"],
+        bookmark: "b1",
+      };
+      writeFileSync(join(fixture, ".deploy", "receipts", "previous.json"), JSON.stringify(receipt));
+      writeFileSync(join(fixture, ".deploy", "receipts", "latest.json"), JSON.stringify(receipt));
       const allowed = runDeploy(fixture, stub, ["--rollback"]);
       assert.equal(allowed.status, 0, `${allowed.stdout}\n${allowed.stderr}`);
       assert.match(allowed.stdout, /would run `wrangler rollback`/);
@@ -346,6 +397,54 @@ describe("local rehearsal", () => {
       const result = runDeploy(fixture, stub, ["--rollback"]);
       assert.notEqual(result.status, 0);
       assert.match(`${result.stdout}\n${result.stderr}`, /D803/);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it("rollback --to with no receipt proceeds with an unverified-gate warning", () => {
+    const fixture = makeFixture();
+    try {
+      const stub = makeStub(fixture);
+      const result = runDeploy(fixture, stub, ["--rollback", "--to", "v1"]);
+      assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+      assert.match(`${result.stdout}\n${result.stderr}`, /could not be verified/i);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it("a failed deploy keeps the last successful receipt as the rollback baseline", () => {
+    const fixture = makeFixture();
+    try {
+      const stub = makeStub(fixture);
+      mkdirSync(join(fixture, ".deploy", "receipts"), { recursive: true });
+      const good = {
+        at: "t0",
+        target: "local",
+        outcome: "success",
+        doClasses: ["AuthRequestHub", "ConnLease", "UserHub"],
+      };
+      writeFileSync(join(fixture, ".deploy", "receipts", "latest.json"), JSON.stringify(good));
+      // Break validation (bad DOMAIN) so the full run fails at step 1.
+      const configPath = join(fixture, "wrangler.jsonc");
+      writeFileSync(
+        configPath,
+        readFileSync(configPath, "utf8").replace("localhost", "not a url %%"),
+      );
+      const failed = runDeploy(fixture, stub, []);
+      assert.notEqual(failed.status, 0);
+      assert.equal(
+        JSON.parse(readFileSync(join(fixture, ".deploy", "receipts", "latest.json"), "utf8"))
+          .outcome,
+        "success",
+        "failed run must not overwrite the rollback baseline",
+      );
+      const names = readdirSync(join(fixture, ".deploy", "receipts"));
+      assert.ok(
+        names.some((n) => n.endsWith("-failed.json")),
+        "failed run leaves a diagnostic file",
+      );
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
@@ -380,6 +479,16 @@ describe("local rehearsal", () => {
       );
       const ids = Object.fromEntries(overlay.ratelimits.map((r) => [r.name, r.namespace_id]));
       assert.deepEqual(ids, { RL_GLOBAL: "rl-1", RL_CLIENT: "rl-2" });
+      // wrangler resolves main/migrations_dir relative to the --config file,
+      // so the overlay must pin them absolute (else every remote run fails).
+      assert.ok(overlay.main.startsWith("/"), `overlay main not absolute: ${overlay.main}`);
+      assert.ok(overlay.main.endsWith("src/index.ts"), `overlay main drifted: ${overlay.main}`);
+      for (const db of overlay.d1_databases ?? []) {
+        assert.ok(
+          (db.migrations_dir ?? "").startsWith("/"),
+          `overlay migrations_dir not absolute: ${db.migrations_dir}`,
+        );
+      }
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
@@ -422,11 +531,88 @@ describe("remote rehearsal", () => {
       assert.ok(!output.includes(CANARY_TOKEN), "canary token leaked");
       assert.match(output, /Time Travel bookmark: stub-bookmark-1/);
       assert.match(output, /Deploy complete|D701/);
+      // A failed run leaves a diagnostic file but must not invent a
+      // rollback baseline: latest.json is only ever a successful deploy.
+      assert.ok(
+        !existsSync(join(fixture, ".deploy", "receipts", "latest.json")),
+        "failed run must not write latest.json",
+      );
+      const names = readdirSync(join(fixture, ".deploy", "receipts"));
+      const failed = names.find((n) => n.endsWith("-failed.json"));
+      assert.ok(failed, "failed run leaves a diagnostic receipt file");
       const receipt = JSON.parse(
-        readFileSync(join(fixture, ".deploy", "receipts", "latest.json"), "utf8"),
+        readFileSync(join(fixture, ".deploy", "receipts", failed), "utf8"),
       );
       assert.equal(receipt.outcome, "failed");
       assert.equal(receipt.bookmark, "stub-bookmark-1");
+      // Step 2 pinned the stub-created D1 id into the overlay for the later steps.
+      const overlay = JSON.parse(
+        readFileSync(join(fixture, ".deploy", "wrangler.overlay.json"), "utf8"),
+      );
+      assert.equal(overlay.d1_databases[0].database_id, "stub-uuid-1");
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("D1 provisioning (step 2, remote only)", () => {
+  it("creates the database when absent and pins its id in the overlay", () => {
+    const fixture = makeFixture();
+    try {
+      const stub = makeStub(fixture);
+      const ctx = {
+        wrangler: stub,
+        appDir: fixture,
+        target: "remote",
+        configPath: join(fixture, "wrangler.jsonc"),
+      };
+      const id = ensureD1(ctx);
+      assert.equal(id, "stub-uuid-1");
+      const overlay = JSON.parse(readFileSync(ctx.configPath, "utf8"));
+      assert.equal(overlay.d1_databases[0].database_id, "stub-uuid-1");
+      assert.ok(overlay.main.startsWith("/"), "overlay keeps absolute main");
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+  it("loads the expected release version from the server source", () => {
+    assert.match(loadExpectedVersion(REAL_APP), /^\d+\.\d+\.\d+$/);
+    assert.equal(loadExpectedVersion("/nonexistent-dir"), null);
+  });
+});
+
+describe("secret rotation", () => {
+  it("local rotation writes .dev.vars and never calls secret put", () => {
+    const fixture = makeFixture();
+    try {
+      // The stub fails every `secret put`: a local rotation must succeed
+      // without touching the remote secret.
+      const stub = makeStub(fixture, { failSecretPut: true });
+      const result = runDeploy(fixture, stub, ["--rotate-secret", "JWT_KEY_WRAP"]);
+      assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+      const devVars = readFileSync(join(fixture, ".dev.vars"), "utf8");
+      const value = /^JWT_KEY_WRAP=(.+)$/m.exec(devVars)?.[1];
+      assert.ok(value && validateRootFormat(value), "rotated root in .dev.vars");
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("canonical-token scrubbing", () => {
+  it("a non-canonical piped token never leaks in canonical form", () => {
+    const fixture = makeFixture();
+    try {
+      // Lowercase with spaces: the script canonicalizes before piping, so the
+      // adversarial echo returns the canonical form — it must still be scrubbed.
+      const raw = "0123 4567 89ab cdef ghjk";
+      const stub = makeStub(fixture, { echoSecrets: true });
+      const result = runDeploy(fixture, stub, [], { ADMIN_SETUP_TOKEN: raw });
+      const output = `${result.stdout}\n${result.stderr}`;
+      assert.equal(result.status, 0, output);
+      assert.ok(!output.includes("0123456789ABCDEFGHJK"), "canonical token leaked");
+      assert.ok(!output.includes(raw), "raw token leaked");
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
@@ -458,6 +644,35 @@ describe("health check", () => {
       };
       await stepHealth(ctx);
       assert.equal(ctx.health, "ok");
+    } finally {
+      server.close();
+    }
+  });
+
+  it("rejects a stale worker reporting an older version (D702)", async () => {
+    const server = createServer((req, res) => {
+      if (req.url === "/alive") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end('{"ok":true}');
+      } else if (req.url === "/api/config") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end('{"version":"2000.1.0"}');
+      } else {
+        res.writeHead(404);
+        res.end();
+      }
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const port = server.address().port;
+      const ctx = {
+        deployedUrl: `http://127.0.0.1:${port}`,
+        domain: { domain: `http://127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}` },
+        healthRetries: 1,
+        health: null,
+        expectedVersion: "2026.6.0",
+      };
+      await assert.rejects(() => stepHealth(ctx), /D702/);
     } finally {
       server.close();
     }

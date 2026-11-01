@@ -20,7 +20,8 @@ plus the restore and rotation runbooks.
 | OSV-D108 | 1        | published example secret value refused                        | Generate a real value (`docs/deploy.md`); example values from `.dev.vars.example` can never work.                                                                                            |
 | OSV-D109 | 1        | required secret missing with no terminal to read it from      | Pipe the value on stdin, run on an interactive terminal, or set `ADMIN_SETUP_TOKEN` (Actions masked secret).                                                                                 |
 | OSV-D110 | 1        | migrations directory or manifest unreadable                   | Restore `apps/server/migrations/` and `manifest.json` from `main`.                                                                                                                           |
-| OSV-D201 | 2        | provisioning plan (`deploy --dry-run`) failed                 | Fix the wrangler config error above; nothing was provisioned.                                                                                                                                |
+| OSV-D111 | 1        | release version unreadable                                    | Restore `apps/server/src/services/config.ts` (`CONFIG_VERSION`) from `main`.                                                                                                                 |
+| OSV-D201 | 2        | provisioning failed                                           | Fix the error above and re-run: a dry-run failure means nothing was created; a D1 failure leaves existing resources untouched.                                                               |
 | OSV-D202 | 2        | rate-limit namespaces still unprovisioned                     | Provision the RL namespaces and re-run with `--set-ratelimit RL_GLOBAL=<id> --set-ratelimit RL_CLIENT=<id>` (`docs/deploy.md`).                                                              |
 | OSV-D301 | 3        | `wrangler secret list` failed                                 | Check authentication and token scopes (secret read), then re-run; nothing was changed.                                                                                                       |
 | OSV-D302 | 3        | `wrangler secret put` failed                                  | Check token scopes (secret write) and re-run; present secrets were kept, absent ones retried.                                                                                                |
@@ -38,7 +39,7 @@ plus the restore and rotation runbooks.
 | OSV-D703 | 7        | diagnostics report a schema or binding problem                | Compare the reported `schema_version` and bindings with the release notes; restore or roll forward.                                                                                          |
 | OSV-D801 | rollback | rollback refused across a Durable Object class migration      | Roll forward with a fix instead; `wrangler rollback` cannot cross a DO class migration and D1 is never rolled back.                                                                          |
 | OSV-D802 | rollback | `wrangler rollback` failed                                    | Fix the error above and re-run with `--to <version-id>`; D1 still holds its data.                                                                                                            |
-| OSV-D803 | rollback | no deploy receipt and no `--to` version                       | Re-run with `--to <version-id>` from `wrangler deployments list`, or deploy first.                                                                                                           |
+| OSV-D803 | rollback | no deploy receipt to roll back from                           | Deploy first, or re-run with `--to <version-id>` from `wrangler deployments list` (without a receipt the DO-class gate cannot be verified).                                                  |
 | OSV-D901 | rotate   | secret name cannot be rotated by this command                 | Rotate one of `JWT_KEY_WRAP`, `AUTH_KEK`, `PRELOGIN_KEY`; the setup token uses `admin:recover`.                                                                                              |
 | OSV-D902 | rotate   | rotation write failed                                         | Check token scopes and re-run; the previous value is still active.                                                                                                                           |
 
@@ -47,9 +48,12 @@ plus the restore and rotation runbooks.
 ## Rollback runbook
 
 Prefer rolling **forward** with a fix. Roll back only the Worker code, and
-only when the Durable Object class set is unchanged since the last deploy —
-the tool compares the receipt (`.deploy/receipts/latest.json`) and refuses
-with OSV-D801 otherwise. D1 is **never** rolled back; data recovery is the
+only when the last deploy added no Durable Object classes —
+the tool compares the latest successful receipt against the previous one
+(`.deploy/receipts/latest.json` vs `previous.json`) and refuses
+with OSV-D801 otherwise. Only successful deploys move this baseline;
+failed runs leave a timestamped diagnostic file and keep the last good
+receipt. D1 is **never** rolled back; data recovery is the
 Time Travel restore below.
 
 Button path (Cloudflare dashboard), where available, mirrors the CLI:

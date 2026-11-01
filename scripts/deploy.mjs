@@ -121,10 +121,15 @@ export const DCODES = {
     title: "migrations directory or manifest unreadable",
     fix: "Restore apps/server/migrations/ and manifest.json from main.",
   },
+  D111: {
+    step: 1,
+    title: "release version unreadable",
+    fix: "Restore apps/server/src/services/config.ts (CONFIG_VERSION) from main.",
+  },
   D201: {
     step: 2,
-    title: "provisioning plan (deploy dry-run) failed",
-    fix: "Fix the wrangler config error above; nothing was provisioned.",
+    title: "provisioning failed",
+    fix: "Fix the error above and re-run: a dry-run failure means nothing was created; a D1 failure leaves existing resources untouched.",
   },
   D202: {
     step: 2,
@@ -213,8 +218,8 @@ export const DCODES = {
   },
   D803: {
     step: 0,
-    title: "no deploy receipt and no --to version",
-    fix: "Re-run with --to <version-id> from `wrangler deployments list`, or deploy first.",
+    title: "no deploy receipt to roll back from",
+    fix: "Deploy first, or re-run with --to <version-id> from `wrangler deployments list` (without a receipt baseline the DO-class gate cannot be verified: confirm the target predates any class migration).",
   },
   D901: {
     step: 0,
@@ -391,6 +396,7 @@ export function validateSetupToken(raw) {
   return TOKEN_RE.test(canonicalToken(raw));
 }
 
+/** Mirrors the Worker domain rules (services/config.ts parseDomainVar, R2 §F). */
 export function validateDomain(raw, target) {
   let url;
   try {
@@ -401,11 +407,32 @@ export function validateDomain(raw, target) {
   if (!["http:", "https:"].includes(url.protocol)) {
     throw new DeployError("D106", "DOMAIN scheme must be http or https");
   }
+  if (url.username !== "" || url.password !== "") {
+    throw new DeployError("D106", "DOMAIN must not carry credentials");
+  }
+  if (url.search !== "" || url.hash !== "") {
+    throw new DeployError("D106", "DOMAIN must not carry a query or fragment");
+  }
+  if (url.pathname !== "/" && !/^\/[^/]+$/.test(url.pathname)) {
+    throw new DeployError("D106", "DOMAIN path prefix must be one segment, no trailing slash");
+  }
   const isLocalhost = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   if (target === "remote" && (url.protocol !== "https:" || isLocalhost)) {
     throw new DeployError("D106", "remote DOMAIN must be an https origin, not localhost");
   }
   return { domain: url.origin + (url.pathname === "/" ? "" : url.pathname), origin: url.origin };
+}
+
+/** Release version the deploy must serve: read from the server source. */
+export function loadExpectedVersion(appDir = DEFAULT_APP_DIR) {
+  try {
+    const text = readFileSync(join(appDir, "src", "services", "config.ts"), "utf8");
+    const match = /export const CONFIG_VERSION = "([^"]+)"/.exec(text);
+    if (match) return match[1];
+  } catch {
+    // Fall through to null; the caller fails closed.
+  }
+  return null;
 }
 
 export function generateRoot() {
@@ -463,7 +490,28 @@ function findWrangler(args) {
   return "wrangler";
 }
 
-/** Local overlay config so --set-ratelimit never mutates the repo file. */
+/**
+ * Local overlay config so --set-ratelimit and D1 provisioning never mutate
+ * the repo file. wrangler resolves `main` and `migrations_dir` relative to
+ * the --config file, so the overlay pins them absolute (else every run
+ * through the overlay fails to find the entrypoint or the migrations).
+ */
+export function writeOverlay(appDir, config) {
+  const pinned = JSON.parse(JSON.stringify(config));
+  if (pinned.main && !pinned.main.startsWith("/")) {
+    pinned.main = resolve(appDir, pinned.main);
+  }
+  for (const db of pinned.d1_databases ?? []) {
+    if (db.migrations_dir && !String(db.migrations_dir).startsWith("/")) {
+      db.migrations_dir = resolve(appDir, db.migrations_dir);
+    }
+  }
+  mkdirSync(join(appDir, ".deploy"), { recursive: true });
+  const overlayPath = join(appDir, ".deploy", "wrangler.overlay.json");
+  writeFileSync(overlayPath, `${JSON.stringify(pinned, null, 2)}\n`);
+  return overlayPath;
+}
+
 function overlayConfig(appDir, setRatelimit) {
   const { config } = loadWranglerConfig(appDir);
   const names = new Set((config.ratelimits ?? []).map((r) => r.name));
@@ -474,10 +522,70 @@ function overlayConfig(appDir, setRatelimit) {
       if (entry.name === name) entry.namespace_id = id;
     }
   }
-  mkdirSync(join(appDir, ".deploy"), { recursive: true });
-  const overlayPath = join(appDir, ".deploy", "wrangler.overlay.json");
-  writeFileSync(overlayPath, `${JSON.stringify(config, null, 2)}\n`);
-  return overlayPath;
+  return writeOverlay(appDir, config);
+}
+
+/**
+ * Step-2 D1 provisioning (remote only): the dry-run validates the config,
+ * but on a fresh account no database exists yet for steps 4-5 to query, and
+ * the real deploy (step 6) runs too late to create it. So step 2 ensures
+ * exactly one resource by name (`<worker>-db`), reuses it when present, and
+ * pins its id into the overlay — never into the repo file. Local targets
+ * skip this entirely (Miniflare owns its state).
+ */
+export function ensureD1(ctx) {
+  if (ctx.target !== "remote") return null;
+  const { config } = loadWranglerConfig(ctx.appDir, ctx.configPath);
+  const entry = (config.d1_databases ?? []).find((d) => d.binding === "DB");
+  if (!entry) throw new DeployError("D107", "d1 binding DB missing");
+  if (entry.database_id) return entry.database_id;
+  const name = `${config.name ?? "osv-server"}-db`;
+  const listed = runWrangler(ctx.wrangler, ["--config", ctx.configPath, "d1", "list", "--json"], {
+    cwd: ctx.appDir,
+  });
+  if (listed.status !== 0) {
+    throw new DeployError("D201", `d1 list failed: ${listed.stderr.trim().slice(0, 200)}`);
+  }
+  let existing = null;
+  try {
+    const dbs = JSON.parse(listed.stdout);
+    existing = (Array.isArray(dbs) ? dbs : []).find((d) => d?.name === name) ?? null;
+  } catch {
+    throw new DeployError("D201", "d1 list returned unparseable output");
+  }
+  const id = existing?.uuid ?? existing?.id ?? null;
+  if (id) {
+    entry.database_id = id;
+    ctx.configPath = writeOverlay(ctx.appDir, config);
+    out(`  D1 ${name} exists: reusing ${id}`);
+    return id;
+  }
+  const created = runWrangler(
+    ctx.wrangler,
+    ["--config", ctx.configPath, "d1", "create", name, "--json"],
+    {
+      cwd: ctx.appDir,
+      timeoutMs: 120000,
+    },
+  );
+  if (created.status !== 0) {
+    throw new DeployError(
+      "D201",
+      `d1 create ${name} failed: ${created.stderr.trim().slice(0, 200)}`,
+    );
+  }
+  let uuid = null;
+  try {
+    const parsed = JSON.parse(created.stdout);
+    uuid = parsed?.uuid ?? parsed?.d1_id ?? parsed?.id ?? null;
+  } catch {
+    uuid = null;
+  }
+  if (!uuid) throw new DeployError("D201", `d1 create ${name} returned no database id`);
+  entry.database_id = uuid;
+  ctx.configPath = writeOverlay(ctx.appDir, config);
+  out(`  D1 ${name} created: ${uuid}`);
+  return uuid;
 }
 
 function wranglerArgs(ctx, ...rest) {
@@ -567,6 +675,10 @@ export function stepValidate(ctx) {
   ctx.domain = domain;
   ctx.config = config;
   ctx.doClasses = [...classes].sort();
+  const expectedVersion = loadExpectedVersion(ctx.appDir);
+  if (!expectedVersion) throw new DeployError("D111", "CONFIG_VERSION unreadable");
+  ctx.expectedVersion = expectedVersion;
+  out(`  release version ${expectedVersion}`);
   return ctx;
 }
 
@@ -690,7 +802,10 @@ function handleSetupToken(ctx, present, putRemote, samples) {
   }
   const piped = readPipedStdin();
   if (piped !== null) {
+    // The canonical form is what actually crosses into wrangler (and any
+    // echo of it), so both forms are scrubbed — never the raw form alone.
     protect(piped);
+    protect(canonicalToken(piped));
     if (samples.has(piped))
       throw new DeployError("D108", "piped setup token is the published example");
     if (!validateSetupToken(piped)) throw new DeployError("D108", "piped setup token is malformed");
@@ -702,6 +817,7 @@ function handleSetupToken(ctx, present, putRemote, samples) {
   const fromEnv = process.env[SETUP_TOKEN_NAME];
   if (fromEnv) {
     protect(fromEnv);
+    protect(canonicalToken(fromEnv));
     if (samples.has(fromEnv))
       throw new DeployError("D108", "provided setup token is the published example");
     if (!validateSetupToken(fromEnv))
@@ -861,9 +977,9 @@ export function stepMigrate(ctx) {
   return ctx;
 }
 
-/** Step 2 (runs after validation, before secrets): provisioning plan via dry-run. */
+/** Step 2 (runs after validation, before secrets): dry-run, then D1 ensure. */
 export function stepProvision(ctx) {
-  out("Step 2/8: provisioning plan (dry-run; nothing created)…");
+  out("Step 2/8: provisioning (dry-run, then D1 ensure on remote)…");
   const dry = runWrangler(ctx.wrangler, wranglerArgs(ctx, "deploy", "--dry-run"), {
     cwd: ctx.appDir,
     timeoutMs: 300000,
@@ -873,7 +989,10 @@ export function stepProvision(ctx) {
     err(scrub(dry.stderr));
     throw new DeployError("D201", dry.stderr.trim().split("\n").slice(-5).join(" ").slice(0, 300));
   }
-  out("  dry-run clean: D1, R2, Queue auto-provision; DO classes and Workflows from config");
+  out("  dry-run clean: R2, Queue auto-provision on deploy; DO classes and Workflows from config");
+  // D1 is queried in steps 4-5, before the step-6 deploy that would otherwise
+  // create it — so on remote targets it is ensured here, explicitly.
+  ensureD1(ctx);
   return ctx;
 }
 
@@ -943,6 +1062,19 @@ export async function stepHealth(ctx) {
   } catch {
     throw new DeployError("D702", "/api/config is not JSON");
   }
+  // The endpoint reports the serving Worker's baked-in release. A stale
+  // route can still return 200 with an old build, so the version must match
+  // this release (D702), not merely parse.
+  const expected = ctx.expectedVersion ?? (ctx.appDir ? loadExpectedVersion(ctx.appDir) : null);
+  if (expected !== null && version !== expected) {
+    throw new DeployError(
+      "D702",
+      `serving version ${version ?? "unreported"} != release ${expected}`,
+    );
+  }
+  if (expected === null) {
+    err("  warning: release version unreadable; serving build unverified");
+  }
   out(`  /api/config ok (version ${version ?? "unreported"})`);
   ctx.health = "ok";
   return ctx;
@@ -985,16 +1117,22 @@ export function writeReceipt(ctx, outcome) {
   };
   const name = `${receipt.at.replace(/[:.]/g, "-")}-${ctx.target}-${outcome}.json`;
   writeFileSync(join(dir, name), `${JSON.stringify(receipt, null, 2)}\n`);
-  writeFileSync(
-    join(dir, "latest.json"),
-    `${JSON.stringify({ ...receipt, file: name }, null, 2)}\n`,
-  );
+  // Only a successful deploy moves the rollback baseline: a failed attempt
+  // must never erase the last good release (and validation failures carry
+  // an empty class set that would trip the D801 gate spuriously).
+  if (outcome === "success") {
+    const latestPath = join(dir, "latest.json");
+    if (existsSync(latestPath)) {
+      writeFileSync(join(dir, "previous.json"), readFileSync(latestPath, "utf8"));
+    }
+    writeFileSync(latestPath, `${JSON.stringify({ ...receipt, file: name }, null, 2)}\n`);
+  }
   out(`  receipt: .deploy/receipts/${name}`);
   return receipt;
 }
 
-export function readLatestReceipt(appDir) {
-  const path = join(appDir, ".deploy", "receipts", "latest.json");
+function readReceipt(appDir, name) {
+  const path = join(appDir, ".deploy", "receipts", name);
   if (!existsSync(path)) return null;
   try {
     return JSON.parse(readFileSync(path, "utf8"));
@@ -1003,11 +1141,24 @@ export function readLatestReceipt(appDir) {
   }
 }
 
-/** Pure rollback gate: any DO class/tag drift since the receipt refuses. */
-export function decideRollback(currentClasses, receipt) {
-  if (!receipt) return { ok: false, code: "D803" };
-  const before = new Set(receipt.doClasses ?? []);
-  const now = new Set(currentClasses ?? []);
+export function readLatestReceipt(appDir) {
+  return readReceipt(appDir, "latest.json");
+}
+
+export function readPreviousReceipt(appDir) {
+  return readReceipt(appDir, "previous.json");
+}
+
+/**
+ * Pure rollback gate: the rollback target is the previous successful deploy,
+ * so the gate compares the deployed class set (latest receipt) against it —
+ * never the live config against itself, which can only ever agree.
+ */
+export function decideRollback({ deployed, target }) {
+  if (!deployed) return { ok: false, code: "D803" };
+  if (!target) return { ok: false, code: "D803" };
+  const before = new Set(target ?? []);
+  const now = new Set(deployed ?? []);
   if (before.size !== now.size || [...before].some((c) => !now.has(c))) {
     return { ok: false, code: "D801" };
   }
@@ -1015,18 +1166,44 @@ export function decideRollback(currentClasses, receipt) {
 }
 
 export function commandRollback(ctx, args) {
-  const { config } = loadWranglerConfig(ctx.appDir, ctx.configPath);
-  const current = (config.migrations ?? []).flatMap((m) => m.new_sqlite_classes ?? []).sort();
-  const receipt = readLatestReceipt(ctx.appDir);
-  const decision = decideRollback(current, receipt);
-  if (!decision.ok)
-    throw new DeployError(decision.code, "DO class set changed since the last deploy");
-  out(`Last deploy: ${receipt.at} (${receipt.target}); D1 is never rolled back.`);
-  if (receipt.bookmark) {
+  const latest = readLatestReceipt(ctx.appDir);
+  if (!latest) {
+    if (!args.rollbackTo) throw new DeployError("D803", "no deploy receipt on this machine");
+    // Recovery path: the operator named an explicit version, so there is no
+    // baseline to verify the class gate against. Proceed loudly.
+    err(
+      "  warning: no deploy receipt — the DO-class gate could not be verified; " +
+        "confirm the target predates any class migration before relying on it.",
+    );
+    runRollback(ctx, args);
+    return;
+  }
+  out(`Last deploy: ${latest.at} (${latest.target}); D1 is never rolled back.`);
+  if (latest.bookmark) {
     out(
-      `Data restore (operator decision only): wrangler d1 time-travel restore DB --bookmark ${receipt.bookmark}`,
+      `Data restore (operator decision only): wrangler d1 time-travel restore DB --bookmark ${latest.bookmark}`,
     );
   }
+  const previous = readPreviousReceipt(ctx.appDir);
+  if (!args.rollbackTo && !previous) {
+    throw new DeployError("D803", "no earlier successful deploy to roll back to");
+  }
+  // The default target is the previous successful deploy; an explicit --to
+  // is still bounded by the last-deploy boundary: when the last deploy
+  // crossed a class migration, no rollback is safe.
+  const decision = decideRollback({
+    deployed: latest.doClasses ?? [],
+    target: previous?.doClasses ?? latest.doClasses ?? [],
+  });
+  if (!decision.ok)
+    throw new DeployError("D801", "DO class set changed between the last two deploys");
+  if (args.rollbackTo && previous) {
+    out("  note: only the last-deploy boundary was verified for --to; older history is unknown");
+  }
+  runRollback(ctx, args);
+}
+
+function runRollback(ctx, args) {
   if (ctx.target === "local") {
     out(
       `local rehearsal: would run \`wrangler rollback${args.rollbackTo ? ` ${args.rollbackTo}` : ""}\``,
@@ -1064,6 +1241,13 @@ export function commandRotate(ctx, args) {
   );
   const value = generateRoot();
   protect(value);
+  // `wrangler secret put` without --local writes the deployed Worker secret:
+  // a local rotation must only touch .dev.vars, never production.
+  if (ctx.target === "local") {
+    writeDevVars(ctx, name, value);
+    out(`  ${name}: rotated locally in .dev.vars (new value never printed)`);
+    return;
+  }
   const put = runWrangler(ctx.wrangler, wranglerArgs(ctx, "secret", "put", name), {
     cwd: ctx.appDir,
     input: `${value}\n`,

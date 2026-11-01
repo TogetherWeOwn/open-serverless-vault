@@ -9,11 +9,11 @@ secrets, (4) record a D1 Time Travel bookmark, (5) apply migrations,
 
 ## Entry points
 
-| #   | Path                     | Command                                                                            |
-| --- | ------------------------ | ---------------------------------------------------------------------------------- |
-| 1   | Cloudflare Deploy button | Points at this repo; runs the same scripted steps server-side.                     |
-| 2   | Local CLI                | `pnpm deploy:cloudflare` (i.e. `node scripts/deploy.mjs [--target local\|remote]`) |
-| 3   | GitHub Actions           | `.github/workflows/deploy.yml`, `workflow_dispatch` with `mode: validate\|deploy`  |
+| #   | Path                     | Command                                                                                                                                                                                 |
+| --- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Cloudflare Deploy button | Points at this repo; Cloudflare provisions the Worker shell from `wrangler.jsonc`. Run the scripted steps below (CLI or Actions) to complete secrets, migrations, health, and hand-off. |
+| 2   | Local CLI                | `pnpm deploy:cloudflare` (i.e. `node scripts/deploy.mjs [--target local\|remote]`; `scripts/deploy` is a thin executable wrapper around it)                                             |
+| 3   | GitHub Actions           | `.github/workflows/deploy.yml`, `workflow_dispatch` with `mode: validate\|deploy`                                                                                                       |
 
 `validate` is read-only and safe in CI: it checks wrangler, bindings, DOMAIN,
 migrations, and authentication without provisioning or writing secrets. The
@@ -80,6 +80,15 @@ a temporary config and never edits `wrangler.jsonc` (see
 `docs/troubleshooting.md` for the full steps). Remote runs stop at OSV-D202
 until this is done.
 
+## D1 provisioning (step 2, remote only)
+
+The repo config ships the D1 binding with no `database_id` on purpose. Step 2
+ensures exactly one database named `<worker>-db` (`osv-server-db`): it reuses
+the database when present and creates it when absent, then pins the id into
+the temporary overlay config — the repo file is never edited. R2 buckets and
+Queues auto-provision on the step-6 deploy; nothing else is touched before
+then. Local targets skip this entirely (Miniflare owns its state).
+
 ## Cost
 
 A single-vault deployment fits the Workers Paid plan (about $5/month),
@@ -93,9 +102,17 @@ Paid is active before uploading large files (OSV-D105).
   complete first-admin setup, confirm the seal, then delete stored token
   copies as above.
 - Each run writes `.deploy/receipts/<timestamp>-<target>-<outcome>.json`
-  (plus `latest.json`) with the schema version, DO class set, Time Travel
-  bookmark, and outcome. Rollback decisions read this receipt; keep the
-  directory with the release it belongs to.
+  with the schema version, DO class set, Time Travel bookmark, and outcome.
+  Only a successful run also moves `latest.json` (and archives the previous
+  baseline to `previous.json`); a failed run leaves a diagnostic file and
+  keeps the last good receipt, so the rollback baseline always points at a
+  release that actually deployed. Rollback refuses whenever the last deploy
+  added a Durable Object class (comparing `latest.json` against
+  `previous.json`); D1 is never rolled back. Keep the directory with the
+  release it belongs to.
+- The step-7 health check compares the serving Worker's `/api/config`
+  version against this release's `CONFIG_VERSION` (OSV-D702 on mismatch), so
+  a stale route serving an older build cannot pass.
 - To roll back Worker code: `node scripts/deploy.mjs --rollback [--to
   <version-id>] --target remote`. D1 is never rolled back; data recovery is
   the printed Time Travel restore command. Full runbook:

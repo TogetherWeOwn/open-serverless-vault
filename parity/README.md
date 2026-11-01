@@ -88,6 +88,11 @@ logic. Client-only (`C`) rows track web-vault work instead of server work.
 | Accepted           | All the above, and the owner or reviewer accepts it. Merged code alone never makes a row `Accepted` |
 | Blocked            | Has a `blocker` reference                                                                           |
 
+The check enforces the parts of each gate it can see: an owner from `In development` on, a
+`unit` test for `Unit-tested`, an `integration` or `contract` test from `Integration-tested`
+on, a `client` test from `Client-verified` on, and `security_review` `Passed` from
+`Security-reviewed` on. Owner acceptance for `Accepted` stays a human step.
+
 ## Keeping it current
 
 **Every PR that changes a feature's state updates its rows in the same PR.** When a card

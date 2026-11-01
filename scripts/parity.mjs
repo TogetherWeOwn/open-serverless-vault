@@ -10,7 +10,7 @@
 //
 // Dependency-free on purpose: CI runs it without installing packages.
 
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -66,13 +66,18 @@ export function validateMatrix(doc) {
     err("matrix", "domains must be a list of objects");
     return errors;
   }
-  const domains = new Set(doc.domains.map((d) => d.prefix));
+  const domains = new Set();
+  for (const d of doc.domains) {
+    if (domains.has(d.prefix)) err(d.prefix, "duplicate domain prefix");
+    domains.add(d.prefix);
+  }
   if (domains.size === 0) err("matrix", "domains is empty");
   if (!isList(doc.features) || !doc.features.every(isObject)) {
     err("matrix", "features must be a list of objects");
     return errors;
   }
-  if (doc.deviations !== undefined && !(isList(doc.deviations) && doc.deviations.every(isObject))) {
+  // Required even when empty, so deleting the key cannot silently drop every deviation.
+  if (!isList(doc.deviations) || !doc.deviations.every(isObject)) {
     err("matrix", "deviations must be a list of objects");
     return errors;
   }
@@ -82,7 +87,7 @@ export function validateMatrix(doc) {
     if (ids.has(f.id)) err(f.id, "duplicate ID");
     ids.add(f.id);
   }
-  const deltas = isList(doc.deviations) ? doc.deviations : [];
+  const deltas = doc.deviations;
   const deltaIds = new Set();
   for (const d of deltas) {
     if (deltaIds.has(d.id)) err(d.id, "duplicate ID");
@@ -137,6 +142,7 @@ export function validateMatrix(doc) {
     if (f.status !== "Not researched" && f.status !== "Specified") {
       if (f.implementation_owner === "unassigned") err(at, `status ${f.status} needs an owner`);
     }
+    for (const msg of gateErrors(f)) err(at, msg);
     if (f.target !== undefined) {
       if (!MILESTONE.test(f.target?.milestone ?? "")) err(at, "target.milestone must be M<n>");
       if (!STATUSES.includes(f.target?.status)) err(at, "target.status is not a status");
@@ -167,9 +173,36 @@ export function validateMatrix(doc) {
   return errors;
 }
 
+const rank = (status) => STATUSES.indexOf(status);
+
+/**
+ * The machine-checkable part of each status gate (README "Statuses"). A row may skip
+ * Unit-tested, so later statuses need integration evidence rather than a unit test.
+ * Owner acceptance for Accepted is a human step this check cannot see.
+ */
+function gateErrors(f) {
+  const errors = [];
+  if (f.status === "Blocked" || rank(f.status) < rank("Unit-tested")) return errors;
+  const kinds = new Set(isList(f.test_coverage) ? f.test_coverage.map((t) => t?.kind) : []);
+  const has = (...k) => k.some((x) => kinds.has(x));
+  if (f.status === "Unit-tested" && !has("unit")) {
+    errors.push("status Unit-tested needs a unit test in test_coverage");
+  }
+  if (rank(f.status) >= rank("Integration-tested") && !has("integration", "contract")) {
+    errors.push(`status ${f.status} needs an integration or contract test in test_coverage`);
+  }
+  if (rank(f.status) >= rank("Client-verified") && !has("client")) {
+    errors.push(`status ${f.status} needs a client test in test_coverage`);
+  }
+  if (rank(f.status) >= rank("Security-reviewed") && f.security_review !== "Passed") {
+    errors.push(`status ${f.status} needs security_review Passed`);
+  }
+  return errors;
+}
+
 /** Every ID a test may cite: feature rows and deviation rows. */
 export function knownIds(doc) {
-  return new Set([...doc.features.map((f) => f.id), ...(doc.deviations ?? []).map((d) => d.id)]);
+  return new Set([...doc.features.map((f) => f.id), ...doc.deviations.map((d) => d.id)]);
 }
 
 function walk(dir, out = []) {
@@ -237,7 +270,7 @@ export function render(doc) {
   const out = [];
   const push = (...l) => out.push(...l);
   const deltasFor = new Map();
-  for (const d of doc.deviations ?? []) {
+  for (const d of doc.deviations) {
     for (const f of d.features) {
       if (!deltasFor.has(f)) deltasFor.set(f, []);
       deltasFor.get(f).push(d.id);
@@ -251,7 +284,7 @@ export function render(doc) {
     "# Parity matrix",
     "",
     `Baseline: ${b.product} ${b.version} (\`${b.commit}\`). ${doc.features.length} feature rows, ` +
-      `${(doc.deviations ?? []).length} deviation rows. How to read and update this matrix: ` +
+      `${doc.deviations.length} deviation rows. How to read and update this matrix: ` +
       "[README](README.md).",
     "",
     "## Status by domain",
@@ -299,7 +332,7 @@ export function render(doc) {
     "| ID | Decision | Kind | Features | Milestone | Behaviour | Sources |",
     "|---|---|---|---|---|---|---|",
   );
-  for (const d of doc.deviations ?? []) {
+  for (const d of doc.deviations) {
     push(
       `| \`${d.id}\` | ${d.decision} | ${d.kind} | ${d.features.map((f) => `\`${f}\``).join(", ")} | ${d.milestone} | ${cell(d.summary)} | ${cell(d.sources.join("; "))} |`,
     );
@@ -385,4 +418,7 @@ function main(cmd) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main(process.argv[2]);
+// Compare real paths: import.meta.url has symlinks resolved, process.argv[1] does not.
+const invokedDirectly =
+  process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
+if (invokedDirectly) main(process.argv[2]);

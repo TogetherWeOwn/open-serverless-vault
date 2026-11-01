@@ -162,6 +162,43 @@ describe("schema validation", () => {
     );
   });
 
+  it("requires deviations and unique domain prefixes", () => {
+    assert.match(
+      errorsFor((d) => delete d.deviations),
+      /deviations must be a list of objects/,
+    );
+    assert.match(
+      errorsFor((d) => d.domains.push(structuredClone(d.domains[0]))),
+      /duplicate domain prefix/,
+    );
+  });
+
+  it("enforces the machine-checkable status gates", () => {
+    const at =
+      (status, test_coverage, security_review = "Not started") =>
+      (d) => {
+        Object.assign(d.features[0], {
+          status,
+          test_coverage,
+          security_review,
+          implementation_owner: "someone",
+        });
+      };
+    const unit = { kind: "unit", path: "test/a.test.ts" };
+    const contract = { kind: "contract", path: "test/b.test.ts" };
+    const client = { kind: "client", path: "test/c.test.ts" };
+    assert.match(errorsFor(at("Unit-tested", [])), /needs a unit test/);
+    assert.equal(errorsFor(at("Unit-tested", [unit])), "");
+    assert.match(errorsFor(at("Integration-tested", [unit])), /needs an integration or contract/);
+    assert.equal(errorsFor(at("Integration-tested", [contract])), "");
+    assert.match(errorsFor(at("Client-verified", [contract])), /needs a client test/);
+    assert.match(
+      errorsFor(at("Accepted", [unit, contract, client])),
+      /Accepted needs security_review Passed/,
+    );
+    assert.equal(errorsFor(at("Accepted", [unit, contract, client], "Passed")), "");
+  });
+
   it("rejects duplicate IDs", () => {
     assert.match(
       errorsFor((d) => d.features.push(structuredClone(d.features[0]))),

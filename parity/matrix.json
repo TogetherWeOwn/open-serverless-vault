@@ -1188,7 +1188,7 @@
       "reference_version": "1.37.4 @ 7c188967",
       "sources": ["SRC api/core/accounts.rs"],
       "api_endpoints": "POST /api/accounts/set-password",
-      "expected_behaviour": "An SSO-created user sets a master password, keys and KDF the first time. Org auto-enroll for reset-password can apply (ORG-028)",
+      "expected_behaviour": "An SSO-created user sets a master password, keys and KDF the first time. Org auto-enroll for reset-password can apply (OSV-ORG-022)",
       "authorization": "Authenticated",
       "crypto": "Creates the wrapped user key and key pair",
       "supported_clients": "pending R3",

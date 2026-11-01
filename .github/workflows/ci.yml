@@ -82,25 +82,27 @@ jobs:
           }
       - name: State persists across restart and recreate
         run: |
-          d1() {
-            docker compose exec -T osv npx wrangler d1 execute DB \
-              --local --persist-to /data/miniflare --json --command "$1"
-          }
           # config_overrides is a real app table (0001_initial.sql): inserting
           # proves the schema is applied, not just that files exist. Byte-
           # comparing store files cannot prove this: Miniflare pre-creates
-          # empty files on boot.
-          d1 "INSERT OR REPLACE INTO config_overrides (key, value, updated_at) VALUES ('ci_persistence_probe', 'probe-value-1', 1761984000000000)"
-          before="$(d1 "SELECT value FROM config_overrides WHERE key = 'ci_persistence_probe'")"
-          echo "$before" | grep -q "probe-value-1"
+          # empty files on boot. Only the query rows are compared: the --json
+          # envelope carries a timing-dependent meta.duration.
+          readback() {
+            docker compose exec -T osv npx wrangler d1 execute DB \
+              --local --persist-to /data/miniflare --json --command "$1" \
+            | node -e "let s='';process.stdin.on('data',(d)=>(s+=d)).on('end',()=>{try{console.log(JSON.stringify(JSON.parse(s.slice(s.indexOf('['),s.lastIndexOf(']')+1))[0].results))}catch(e){console.error('unparsable d1 output: '+s);process.exit(1)}})"
+          }
+          readback "INSERT OR REPLACE INTO config_overrides (key, value, updated_at) VALUES ('ci_persistence_probe', 'probe-value-1', 1761984000000000)"
+          before="$(readback "SELECT value FROM config_overrides WHERE key = 'ci_persistence_probe'")"
+          test "$before" = '[{"value":"probe-value-1"}]'
           docker compose restart osv
           docker compose up -d --wait --wait-timeout 180
           curl -fsS http://127.0.0.1:8787/alive
-          test "$(d1 "SELECT value FROM config_overrides WHERE key = 'ci_persistence_probe'")" = "$before"
+          test "$(readback "SELECT value FROM config_overrides WHERE key = 'ci_persistence_probe'")" = "$before"
           docker compose down
           docker compose up -d --wait --wait-timeout 180
           curl -fsS http://127.0.0.1:8787/alive
-          test "$(d1 "SELECT value FROM config_overrides WHERE key = 'ci_persistence_probe'")" = "$before"
+          test "$(readback "SELECT value FROM config_overrides WHERE key = 'ci_persistence_probe'")" = "$before"
       - name: Tear down the profile
         if: always()
         run: docker compose down -v

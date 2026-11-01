@@ -15,7 +15,7 @@
  *   leak it into stdout, stderr or the Actions summary.
  * - The setup token is generated and shown only on an interactive local
  *   terminal with `CI` unset. The Actions path reads it from the masked
- *   `ADMIN_SETUP_TOKEN` repo secret and never generates it.
+ *   `ADMIN_SETUP_TOKEN` environment secret and never generates it.
  * - `ENV=dev` (and dev-shaped example values) are refused on any remote run.
  * - Every failure prints one `<PREFIX>-Dnnn` code with the failed check and
  *   the exact fix; the catalog lives in `docs/troubleshooting.md`.
@@ -49,8 +49,20 @@ const MANAGED_SECRETS = [...MANAGED_ROOTS, SETUP_TOKEN_NAME];
 /** Rotatable through this command (explicit only; setup token uses admin:recover). */
 const ROTATABLE = new Set(MANAGED_ROOTS);
 
-/** Placeholder namespace the config ships with until the operator provisions real ones. */
+/** Placeholder namespace the config ships with until real ids are supplied. */
 const UNPROVISIONED = "unprovisioned";
+
+/**
+ * Rate-limit namespace ids are not provisioned anywhere: Cloudflare takes a
+ * string holding a positive integer you choose, unique within the account
+ * (workers/runtime-apis/bindings/rate-limit). Bindings that share an id on
+ * the same account share counters, even across Workers — so each binding
+ * needs an id no other Worker on the account uses. Ids are not secrets.
+ */
+export const RL_NAMESPACE_RE = /^[1-9][0-9]{0,9}$/;
+export function validateRatelimitId(value) {
+  return typeof value === "string" && RL_NAMESPACE_RE.test(value);
+}
 
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const ROOT_RE = /^([a-z0-9]{8})\.([A-Za-z0-9_-]{43})$/;
@@ -134,8 +146,8 @@ export const DCODES = {
   },
   D202: {
     step: 2,
-    title: "rate-limit namespaces still unprovisioned",
-    fix: "Provision the RL namespaces and re-run with --set-ratelimit RL_GLOBAL=<id> --set-ratelimit RL_CLIENT=<id> (docs/deploy.md).",
+    title: "rate-limit namespace ids missing or invalid",
+    fix: "Choose positive-integer ids unique on the account and re-run with --set-ratelimit RL_GLOBAL=<id> --set-ratelimit RL_CLIENT=<id> (or RL_GLOBAL_ID / RL_CLIENT_ID env); no provisioning step exists (docs/deploy.md).",
   },
   D301: {
     step: 3,
@@ -150,7 +162,7 @@ export const DCODES = {
   D304: {
     step: 3,
     title: "setup-token generation refused: CI is set",
-    fix: "The Actions path never generates a token. Enter it as the masked ADMIN_SETUP_TOKEN repo secret.",
+    fix: "The Actions path never generates a token. Enter it as the masked ADMIN_SETUP_TOKEN environment secret.",
   },
   D305: {
     step: 3,
@@ -320,7 +332,14 @@ export function parseArgs(argv) {
       const pair = rest.shift() ?? "";
       const eq = pair.indexOf("=");
       if (eq === -1) throw new DeployError("D202", `malformed --set-ratelimit ${pair}`);
-      args.setRatelimit[pair.slice(0, eq)] = pair.slice(eq + 1);
+      const id = pair.slice(eq + 1);
+      if (!validateRatelimitId(id)) {
+        throw new DeployError(
+          "D202",
+          `invalid namespace id for ${pair.slice(0, eq)}: must match ^[1-9][0-9]{0,9}$`,
+        );
+      }
+      args.setRatelimit[pair.slice(0, eq)] = id;
     } else if (flag === "--health-retries") {
       args.healthRetries = Number.parseInt(rest.shift() ?? "", 10);
     } else if (flag.startsWith("--")) {
@@ -568,12 +587,39 @@ export function writeOverlay(appDir, config) {
   return overlayPath;
 }
 
+/**
+ * Effective RL namespace ids: `RL_GLOBAL_ID` / `RL_CLIENT_ID` env first (the
+ * Actions path maps workflow inputs there so `${{ inputs.* }}` never reaches
+ * the shell line), `--set-ratelimit` flags win on conflict. Every id must be
+ * a positive integer string before it reaches the overlay.
+ */
+export function effectiveRatelimits(flagMap = {}) {
+  const merged = {};
+  if (process.env.RL_GLOBAL_ID) merged.RL_GLOBAL = process.env.RL_GLOBAL_ID;
+  if (process.env.RL_CLIENT_ID) merged.RL_CLIENT = process.env.RL_CLIENT_ID;
+  for (const [name, id] of Object.entries(flagMap)) merged[name] = id;
+  for (const [name, id] of Object.entries(merged)) {
+    if (!validateRatelimitId(id)) {
+      throw new DeployError(
+        "D202",
+        `invalid namespace id for ${name}: must match ^[1-9][0-9]{0,9}$`,
+      );
+    }
+  }
+  return merged;
+}
+
 function overlayConfig(appDir, setRatelimit) {
   const { config } = loadWranglerConfig(appDir);
   const names = new Set((config.ratelimits ?? []).map((r) => r.name));
   for (const [name, id] of Object.entries(setRatelimit)) {
     if (!names.has(name)) throw new DeployError("D202", `unknown ratelimit binding ${name}`);
-    if (!id || id === UNPROVISIONED) throw new DeployError("D202", `empty id for ${name}`);
+    if (!validateRatelimitId(id)) {
+      throw new DeployError(
+        "D202",
+        `invalid namespace id for ${name}: must match ^[1-9][0-9]{0,9}$`,
+      );
+    }
     for (const entry of config.ratelimits) {
       if (entry.name === name) entry.namespace_id = id;
     }
@@ -1399,7 +1445,8 @@ function usage() {
     "  --app-dir PATH         deployable app dir (default apps/server)",
     "  --wrangler PATH        wrangler binary (default: app node_modules, then PATH)",
     "  --skip-backup          skip the on-demand backup trigger (operator accepts the risk)",
-    "  --set-ratelimit N=ID   fill a placeholder RL namespace id (repeatable)",
+    "  --set-ratelimit N=ID   fill a placeholder RL namespace id (repeatable; ID must match ^[1-9][0-9]{0,9}$)",
+    "                         RL_GLOBAL_ID / RL_CLIENT_ID env are equivalent; flags win",
     "  --health-retries N     health-check polls, 5s apart (default 30)",
     "  -h, --help             this text",
     "",
@@ -1446,8 +1493,9 @@ async function main() {
     deployedUrl: null,
   };
   ctx.wrangler = findWrangler({ ...args, appDir: ctx.appDir });
-  if (Object.keys(args.setRatelimit).length > 0) {
-    ctx.configPath = overlayConfig(ctx.appDir, args.setRatelimit);
+  const ratelimits = effectiveRatelimits(args.setRatelimit);
+  if (Object.keys(ratelimits).length > 0) {
+    ctx.configPath = overlayConfig(ctx.appDir, ratelimits);
   }
   const outcome = "success";
   try {

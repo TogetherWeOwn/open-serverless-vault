@@ -36,9 +36,10 @@
     { "name": "osv-purge", "binding": "PURGE_WF", "class_name": "PurgeWorkflow" },
     { "name": "osv-key-rotation", "binding": "KEYROT_WF", "class_name": "KeyRotationWorkflow" }
   ],
-  // Rate-limit namespaces cannot auto-provision: wrangler requires a `namespace_id`,
-  // so these are placeholders owned by deploy tooling (its card provisions the real
-  // namespaces and fills them in). No real IDs are committed. Limits are placeholders
+  // Rate-limit namespace ids are chosen, not provisioned: wrangler requires a
+  // `namespace_id`, so these stay placeholders in the repo and deploy tooling
+  // overlays the real ids (`--set-ratelimit` / RL_*_ID env, validated as
+  // ^[1-9][0-9]{0,9}$). No real IDs are committed. Limits are placeholders
   // until the rate-limit numbers card sets them.
   "ratelimits": [
     {

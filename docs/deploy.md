@@ -29,13 +29,12 @@ locally, and the deploy step is a dry-run rehearsal.
 Create the deployer token with only these account permissions, scoped to the
 one account; no zone permissions, no billing, no account-settings access:
 
-| Permission group    | Level | Used for                                                                  |
-| ------------------- | ----- | ------------------------------------------------------------------------- |
-| Workers Scripts     | Edit  | `deploy`, `rollback`, `secret put/list`, `deployments list`               |
-| D1                  | Edit  | database creation, `d1 execute`, migrations, Time Travel bookmark/restore |
-| R2 (Object Storage) | Edit  | bucket creation                                                           |
-| Queues              | Edit  | queue creation                                                            |
-| Workflows           | Edit  | workflow deployment and `workflows trigger` for the pre-migration backup  |
+| Permission group    | Level | Used for                                                                                                                                              |
+| ------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workers Scripts     | Edit  | `deploy`, `rollback`, `secret put/list`, `deployments list`, Workflows (no separate Workflows group exists; Workflows are covered by Workers Scripts) |
+| D1                  | Edit  | database creation, `d1 execute`, migrations, Time Travel bookmark/restore                                                                             |
+| R2 (Object Storage) | Edit  | bucket creation                                                                                                                                       |
+| Queues              | Edit  | queue creation                                                                                                                                        |
 
 `wrangler whoami` needs nothing beyond a valid token. Confirm the exact group
 names against the dashboard permission picker — if a step fails with an auth
@@ -87,11 +86,24 @@ The admin setup token (`ADMIN_SETUP_TOKEN`, 20 Crockford chars shown grouped
 
 ## Rate-limit namespaces
 
-The repo ships `ratelimits` with `namespace_id: "unprovisioned"`. Create two
-namespaces for the account, then pass their IDs — the tool overlays them onto
-a temporary config and never edits `wrangler.jsonc` (see
-`docs/troubleshooting.md` for the full steps). Remote runs stop at OSV-D202
-until this is done.
+The repo ships `ratelimits` with `namespace_id: "unprovisioned"`. There is
+no namespace creation step: a rate-limit `namespace_id` is a string holding
+a positive integer you choose (`^[1-9][0-9]{0,9}$`), unique within the
+account (Cloudflare docs: `workers/runtime-apis/bindings/rate-limit`). No
+dashboard page lists them and no extra token permission group is needed —
+the deployer token scope above is enough.
+
+Pick two ids no other Worker on the account uses — bindings that share an
+id on the same account share counters, even across Workers — and pass them
+on every remote run: `--set-ratelimit RL_GLOBAL=<id> --set-ratelimit
+RL_CLIENT=<id>` (CLI), `RL_GLOBAL_ID` / `RL_CLIENT_ID` env (same names the
+`deploy.yml` workflow maps its `rl_global_id` / `rl_client_id` inputs to;
+the script validates the format before use and `--set-ratelimit` flags win
+on conflict), or both. The tool overlays them onto a temporary config and
+never edits `wrangler.jsonc` (see `docs/troubleshooting.md` for the full
+steps). Ids are not secrets, but record the chosen pair with the run so a
+later run does not accidentally share counters with it. Remote runs stop at
+OSV-D202 until valid ids are supplied.
 
 ## D1 provisioning (step 2, remote only)
 

@@ -25,6 +25,7 @@ import {
   collectMigratedClasses,
   DCODES,
   decideRollback,
+  effectiveRatelimits,
   ensureD1,
   excerpt,
   extractBookmark,
@@ -43,6 +44,7 @@ import {
   stripJsonc,
   tailExcerpt,
   validateDomain,
+  validateRatelimitId,
   validateRootFormat,
   validateSetupToken,
 } from "./deploy.mjs";
@@ -92,13 +94,33 @@ describe("parseArgs", () => {
     const rotate = parseArgs(["--rotate-secret", "AUTH_KEK"]);
     assert.equal(rotate.command, "rotate");
     assert.equal(rotate.rotateSecret, "AUTH_KEK");
-    const rl = parseArgs(["--set-ratelimit", "RL_GLOBAL=abc", "--set-ratelimit", "RL_CLIENT=def"]);
-    assert.deepEqual(rl.setRatelimit, { RL_GLOBAL: "abc", RL_CLIENT: "def" });
+    const rl = parseArgs([
+      "--set-ratelimit",
+      "RL_GLOBAL=731001",
+      "--set-ratelimit",
+      "RL_CLIENT=731002",
+    ]);
+    assert.deepEqual(rl.setRatelimit, { RL_GLOBAL: "731001", RL_CLIENT: "731002" });
   });
   it("rejects unknown flags, bad targets and malformed pairs", () => {
     assert.throws(() => parseArgs(["--nope"]), /D106/);
     assert.throws(() => parseArgs(["--target", "prod"]), /D106/);
     assert.throws(() => parseArgs(["--set-ratelimit", "RL_GLOBAL"]), /D202/);
+  });
+  it("rejects non-integer rate-limit namespace ids", () => {
+    // Namespace ids are chosen positive integers (^[1-9][0-9]{0,9}$): there
+    // is no provisioning step, so anything else fails closed with D202.
+    assert.ok(validateRatelimitId("731001"));
+    assert.ok(validateRatelimitId("1"));
+    assert.ok(!validateRatelimitId("unprovisioned"));
+    assert.ok(!validateRatelimitId("rl-1"));
+    assert.ok(!validateRatelimitId("0"));
+    assert.ok(!validateRatelimitId("007"));
+    assert.ok(!validateRatelimitId(""));
+    assert.throws(() => parseArgs(["--set-ratelimit", "RL_GLOBAL=rl-1"]), /D202/);
+    assert.throws(() => parseArgs(["--set-ratelimit", "RL_GLOBAL=unprovisioned"]), /D202/);
+    assert.throws(() => effectiveRatelimits({ RL_GLOBAL: "abc" }), /D202/);
+    assert.deepEqual(effectiveRatelimits({}), {});
   });
 });
 
@@ -666,9 +688,9 @@ describe("local rehearsal", () => {
         "--target",
         "remote",
         "--set-ratelimit",
-        "RL_GLOBAL=rl-1",
+        "RL_GLOBAL=731001",
         "--set-ratelimit",
-        "RL_CLIENT=rl-2",
+        "RL_CLIENT=731002",
       ]);
       assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
       assert.equal(readFileSync(join(fixture, "wrangler.jsonc"), "utf8"), before);
@@ -676,7 +698,7 @@ describe("local rehearsal", () => {
         readFileSync(join(fixture, ".deploy", "wrangler.overlay.json"), "utf8"),
       );
       const ids = Object.fromEntries(overlay.ratelimits.map((r) => [r.name, r.namespace_id]));
-      assert.deepEqual(ids, { RL_GLOBAL: "rl-1", RL_CLIENT: "rl-2" });
+      assert.deepEqual(ids, { RL_GLOBAL: "731001", RL_CLIENT: "731002" });
       // wrangler resolves main/migrations_dir relative to the --config file,
       // so the overlay must pin them absolute (else every remote run fails).
       assert.ok(overlay.main.startsWith("/"), `overlay main not absolute: ${overlay.main}`);
@@ -687,6 +709,56 @@ describe("local rehearsal", () => {
           `overlay migrations_dir not absolute: ${db.migrations_dir}`,
         );
       }
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it("remote validate honours RL_GLOBAL_ID / RL_CLIENT_ID env (the Actions path)", () => {
+    const fixture = makeFixture();
+    try {
+      const stub = makeStub(fixture);
+      const configPath = join(fixture, "wrangler.jsonc");
+      writeFileSync(
+        configPath,
+        readFileSync(configPath, "utf8").replace(
+          "http://localhost:8787",
+          "https://osv-test.invalid",
+        ),
+      );
+      const result = runDeploy(fixture, stub, ["validate", "--target", "remote"], {
+        RL_GLOBAL_ID: "731001",
+        RL_CLIENT_ID: "731002",
+      });
+      assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+      const overlay = JSON.parse(
+        readFileSync(join(fixture, ".deploy", "wrangler.overlay.json"), "utf8"),
+      );
+      const ids = Object.fromEntries(overlay.ratelimits.map((r) => [r.name, r.namespace_id]));
+      assert.deepEqual(ids, { RL_GLOBAL: "731001", RL_CLIENT: "731002" });
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it("remote validate rejects an invalid RL id from env with D202", () => {
+    const fixture = makeFixture();
+    try {
+      const stub = makeStub(fixture);
+      const configPath = join(fixture, "wrangler.jsonc");
+      writeFileSync(
+        configPath,
+        readFileSync(configPath, "utf8").replace(
+          "http://localhost:8787",
+          "https://osv-test.invalid",
+        ),
+      );
+      const result = runDeploy(fixture, stub, ["validate", "--target", "remote"], {
+        RL_GLOBAL_ID: "not-an-int",
+        RL_CLIENT_ID: "731002",
+      });
+      assert.notEqual(result.status, 0);
+      assert.match(`${result.stdout}\n${result.stderr}`, /D202/);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
@@ -722,9 +794,9 @@ describe("remote rehearsal", () => {
           "--health-retries",
           "1",
           "--set-ratelimit",
-          "RL_GLOBAL=rl-1",
+          "RL_GLOBAL=731001",
           "--set-ratelimit",
-          "RL_CLIENT=rl-2",
+          "RL_CLIENT=731002",
         ],
         { ADMIN_SETUP_TOKEN: CANARY_TOKEN },
       );

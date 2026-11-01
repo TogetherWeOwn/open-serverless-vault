@@ -1,0 +1,54 @@
+{
+  "set": "BCS-1",
+  "frozen": "2026-11-01",
+  "floor": "2026.5.0",
+  "note": "Baseline Client Set 1: the official client builds baseline parity is measured against. Hashes were computed locally on first download and match the digests GitHub publishes for each release asset. Families outside the M1 lab (Edge, Firefox, Android, iOS, macOS, Windows) get their rows when their lab cells land.",
+  "clients": [
+    {
+      "family": "CHR",
+      "name": "Bitwarden browser extension (Chrome, unpacked MV3)",
+      "version": "2026.10.1",
+      "tag": "browser-v2026.10.1",
+      "published": "2026-10-29T12:54:37Z",
+      "asset": "dist-chrome-2026.10.1.zip",
+      "url": "https://github.com/bitwarden/clients/releases/download/browser-v2026.10.1/dist-chrome-2026.10.1.zip",
+      "size": 25759241,
+      "sha256": "d7c2d924f0d21ccb36f57e39bdaf732732644e94db95d5dd967629d8b878b93a",
+      "unpack": "zip"
+    },
+    {
+      "family": "LNX",
+      "name": "Bitwarden desktop (Linux x86_64 AppImage)",
+      "version": "2026.10.2",
+      "tag": "desktop-v2026.10.2",
+      "published": "2026-10-29T13:53:08Z",
+      "asset": "Bitwarden-2026.10.2-x86_64.AppImage",
+      "url": "https://github.com/bitwarden/clients/releases/download/desktop-v2026.10.2/Bitwarden-2026.10.2-x86_64.AppImage",
+      "size": 215802891,
+      "sha256": "07ce693427984332832be0889e652a74a65c1f0b680cf9fc3684a6fb0458494c",
+      "unpack": "appimage"
+    },
+    {
+      "family": "CLI",
+      "name": "Bitwarden CLI (Linux x86_64 standalone binary)",
+      "version": "2026.10.1",
+      "tag": "cli-v2026.10.1",
+      "published": "2026-10-29T12:21:02Z",
+      "asset": "bw-linux-2026.10.1.zip",
+      "url": "https://github.com/bitwarden/clients/releases/download/cli-v2026.10.1/bw-linux-2026.10.1.zip",
+      "size": 46003802,
+      "sha256": "eb09c3715291c21cf744819b873a255c1247b1b8b45bae138621a644ec7ad8f5",
+      "unpack": "zip"
+    }
+  ],
+  "tools": [
+    {
+      "name": "mkcert",
+      "version": "v1.4.4",
+      "asset": "mkcert-v1.4.4-linux-amd64",
+      "url": "https://github.com/FiloSottile/mkcert/releases/download/v1.4.4/mkcert-v1.4.4-linux-amd64",
+      "sha256": "6d31c65b03972c6dc4a14ab429f2928300518b26503f58723e532d1b0a3bbb52",
+      "unpack": "binary"
+    }
+  ]
+}

@@ -93,3 +93,14 @@ services:
       retries: 30
     ports:
       - "127.0.0.1:8183:80"
+
+  # Client lab (tools/lab): DOMAIN is the lab's TLS front, so the URLs the oracle advertises
+  # in /api/config are the ones the clients reach. Started only with `--profile lab`.
+  oracle-lab:
+    <<: *oracle
+    profiles: ["lab"]
+    environment:
+      <<: *env
+      DOMAIN: https://localhost:8444
+    ports:
+      - "127.0.0.1:8188:80"

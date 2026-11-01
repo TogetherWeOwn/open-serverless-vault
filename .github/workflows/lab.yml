@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Client lab, tier 0 (tools/lab). Not a required check: it downloads the BCS-1 client
+# builds (sha256-pinned) and drives them, which is slower and noisier than a unit gate.
+# - scenario-1: R3 scenario 1 (initial connection) on CLI, Chrome extension and Linux
+#   desktop against local OSV. The oracle variant runs locally (tools/lab/README.md);
+#   only the differential workflow starts the oracle in CI.
+# - kvm-probe: R3 Q4, whether the hosted runner exposes /dev/kvm for the Android emulator.
+name: lab
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "tools/lab/**"
+      - ".github/workflows/lab.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  scenario-1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Chromium for Playwright
+        run: pnpm --filter @osv/lab exec playwright-core install --with-deps chromium
+      - name: Scenario 1 against local OSV
+        run: xvfb-run -a -s "-screen 0 1280x900x24" pnpm lab run --target osv --out "$RUNNER_TEMP/lab"
+      - name: Desktop log on failure
+        if: failure()
+        run: tail -n 60 "$RUNNER_TEMP"/lab/*/LNX/desktop.log || true
+      - name: Summary
+        if: always()
+        run: cat "$RUNNER_TEMP/lab/report.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lab-scenario-1
+          path: |
+            ${{ runner.temp }}/lab/report.*
+            ${{ runner.temp }}/lab/requests-*.jsonl
+            ${{ runner.temp }}/lab/*/*/*.png
+            ${{ runner.temp }}/lab/*/*/*.txt
+            ${{ runner.temp }}/lab/*/*/*.json
+            ${{ runner.temp }}/lab/*/*/*.log
+          retention-days: 14
+
+  kvm-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: /dev/kvm on the hosted runner
+        run: |
+          {
+            echo "## R3 Q4: KVM on ubuntu-latest"
+            echo
+            echo "- Runner image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+            echo "- CPU virtualisation flags: $(grep -cE 'vmx|svm' /proc/cpuinfo) cores"
+            if [ -e /dev/kvm ]; then
+              echo "- /dev/kvm: present, $(stat -c '%A %U:%G' /dev/kvm)"
+            else
+              echo "- /dev/kvm: absent"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Emulator acceleration check (Android SDK on the image)
+        run: |
+          # The udev rule GitHub documents for hardware-accelerated Android emulators.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          emulator="$ANDROID_HOME/emulator/emulator"
+          if [ ! -x "$emulator" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator > /dev/null
+          fi
+          "$emulator" -accel-check | tee -a "$GITHUB_STEP_SUMMARY"

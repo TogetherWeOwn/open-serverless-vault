@@ -1,0 +1,13 @@
+node_modules/
+apps/*/node_modules/
+.git/
+.wrangler/
+dist/
+coverage/
+*.log
+.DS_Store
+.dev.vars
+.dev.vars.local
+.env
+.env.local
+data/

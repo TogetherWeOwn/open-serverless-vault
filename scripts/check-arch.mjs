@@ -24,8 +24,16 @@
  *     runtime only by the `<root>` shell or, for the shared shell modules
  *     (`env`, `product`, `global.d`), by anyone — and those shared
  *     modules may have no internal runtime imports or re-exports at all,
- *     so they cannot launder a banned import. Any symlink under `src/`
- *     is itself a violation (links bypass module resolution).
+ *     so they cannot launder a banned import. The `src/` directory itself
+ *     is never the always-allowed `<root>`: a directory import of it
+ *     (`..` from `http/`) resolves to `<top>/index`, the runtime
+ *     `src/index.ts`. A non-relative specifier counts as an external
+ *     package only if it is a bare package name: absolute paths, `file:`
+ *     URLs, package-imports (`#...`) specifiers, and the server's own
+ *     package name (read from `apps/server/package.json`, resolved back
+ *     into `src/` through the exports map) all fail closed, for every
+ *     importing module including the `<root>` shell. Any symlink under
+ *     `src/` is itself a violation (links bypass module resolution).
  *  2. No `DB` outside `src/db/` and no `BLOBS` outside `src/storage/`.
  *     The bare binding names are matched (not just `env.DB`), so
  *     destructuring (`const { DB } = c.env`) and bracket access
@@ -70,6 +78,19 @@ const SRC = join(ROOT, "apps", "server", "src");
 const ALLOWLIST_PATH = process.env.CHECK_ARCH_ROOT
   ? join(ROOT, "scripts", "arch-allowlist.json")
   : join(HERE, "arch-allowlist.json");
+
+// The server's own package name, read from apps/server/package.json (never
+// hardcoded): a self-reference specifier (`@osv/server/...`) resolves back
+// into src/ through the exports map, so it must not count as external.
+// Fixture trees (CHECK_ARCH_ROOT) need not include a package.json; without
+// it the self-reference check is skipped.
+let SERVER_SELF_NAME = null;
+try {
+  const pkg = JSON.parse(readFileSync(join(ROOT, "apps", "server", "package.json"), "utf8"));
+  if (typeof pkg?.name === "string" && pkg.name.length > 0) SERVER_SELF_NAME = pkg.name;
+} catch {
+  // No package.json in this tree — self-reference check stays off.
+}
 
 // Module of a file = first path segment under src/; top-level files are the
 // Worker shell ("<root>") and may wire anything.
@@ -267,14 +288,32 @@ function collectImports(file, text) {
 }
 
 function resolveInternalTarget(fromFile, spec) {
-  if (!spec.startsWith(".")) return null; // external package
+  if (!spec.startsWith(".")) {
+    // A non-relative specifier counts as an external package only if it is
+    // a bare package name. Absolute paths, file: URLs and package-imports
+    // (#...) specifiers can resolve back into src/ (verified with esbuild),
+    // as can the server's own package name through the exports map — all
+    // fail closed here instead of passing as "external".
+    if (spec.startsWith("/") || spec.startsWith("file:") || spec.startsWith("#")) {
+      return "<absolute>";
+    }
+    if (
+      SERVER_SELF_NAME &&
+      (spec === SERVER_SELF_NAME || spec.startsWith(`${SERVER_SELF_NAME}/`))
+    ) {
+      return "<self-ref>";
+    }
+    return null; // external package
+  }
   const abs = resolve(dirname(fromFile), spec);
   const rel = relative(SRC, abs).split(sep).join("/");
   if (rel === ".." || rel.startsWith("../")) return "<outside>";
-  if (rel === "" || !rel.includes("/")) {
-    // Sibling file at src/ top level, or the directory itself.
-    const top = rel === "" ? null : topLevelKey(rel);
-    if (top === null) return "<root>";
+  // The src/ directory itself resolves to src/index.ts at runtime — never
+  // the always-allowed <root> shell.
+  if (rel === "") return "<top>/index";
+  if (!rel.includes("/")) {
+    // Sibling file at src/ top level.
+    const top = topLevelKey(rel);
     if (KNOWN_MODULES.has(top)) return top;
     // A top-level file: distinguishable so only <root> (and, for the
     // shared shell modules, everyone) may import it at runtime.
@@ -292,7 +331,7 @@ function resolveInternalTarget(fromFile, spec) {
 function targetAllowed(importerModule, target) {
   // The Worker shell wires anything.
   if (importerModule === "<root>") return true;
-  if (target === "<root>" || target === importerModule) return true;
+  if (target === importerModule) return true;
   if (target.startsWith("<unknown>/")) return false;
   if (target.startsWith("<top>/")) {
     return TOP_LEVEL_SHARED.has(target.slice("<top>/".length));
@@ -321,7 +360,7 @@ function targetAllowed(importerModule, target) {
 function isEnvDecl(f) {
   return relative(ROOT, f).split(sep).join("/") === "apps/server/src/env.ts";
 }
-const ENV_DECL_LINE_RE = /^\s*(DB|BLOBS)\s*:\s*[A-Za-z_$][\w$.]*(<[^>]*>)?\s*;?\s*$/;
+const ENV_DECL_LINE_RE = /^\s*(DB|BLOBS)\s*:\s*[A-Za-z_$][\w$]*(<[^>]*>)?\s*;?\s*$/;
 
 // Grep rules: { id, where(files), pattern, message, allowlistedBy? }
 const GREP_RULES = [
@@ -479,6 +518,16 @@ function main() {
             `${rel}: imports outside apps/server/src (${spec}): the server app is self-contained`,
           );
         }
+        continue;
+      }
+      // Fail-closed resolution bypasses: denied for every importing module,
+      // including the <root> shell (checked before targetAllowed on purpose).
+      if (target === "<absolute>" || target === "<self-ref>") {
+        const reason =
+          target === "<absolute>"
+            ? "absolute-path, file: and package-imports (#) specifiers can resolve back into apps/server/src — use a relative import so the boundary lint can check it"
+            : "the server's own package name resolves back into apps/server/src through the package exports map — use a relative import so the boundary lint can check it";
+        violations.push(`${rel}: ${mod}/ must not import "${spec}" (${reason})`);
         continue;
       }
       // Shared shell modules (env/product/global.d) are importable by

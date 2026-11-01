@@ -462,3 +462,58 @@ test("import equals require of db/write from http fails", () => {
     /http\/ must not import db\/write/,
   );
 });
+
+// S3 round 4, item A: a directory import of src/ itself (`..` from http/)
+// resolves to src/index.ts at runtime — never the always-allowed <root>.
+test("directory import of src/ fails", () => {
+  expectFail(
+    "dir-import-src",
+    {
+      [`${SRC_PREFIX}index.ts`]: `export { w } from "./db/write";\n`,
+      [`${SRC_PREFIX}db/write.ts`]: `export const w = 1;\n`,
+      [`${SRC_PREFIX}http/a.ts`]: `import { w } from "..";\nconsole.log(w);\n`,
+    },
+    /http\/ must not import <top>\/index/,
+  );
+});
+
+// S3 round 4, item B: the package self-reference resolves back into src/
+// through the exports map, so it must not count as an external package.
+// The fixture ships its own apps/server/package.json, which is where the
+// lint reads the package name from.
+test("own-package self-reference fails", () => {
+  expectFail(
+    "self-ref",
+    {
+      "apps/server/package.json": JSON.stringify({
+        name: "@osv/server",
+        exports: { "./app": "./src/app.ts" },
+      }),
+      [`${SRC_PREFIX}app.ts`]: `export { w } from "./db/write";\n`,
+      [`${SRC_PREFIX}db/write.ts`]: `export const w = 1;\n`,
+      [`${SRC_PREFIX}http/b.ts`]: `import { w } from "@osv/server/app";\nconsole.log(w);\n`,
+    },
+    /must not import "@osv\/server\/app"/,
+  );
+});
+
+// S3 round 4, item C: an absolute-path import reaches src/ without a
+// relative specifier, so it must not count as an external package.
+test("absolute-path import fails", () => {
+  expectFail(
+    "absolute-import",
+    {
+      [`${SRC_PREFIX}db/write.ts`]: `export const w = 1;\n`,
+      [`${SRC_PREFIX}http/c.ts`]: `import { w } from "/tmp/apps/server/src/db/write";\nconsole.log(w);\n`,
+    },
+    /must not import "\/tmp\/apps\/server\/src\/db\/write"/,
+  );
+});
+
+// Lock-in: bare package names are still external (the B/C rule must not
+// over-block real dependencies).
+test("bare package imports stay external", () => {
+  expectPass("bare-external", {
+    [`${SRC_PREFIX}http/a.ts`]: `import { Hono } from "hono";\nconst app = new Hono();\nconsole.log(app);\n`,
+  });
+});

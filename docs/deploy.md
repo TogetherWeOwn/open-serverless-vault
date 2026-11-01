@@ -104,9 +104,10 @@ then. Local targets skip this entirely (Miniflare owns its state).
 
 ## Cost
 
-A single-vault deployment fits the Workers Paid plan (about $5/month),
-dominated by D1 rows read/written and Worker requests; R2, Queues, and the
-three workflows stay inside their free quotas at this scale. Confirm Workers
+The Workers Paid plan costs at least $5 a month, and usage above its included
+allowances is billed on top. Those allowances are shared by every Worker on
+the account. A personal or family install is estimated to stay inside them;
+`README.md` (Cost) has the estimates and what they leave out. Confirm Workers
 Paid is active before uploading large files (OSV-D105).
 
 ## After the deploy

@@ -1,0 +1,627 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Client first-contact routes (M1-9): config loading and validation,
+ * `/api/config`, liveness/time/version, CORS, the placeholder vault shell,
+ * static client files and the E4/E5 unknown-route shapes.
+ *
+ * Covers OSV-CONFIG-001, OSV-CONFIG-002, OSV-CONFIG-003, OSV-CONFIG-004,
+ * OSV-CONFIG-005, OSV-CONFIG-008 and OSV-WEB-001. Expectations mirror the
+ * contract cases (F-CONFIG-01..05, F-A-16, F-A-19, E4, E5, OBS-01..06,
+ * OQ-F-07, OQ-A-03) and the 1.37.4 baseline behaviour they pin; the
+ * differential run replays the same surface against the 1.37.4 baseline.
+ */
+import { env } from "cloudflare:test";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Env } from "../src/env";
+import { clearFallbackLimits } from "../src/http/admission";
+import { isApiUnknownRoute } from "../src/http/first-contact";
+import { isCanonicalPath, rewriteRequestTarget } from "../src/http/normalize";
+import worker from "../src/index";
+import {
+  CONFIG_VERSION,
+  clearConfigCache,
+  FORCED_FEATURE_FLAG,
+  filterFeatureFlags,
+  loadServerConfig,
+  parseDomainVar,
+  validateConfig,
+} from "../src/services/config";
+import { resetAuthDb, TEST_NOW_US, throwingDb } from "./auth-helpers";
+
+const ORIGIN = "https://vault.example.test";
+const MICRO_Z = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+const CTX = {
+  waitUntil() {},
+  passThroughOnException() {},
+} as unknown as ExecutionContext;
+
+function testEnv(db: D1Database | undefined, vars: Record<string, string | undefined> = {}): Env {
+  return {
+    ...(env as unknown as Record<string, unknown>),
+    DB: db,
+    DOMAIN: ORIGIN,
+    SIGNUPS_ALLOWED: "true",
+    ...vars,
+  } as unknown as Env;
+}
+
+async function edgeFetch(
+  url: string,
+  init: RequestInit | undefined,
+  db: D1Database | undefined,
+  vars: Record<string, string | undefined> = {},
+): Promise<Response> {
+  return worker.fetch(new Request(url, init), testEnv(db, vars), CTX);
+}
+
+async function seedOverride(db: D1Database, key: string, value: string): Promise<void> {
+  await db
+    .prepare("INSERT INTO config_overrides (key, value, updated_at) VALUES (?1, ?2, ?3);")
+    .bind(key, value, TEST_NOW_US)
+    .run();
+}
+
+function expectBaselineHeaders(res: Response, contentType: RegExp): void {
+  expect(res.headers.get("content-type")).toMatch(contentType);
+  expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  // DV-1: `no-referrer` is stricter than the baseline's `same-origin` (R9 WV-C7).
+  expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+  expect(res.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+  expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+  expect(res.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+  expect(res.headers.get("cross-origin-opener-policy")).toBe("same-origin");
+  expect(res.headers.get("strict-transport-security")).toMatch(/^max-age=\d+/);
+  expect(res.headers.get("permissions-policy")).toContain("camera=()");
+  const csp = res.headers.get("content-security-policy") ?? "";
+  expect(csp).toContain("default-src 'none'");
+  expect(csp).toContain("frame-ancestors 'none'");
+  expect(csp).not.toContain("unsafe-inline");
+}
+
+beforeEach(() => {
+  clearFallbackLimits();
+  clearConfigCache();
+  vi.restoreAllMocks();
+});
+
+describe("DOMAIN parsing (OSV-CONFIG-004, OSV-CONFIG-005)", () => {
+  it("accepts a bare origin and an origin with one path segment", () => {
+    expect(parseDomainVar("https://vault.example.test")).toEqual({
+      domain: "https://vault.example.test",
+      origin: "https://vault.example.test",
+      basePath: "",
+    });
+    expect(parseDomainVar("https://h.example.test/vw")).toEqual({
+      domain: "https://h.example.test/vw",
+      origin: "https://h.example.test",
+      basePath: "/vw",
+    });
+  });
+
+  it("fails closed on missing, malformed and out-of-shape values", () => {
+    for (const raw of [
+      undefined,
+      "",
+      "   ",
+      "not-a-url",
+      "ftp://vault.example.test",
+      "https://vault.example.test/vw/",
+      "https://vault.example.test/a/b",
+      "https://vault.example.test/?x=1",
+      "https://vault.example.test/#f",
+      "https://user:pass@vault.example.test",
+      42,
+    ]) {
+      expect(() => parseDomainVar(raw), JSON.stringify(raw)).toThrowError(/invalid DOMAIN/);
+    }
+  });
+});
+
+describe("feature flags (OSV-CONFIG-002, OSV-CONFIG-005)", () => {
+  it("trims, drops empties and filters through the allow-list", () => {
+    const { kept, unknown } = filterFeatureFlags([
+      "pm-32009-new-item-types",
+      " ssh-agent ",
+      "enable-basic-auth-response",
+      "",
+      "bogus",
+      "pm-32009-new-item-types",
+    ]);
+    expect(kept).toEqual(["pm-32009-new-item-types", "enable-basic-auth-response"]);
+    expect(unknown).toEqual(["ssh-agent", "bogus"]);
+  });
+
+  it("warns and drops unknown flags on load, throws on validate", async () => {
+    const db = await resetAuthDb();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const vars = {
+      EXPERIMENTAL_CLIENT_FEATURE_FLAGS:
+        " pm-32009-new-item-types, ssh-agent ,enable-basic-auth-response,,bogus",
+    };
+    const config = await loadServerConfig(testEnv(db, vars), db);
+    expect(config.featureFlags).toEqual([
+      "enable-basic-auth-response",
+      FORCED_FEATURE_FLAG,
+      "pm-32009-new-item-types",
+    ]);
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls[0]?.[0]).toMatch(/ssh-agent.*bogus|bogus.*ssh-agent/);
+    await expect(validateConfig(testEnv(db, vars), db)).rejects.toThrowError(/unknown flags/);
+  });
+
+  it("always reports the forced flag, even with no operator flags", async () => {
+    const db = await resetAuthDb();
+    const config = await loadServerConfig(testEnv(db), db);
+    expect(config.featureFlags).toEqual([FORCED_FEATURE_FLAG]);
+  });
+});
+
+describe("bool parsing and precedence (OSV-CONFIG-005)", () => {
+  it("defaults SIGNUPS_ALLOWED to closed and CLIENT_SUPPRESS_ONBOARDING to false", async () => {
+    const db = await resetAuthDb();
+    const config = await loadServerConfig(testEnv(db, { SIGNUPS_ALLOWED: undefined }), db);
+    expect(config.signupsAllowed).toBe(false);
+    expect(config.suppressOnboarding).toBe(false);
+  });
+
+  it("rejects non-strict booleans", async () => {
+    const db = await resetAuthDb();
+    await expect(
+      loadServerConfig(testEnv(db, { SIGNUPS_ALLOWED: "yes" }), db),
+    ).rejects.toThrowError(/SIGNUPS_ALLOWED/);
+  });
+
+  it("prefers D1 config_overrides over Worker vars", async () => {
+    const db = await resetAuthDb();
+    await seedOverride(db, "SIGNUPS_ALLOWED", "true");
+    await seedOverride(db, "DOMAIN", "https://over.example.test/vw");
+    const config = await loadServerConfig(testEnv(db, { SIGNUPS_ALLOWED: "false" }), db);
+    expect(config.signupsAllowed).toBe(true);
+    expect(config.domain).toBe("https://over.example.test/vw");
+  });
+
+  it("ignores unknown override keys and fails closed without a database", async () => {
+    const db = await resetAuthDb();
+    await seedOverride(db, "FUTURE_KEY", "anything");
+    const config = await loadServerConfig(testEnv(db), db);
+    expect(config.domain).toBe(ORIGIN);
+    await expect(loadServerConfig(testEnv(undefined), undefined)).rejects.toThrowError(
+      /D1 binding/,
+    );
+  });
+});
+
+describe("GET /api/config (OSV-CONFIG-001, OSV-CONFIG-002, OSV-CONFIG-008)", () => {
+  const expectedDefaults = {
+    object: "config",
+    version: "2026.6.0",
+    gitHash: "",
+    server: { name: "Vaultwarden", url: "https://github.com/dani-garcia/vaultwarden" },
+    environment: {
+      vault: ORIGIN,
+      api: `${ORIGIN}/api`,
+      identity: `${ORIGIN}/identity`,
+      notifications: `${ORIGIN}/notifications`,
+      sso: "",
+      cloudRegion: null,
+    },
+    push: { pushTechnology: 0, vapidPublicKey: null },
+    featureStates: { [FORCED_FEATURE_FLAG]: true },
+    settings: { disableUserRegistration: false, suppressOnboardingInterstitials: false },
+    communication: null,
+  };
+
+  it("serves the R2 §F shape with defaults", async () => {
+    const res = await edgeFetch(`${ORIGIN}/api/config`, undefined, await resetAuthDb());
+    expect(res.status).toBe(200);
+    expectBaselineHeaders(res, /^application\/json$/);
+    expect(res.headers.get("cache-control")).toMatch(/\bno-store\b/);
+    expect(await res.json()).toEqual(expectedDefaults);
+    expect(CONFIG_VERSION).toBe("2026.6.0");
+  });
+
+  it("ignores a garbage bearer token", async () => {
+    const db = await resetAuthDb();
+    const res = await edgeFetch(
+      `${ORIGIN}/api/config`,
+      { headers: { authorization: "Bearer not-a-jwt.synthetic.garbage" } },
+      db,
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(expectedDefaults);
+  });
+
+  it("filters operator flags and reports onboarding suppression", async () => {
+    const db = await resetAuthDb();
+    const res = await edgeFetch(`${ORIGIN}/api/config`, undefined, db, {
+      EXPERIMENTAL_CLIENT_FEATURE_FLAGS:
+        " pm-32009-new-item-types, ssh-agent ,enable-basic-auth-response,,bogus",
+      CLIENT_SUPPRESS_ONBOARDING: "true",
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      featureStates: Record<string, boolean>;
+      settings: Record<string, boolean>;
+    };
+    expect(body.featureStates).toEqual({
+      "enable-basic-auth-response": true,
+      [FORCED_FEATURE_FLAG]: true,
+      "pm-32009-new-item-types": true,
+    });
+    expect(body.settings.suppressOnboardingInterstitials).toBe(true);
+  });
+
+  it("keeps every key camelCase outside featureStates", async () => {
+    const res = await edgeFetch(`${ORIGIN}/api/config`, undefined, await resetAuthDb());
+    const bad: string[] = [];
+    const walk = (value: unknown, path: string): void => {
+      if (value === null || typeof value !== "object") return;
+      for (const [key, child] of Object.entries(value)) {
+        const at = path ? `${path}.${key}` : key;
+        if (!/^[a-z][A-Za-z0-9]*$/.test(key)) bad.push(at);
+        if (at !== "featureStates") walk(child, at);
+      }
+    };
+    walk(await res.json(), "");
+    expect(bad).toEqual([]);
+  });
+
+  it("reports closed registration (OSV-CONFIG-001, OSV-CONFIG-005)", async () => {
+    const res = await edgeFetch(`${ORIGIN}/api/config`, undefined, await resetAuthDb(), {
+      SIGNUPS_ALLOWED: "false",
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { settings: { disableUserRegistration: boolean } };
+    expect(body.settings.disableUserRegistration).toBe(true);
+  });
+
+  it("keeps the DOMAIN path prefix in environment URLs (OSV-CONFIG-004)", async () => {
+    const db = await resetAuthDb();
+    const sub = "https://h.example.test/vw";
+    const res = await edgeFetch(`${sub}/api/config`, undefined, db, { DOMAIN: sub });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { environment: Record<string, unknown> };
+    expect(body.environment).toEqual({
+      vault: sub,
+      api: `${sub}/api`,
+      identity: `${sub}/identity`,
+      notifications: `${sub}/notifications`,
+      sso: "",
+      cloudRegion: null,
+    });
+  });
+
+  it("fails closed on an invalid DOMAIN (OSV-CONFIG-005)", async () => {
+    const res = await edgeFetch(`${ORIGIN}/api/config`, undefined, await resetAuthDb(), {
+      DOMAIN: "ftp://vault.example.test",
+    });
+    expect(res.status).toBe(500);
+  });
+
+  it("serves a trailing slash like the route (OSV-CONFIG-001)", async () => {
+    const res = await edgeFetch(`${ORIGIN}/api/config/`, undefined, await resetAuthDb());
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { object: string }).object).toBe("config");
+  });
+});
+
+describe("liveness, time and version (OSV-CONFIG-003)", () => {
+  it("answers /alive and /api/alive with a microsecond timestamp", async () => {
+    const db = await resetAuthDb();
+    for (const path of ["/alive", "/api/alive"]) {
+      const res = await edgeFetch(`${ORIGIN}${path}`, undefined, db);
+      expect(res.status, path).toBe(200);
+      expectBaselineHeaders(res, /^application\/json$/);
+      expect(res.headers.get("cache-control")).toMatch(/\bno-store\b/);
+      const body = await res.json();
+      expect(typeof body, path).toBe("string");
+      expect(body as string, path).toMatch(MICRO_Z);
+    }
+  });
+
+  it("answers /api/now, failing closed when the config store throws", async () => {
+    const ok = await edgeFetch(`${ORIGIN}/api/now`, undefined, await resetAuthDb());
+    expect(ok.status).toBe(200);
+    expectBaselineHeaders(ok, /^application\/json$/);
+    expect(await ok.json()).toMatch(MICRO_Z);
+    const broken = await edgeFetch(`${ORIGIN}/api/now`, undefined, throwingDb());
+    expect(broken.status).toBe(500);
+  });
+
+  it("answers /api/version with the configured version string", async () => {
+    const db = await resetAuthDb();
+    const unset = await edgeFetch(`${ORIGIN}/api/version`, undefined, db);
+    expect(unset.status).toBe(200);
+    expect(await unset.json()).toBe("");
+    const set = await edgeFetch(`${ORIGIN}/api/version`, undefined, db, {
+      SERVER_VERSION: "2026.6.0-test",
+      GIT_HASH: "abc1234",
+    });
+    expect(await set.json()).toBe("2026.6.0-test");
+  });
+
+  it("serves /alive/ like /alive (OSV-CONFIG-001 trailing slash)", async () => {
+    const res = await edgeFetch(`${ORIGIN}/alive/`, undefined, await resetAuthDb());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatch(MICRO_Z);
+  });
+
+  it("answers HEAD /alive with no body", async () => {
+    const res = await edgeFetch(`${ORIGIN}/alive`, { method: "HEAD" }, await resetAuthDb());
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("");
+    expect(res.headers.get("content-type")).toBeNull();
+  });
+
+  it("fails closed without a database and 503s on a throwing one", async () => {
+    const missing = await edgeFetch(`${ORIGIN}/alive`, undefined, undefined);
+    expect(missing.status).toBe(500);
+    const throwing = await edgeFetch(`${ORIGIN}/alive`, undefined, throwingDb());
+    expect(throwing.status).toBe(503);
+  });
+
+  it("serves /alive under the DOMAIN prefix, 404s outside it (OSV-CONFIG-004)", async () => {
+    const db = await resetAuthDb();
+    const sub = "https://h.example.test/vw";
+    const served = await edgeFetch(`${sub}/alive`, undefined, db, { DOMAIN: sub });
+    expect(served.status).toBe(200);
+    const unprefixed = await edgeFetch("https://h.example.test/api/config", undefined, db, {
+      DOMAIN: sub,
+    });
+    expect(unprefixed.status).toBe(404);
+  });
+});
+
+describe("CORS allow-list (OSV-CONFIG-004)", () => {
+  const preflight = {
+    method: "OPTIONS",
+    headers: {
+      origin: ORIGIN,
+      "access-control-request-method": "GET",
+      "access-control-request-headers": "authorization,content-type,bitwarden-client-version",
+    },
+  } as const;
+
+  it("answers a matching preflight with credentials", async () => {
+    const res = await edgeFetch(`${ORIGIN}/api/config`, { ...preflight }, await resetAuthDb());
+    expect(res.status).toBe(200);
+    expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
+    expect(res.headers.get("access-control-allow-credentials")).toBe("true");
+    expect(res.headers.get("access-control-allow-headers")).toMatch(/authorization/i);
+  });
+
+  it("gives a foreign origin no allow-origin, on GET or preflight", async () => {
+    const db = await resetAuthDb();
+    const foreign = "chrome-extension://nngceckbapebfimnlniiiahkandclblb";
+    const get = await edgeFetch(`${ORIGIN}/api/config`, { headers: { origin: foreign } }, db);
+    expect(get.status).toBe(200);
+    expect(get.headers.get("access-control-allow-origin")).toBeNull();
+    expect(((await get.json()) as { object: string }).object).toBe("config");
+    const pre = await edgeFetch(
+      `${ORIGIN}/api/config`,
+      {
+        method: "OPTIONS",
+        headers: { origin: foreign, "access-control-request-method": "GET" },
+      },
+      db,
+    );
+    expect(pre.status).toBe(200);
+    expect(pre.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it("echoes a matching origin on simple requests with Vary: Origin", async () => {
+    const res = await edgeFetch(
+      `${ORIGIN}/api/config`,
+      { headers: { origin: ORIGIN } },
+      await resetAuthDb(),
+    );
+    expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
+    expect(res.headers.get("vary")).toBe("Origin");
+  });
+});
+
+describe("vault shell and static files (OSV-WEB-001)", () => {
+  it("serves a placeholder shell with the R9 header set and no crypto", async () => {
+    const res = await edgeFetch(`${ORIGIN}/`, undefined, await resetAuthDb());
+    expect(res.status).toBe(200);
+    expectBaselineHeaders(res, /^text\/html\b/);
+    const text = await res.text();
+    expect(text).toMatch(/<html/);
+    expect(text).toContain("Open Serverless Vault");
+    expect(text).not.toMatch(/<script|javascript:|crypto\.(subtle|getRandomValues)/i);
+  });
+
+  it("answers HEAD / for uptime monitors", async () => {
+    const res = await edgeFetch(`${ORIGIN}/`, { method: "HEAD" }, await resetAuthDb());
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("");
+  });
+
+  it("redirects /index.html to the vault root (303, prefixed under a subpath)", async () => {
+    const db = await resetAuthDb();
+    const root = await edgeFetch(`${ORIGIN}/index.html`, undefined, db);
+    expect(root.status).toBe(303);
+    expect(root.headers.get("location")).toBe("/");
+    const sub = "https://h.example.test/vw";
+    const prefixed = await edgeFetch(`${sub}/index.html`, undefined, db, { DOMAIN: sub });
+    expect(prefixed.status).toBe(303);
+    expect(prefixed.headers.get("location")).toBe("/vw/");
+  });
+
+  it("serves app-id.json with the bare origin first", async () => {
+    const db = await resetAuthDb();
+    const res = await edgeFetch(`${ORIGIN}/app-id.json`, undefined, db);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^application\/fido\.trusted-apps\+json\b/);
+    expect(res.headers.get("cache-control")).toBe("public, immutable, max-age=604800");
+    expect(await res.json()).toEqual({
+      trustedFacets: [
+        {
+          ids: [
+            ORIGIN,
+            "ios:bundle-id:com.8bit.bitwarden",
+            expect.stringMatching(/^android:apk-key-hash:/),
+          ],
+          version: { major: 1, minor: 0 },
+        },
+      ],
+    });
+    const sub = "https://h.example.test/vw";
+    const subRes = await edgeFetch(`${sub}/app-id.json`, undefined, db, { DOMAIN: sub });
+    expect(
+      ((await subRes.json()) as { trustedFacets: [{ ids: string[] }] }).trustedFacets[0]?.ids[0],
+    ).toBe("https://h.example.test");
+  });
+
+  it("serves the Apple association file", async () => {
+    const res = await edgeFetch(
+      `${ORIGIN}/.well-known/apple-app-site-association`,
+      undefined,
+      await resetAuthDb(),
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^application\/json\b/);
+    expect(res.headers.get("cache-control")).toBe("public, immutable, max-age=604800");
+    expect(await res.json()).toEqual({
+      webcredentials: {
+        apps: ["LTZ2PFU5D6.com.8bit.bitwarden", "LTZ2PFU5D6.com.8bit.bitwarden.beta"],
+      },
+    });
+  });
+});
+
+describe("unknown routes: E4, E5 and removed routes (OSV-WEB-001)", () => {
+  const E4_BODY = {
+    error: {
+      code: 404,
+      reason: "Not Found",
+      description: "The requested resource could not be found.",
+    },
+  };
+
+  it("answers /api misses with E4 JSON", async () => {
+    const db = await resetAuthDb();
+    for (const [method, path, json] of [
+      ["GET", "/api/no-such-route", undefined],
+      ["POST", "/api/no-such-route", {}],
+      ["DELETE", "/api/no-such-route", undefined],
+      ["GET", "/api", undefined],
+    ] as const) {
+      const res = await edgeFetch(
+        `${ORIGIN}${path}`,
+        json === undefined ? { method } : { method, body: JSON.stringify(json) },
+        db,
+      );
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expectBaselineHeaders(res, /^application\/json$/);
+      expect(await res.json(), `${method} ${path}`).toEqual(E4_BODY);
+    }
+  });
+
+  it("answers web misses with an E5 HTML page", async () => {
+    const db = await resetAuthDb();
+    for (const [method, path] of [
+      ["GET", "/no-such-page"],
+      ["POST", "/no-such-page"],
+      ["GET", "/identity/no-such-route"],
+      ["GET", "/icons/no-such-route"],
+      ["GET", "/API/config"],
+    ] as const) {
+      const res = await edgeFetch(
+        `${ORIGIN}${path}`,
+        {
+          method,
+          ...(method === "POST" ? { body: "{}" } : {}),
+          headers: { accept: "application/json" },
+        },
+        db,
+      );
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expectBaselineHeaders(res, /^text\/html\b/);
+      expect(await res.text(), `${method} ${path}`).toMatch(/<html/);
+    }
+  });
+
+  it("treats a known path with an unknown method like an unknown route", async () => {
+    const res = await edgeFetch(
+      `${ORIGIN}/api/config`,
+      { method: "POST", body: "{}" },
+      await resetAuthDb(),
+    );
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual(E4_BODY);
+  });
+
+  it("answers removed 1.37.4 routes like unknown routes", async () => {
+    const db = await resetAuthDb();
+    // OOS-01..04 samples: /identity/* is E5, /api/* is E4.
+    const e5 = await edgeFetch(
+      `${ORIGIN}/identity/accounts/register`,
+      { method: "POST", body: "{}" },
+      db,
+    );
+    expect(e5.status).toBe(404);
+    expect(await e5.text()).toMatch(/<html/);
+    for (const [method, path] of [
+      ["POST", "/api/accounts/prelogin"],
+      ["POST", "/api/sends/access/synthetic-access-id"],
+      ["POST", "/api/two-factor/disable"],
+      ["GET", "/api/organizations/00000000-0000-4000-8000-0000000000a1/billing/metadata"],
+    ] as const) {
+      const res = await edgeFetch(
+        `${ORIGIN}${path}`,
+        method === "GET" ? { method } : { method, body: "{}" },
+        db,
+      );
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expect(await res.json(), `${method} ${path}`).toEqual(E4_BODY);
+    }
+  });
+
+  it("classifies /api routes by prefix", () => {
+    expect(isApiUnknownRoute("/api")).toBe(true);
+    expect(isApiUnknownRoute("/api/config")).toBe(true);
+    expect(isApiUnknownRoute("/API/config")).toBe(false);
+    expect(isApiUnknownRoute("/identity/accounts")).toBe(false);
+    expect(isApiUnknownRoute("/")).toBe(false);
+  });
+});
+
+describe("edge rewrite (OSV-CONFIG-004)", () => {
+  it("strips the DOMAIN prefix and maps the bare prefix to the root", () => {
+    expect(rewriteRequestTarget("/vw/api/config", "/vw")).toBe("/api/config");
+    expect(rewriteRequestTarget("/vw", "/vw")).toBe("/");
+    expect(rewriteRequestTarget("/vw/", "/vw")).toBe("/");
+    expect(rewriteRequestTarget("/api/config", "/vw")).toBeNull();
+    expect(rewriteRequestTarget("/alive", "/vw")).toBeNull();
+    expect(rewriteRequestTarget("/vwfoo", "/vw")).toBeNull();
+  });
+
+  it("tolerates one trailing slash on canonical paths only", () => {
+    expect(rewriteRequestTarget("/api/config/", "")).toBe("/api/config");
+    expect(rewriteRequestTarget("/alive/", "")).toBe("/alive");
+    expect(isCanonicalPath("/alive/")).toBe(false);
+    // Non-canonical shapes pass through for the guard or the router.
+    expect(rewriteRequestTarget("/a//b", "")).toBe("/a//b");
+    expect(rewriteRequestTarget("/wild/%2f", "")).toBe("/wild/%2f");
+    expect(rewriteRequestTarget("/", "")).toBe("/");
+  });
+
+  it("never lets a prefix strip smuggle a traversal past the gate", async () => {
+    const db = await resetAuthDb();
+    const vars = { DOMAIN: `${ORIGIN}/vw` };
+    // A literal `..` is collapsed by the client before sending: `/api/config`
+    // arrives unprefixed and the edge answers 404 itself.
+    const collapsed = await edgeFetch(`${ORIGIN}/vw/../api/config`, undefined, db, vars);
+    expect(collapsed.status).toBe(404);
+    // Double-encoded so the worker sees the raw traversal: the strip yields a
+    // non-canonical path, the edge forwards untouched, the router 404s.
+    for (const path of ["/vw/%252e%252e/api/config", "/vw/%252e%252e%252fapi%252fconfig"]) {
+      const res = await edgeFetch(`${ORIGIN}${path}`, undefined, db, vars);
+      expect(res.status, path).toBe(404);
+    }
+    // And the prefixed route itself still serves under the subpath.
+    const ok = await edgeFetch(`${ORIGIN}/vw/api/config`, undefined, db, vars);
+    expect(ok.status).toBe(200);
+  });
+});

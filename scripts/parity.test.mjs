@@ -17,7 +17,13 @@ after(() => {
   for (const d of tmp) rmSync(d, { recursive: true, force: true });
 });
 
-/** A throwaway repo root holding the real matrix and its generated view. */
+/**
+ * A throwaway repo root holding the real matrix and its generated view. Every
+ * `test_coverage` path in the (possibly mutated) document gets a stub test
+ * file citing its row, so rows that already carry coverage in the real matrix
+ * stay satisfied and each test only sees the errors it plants. IDs stay
+ * runtime-assembled: nothing here cites a feature literally.
+ */
 function fixture(mutate) {
   const dir = mkdtempSync(join(tmpdir(), "parity-"));
   tmp.push(dir);
@@ -26,6 +32,19 @@ function fixture(mutate) {
   mkdirSync(join(dir, "parity"));
   writeFileSync(join(dir, MATRIX_PATH), JSON.stringify(doc, null, 2));
   writeFileSync(join(dir, VIEW_PATH), render(doc));
+  const stubs = new Map();
+  for (const f of doc.features) {
+    for (const t of f.test_coverage ?? []) {
+      if (typeof t?.path !== "string") continue;
+      if (!stubs.has(t.path)) stubs.set(t.path, []);
+      stubs.get(t.path).push(f.id);
+    }
+  }
+  for (const [path, ids] of stubs) {
+    const abs = join(dir, path);
+    mkdirSync(join(abs, ".."), { recursive: true });
+    writeFileSync(abs, `${ids.map((v) => `// ${v}`).join("\n")}\n`);
+  }
   return dir;
 }
 
@@ -49,7 +68,7 @@ describe("matrix in the repo", () => {
 describe("feature-ID citations in tests", () => {
   it("fails when a test cites an unknown ID", () => {
     const dir = fixture();
-    mkdirSync(join(dir, "test"));
+    mkdirSync(join(dir, "test"), { recursive: true });
     writeFileSync(
       join(dir, "test", "a.test.ts"),
       `it("${id("OSV", "CONFIG", "999")}", () => {});\n`,
@@ -74,7 +93,7 @@ describe("feature-ID citations in tests", () => {
 
   it("fails on an ID with the wrong number of digits or a lowercase domain", () => {
     const dir = fixture();
-    mkdirSync(join(dir, "test"));
+    mkdirSync(join(dir, "test"), { recursive: true });
     const bad = [
       id("OSV", "CONFIG", "0001"),
       id("OSV", "CONFIG", "01"),
@@ -89,13 +108,14 @@ describe("feature-ID citations in tests", () => {
 
   it("accepts known feature and deviation IDs", () => {
     const dir = fixture();
-    mkdirSync(join(dir, "contracts"));
+    const stubbed = findCitations(dir).length;
+    mkdirSync(join(dir, "contracts"), { recursive: true });
     writeFileSync(
       join(dir, "contracts", "config.json"),
       JSON.stringify({ covers: [id("OSV", "CONFIG", "001"), id("OSV", "DELTA", "001")] }),
     );
     assert.deepEqual(check(dir), []);
-    assert.equal(findCitations(dir).length, 2);
+    assert.equal(findCitations(dir).length, stubbed + 2);
   });
 
   it("ignores files outside tests and node_modules", () => {
@@ -110,9 +130,9 @@ describe("feature-ID citations in tests", () => {
     const fid = id("OSV", "CONFIG", "003");
     const dir = fixture((doc) => {
       const row = doc.features.find((f) => f.id === fid);
-      row.test_coverage = [{ kind: "unit", path: "test/alive.test.ts" }];
+      row.test_coverage = [{ kind: "integration", path: "test/alive.test.ts" }];
     });
-    mkdirSync(join(dir, "test"));
+    mkdirSync(join(dir, "test"), { recursive: true });
     writeFileSync(join(dir, "test", "alive.test.ts"), "// no citation\n");
     assert.match(
       check(dir).join("\n"),

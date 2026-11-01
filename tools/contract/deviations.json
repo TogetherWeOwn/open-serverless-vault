@@ -1,4 +1,19 @@
 {
   "$comment": "Accepted differences from the 1.37.4 oracle (DV-n). Each row needs a reason and the decision behind it. Client-breaking baseline bugs are never copied: fix them and record the deviation here.",
-  "deviations": []
+  "deviations": [
+    {
+      "id": "DV-1",
+      "case": "*",
+      "where": ["header:referrer-policy", "check:header:referrer-policy"],
+      "reason": "We send Referrer-Policy: no-referrer on every response, stricter than the baseline's same-origin (R9 WV-C7). A stricter policy breaks no client; copying the looser value would weaken our own header set.",
+      "decision": "Intended by the M1 first-contact design (stricter-than-baseline, never a copied bug)."
+    },
+    {
+      "id": "DV-2",
+      "case": "OQ-F-07/root",
+      "where": ["header:content-type"],
+      "reason": "An unprefixed /api/* miss on a subpath install answers the specified E4 JSON shape (unknown /api routes answer E4); the oracle's text/html is its framework's default 404 page, unspecified behaviour the contract does not pin.",
+      "decision": "Intended by the M1 first-contact design (specified shape wins over framework default)."
+    }
+  ]
 }

@@ -374,6 +374,9 @@ function makeStub(
     d1RelistIdField = false,
     secretListMissingWorker = false,
     secretListAuthError = false,
+    remoteSchemaVersion = 1,
+    failMigrate = false,
+    failTimeTravel = false,
   } = {},
 ) {
   const path = join(dir, "wrangler-stub.mjs");
@@ -425,9 +428,13 @@ function makeStub(
       "}",
       d1ListLine,
       d1CreateLine,
-      'else if (has("d1", "execute")) out = \'[{"results":[{"schema_version":1}]}]\';',
-      'else if (has("time-travel", "info")) out = \'{"bookmark":"stub-bookmark-1"}\';',
-      'else if (has("d1", "migrations", "apply")) out = "applied";',
+      `else if (has("d1", "execute")) out = '[{"results":[{"schema_version":${remoteSchemaVersion}}]}]';`,
+      failTimeTravel
+        ? 'else if (has("time-travel", "info")) { code = 1; out = "time travel unavailable"; }'
+        : 'else if (has("time-travel", "info")) out = \'{"bookmark":"stub-bookmark-1"}\';',
+      failMigrate
+        ? 'else if (has("d1", "migrations", "apply")) { code = 1; out = "migration failed"; }'
+        : 'else if (has("d1", "migrations", "apply")) out = "applied";',
       'else if (args.includes("deploy") && args.includes("--dry-run")) out = "dry-run ok";',
       `else if (args.includes("deploy")) { writeFileSync(${deployMarker}, "1"); out = "Deployed to https://osv-test.invalid"; }`,
       'else if (args.includes("whoami")) out = \'{"account_id":"stub"}\';',
@@ -1179,6 +1186,99 @@ describe("first-deploy Worker creation (step 3, remote only)", () => {
       assert.notEqual(result.status, 0, output);
       assert.match(output, /D301/, output);
       assert.ok(!existsSync(join(fixture, ".deploycreated")), "no create deploy on auth failures");
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+  it("refuses D402 before any create deploy when the surviving D1 is newer", () => {
+    const fixture = makeFixture();
+    try {
+      const configPath = join(fixture, "wrangler.jsonc");
+      writeFileSync(
+        configPath,
+        readFileSync(configPath, "utf8").replace(
+          "http://localhost:8787",
+          "https://osv-test.invalid",
+        ),
+      );
+      // Worker deleted but the database survived at a newer schema: the
+      // step-3 gate must refuse before publishing this older release.
+      const stub = makeStub(fixture, {
+        secretListMissingWorker: true,
+        remoteSchemaVersion: 9999,
+      });
+      const result = runDeploy(
+        fixture,
+        stub,
+        [
+          "--target",
+          "remote",
+          "--health-retries",
+          "1",
+          "--set-ratelimit",
+          "RL_GLOBAL=731001",
+          "--set-ratelimit",
+          "RL_CLIENT=731002",
+        ],
+        { ADMIN_SETUP_TOKEN: CANARY_TOKEN },
+      );
+      const output = `${result.stdout}\n${result.stderr}`;
+      assert.notEqual(result.status, 0, output);
+      assert.match(output, /D402/, output);
+      assert.ok(
+        !existsSync(join(fixture, ".deploycreated")),
+        "no create deploy on a newer surviving schema",
+      );
+      assertNoLeak(fixture, output, [CANARY_TOKEN]);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+  it("records deployed-unhealthy when a later step fails after the create deploy", () => {
+    const fixture = makeFixture();
+    try {
+      const configPath = join(fixture, "wrangler.jsonc");
+      writeFileSync(
+        configPath,
+        readFileSync(configPath, "utf8").replace(
+          "http://localhost:8787",
+          "https://osv-test.invalid",
+        ),
+      );
+      // Schema gate passes (fresh-compatible version), the create deploy
+      // goes live, then migrations fail: the rollback baseline must move
+      // to what is serving even though step 6 never ran.
+      const stub = makeStub(fixture, {
+        secretListMissingWorker: true,
+        failMigrate: true,
+      });
+      const result = runDeploy(
+        fixture,
+        stub,
+        [
+          "--target",
+          "remote",
+          "--health-retries",
+          "1",
+          "--set-ratelimit",
+          "RL_GLOBAL=731001",
+          "--set-ratelimit",
+          "RL_CLIENT=731002",
+        ],
+        { ADMIN_SETUP_TOKEN: CANARY_TOKEN },
+      );
+      const output = `${result.stdout}\n${result.stderr}`;
+      assert.notEqual(result.status, 0, output);
+      assert.match(output, /D501/, output);
+      assert.ok(existsSync(join(fixture, ".deploycreated")), "create deploy went live first");
+      const live = readLatestReceipt(fixture, "remote");
+      assert.equal(live.outcome, "deployed-unhealthy");
+      const names = readdirSync(join(fixture, ".deploy", "receipts"));
+      assert.ok(
+        names.some((n) => n.endsWith("-failed.json")),
+        "failed run leaves a diagnostic file",
+      );
+      assertNoLeak(fixture, output, [CANARY_TOKEN]);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }

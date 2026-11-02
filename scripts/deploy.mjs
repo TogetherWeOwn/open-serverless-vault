@@ -887,11 +887,15 @@ export function stepSecrets(ctx) {
     });
     if (list.status !== 0 && isWorkerNotFound(list)) {
       // First deploy: secret operations require the Worker to exist, so a
-      // fresh account has nothing to list yet. Deploy once to create it,
-      // then retry the list. The Worker serves without secrets until step 6
+      // fresh account has nothing to list yet. Worker-not-found does not
+      // imply a fresh database — ensureD1 reuses a surviving database by
+      // name — so run the read-only schema gate first: a newer remote
+      // schema throws D402 here with nothing published and no secret
+      // touched. Only a fresh database (no tables) reaches the create
+      // deploy below. The Worker serves without secrets until step 6
       // redeploys it with secrets in place; the admin and auth routes answer
-      // fail-closed while the secrets they need are absent, and step 5 has
-      // not run yet so the database holds no tables.
+      // fail-closed while the secrets they need are absent.
+      checkRemoteSchemaGate(ctx);
       out("  Worker absent: deploying once to create it, then retrying the list…");
       const created = runWrangler(ctx.wrangler, wranglerArgs(ctx, "deploy"), {
         cwd: ctx.appDir,
@@ -902,6 +906,7 @@ export function stepSecrets(ctx) {
         err(scrub(created.stderr));
         throw new DeployError("D301", `create deploy failed: ${tailExcerpt(created.stderr)}`);
       }
+      ctx.createDeployed = true;
       list = runWrangler(ctx.wrangler, wranglerArgs(ctx, "secret", "list"), {
         cwd: ctx.appDir,
       });
@@ -1040,9 +1045,15 @@ function handleSetupToken(ctx, present, putRemote, samples) {
   throw new DeployError("D306", "no terminal, stdin, or masked value available");
 }
 
-/** Step 4: pre-migration safety — version gate, Time Travel bookmark, backup. */
-export function stepSafety(ctx) {
-  out("Step 4/8: pre-migration safety…");
+/**
+ * Read-only schema gate: refuses to publish this release against a newer
+ * remote schema (D402). Safe to run before any deploy — it only reads D1.
+ * Returns `{ fresh, remoteVersion, expected }`; `fresh` means the database
+ * holds no tables yet so a create deploy is safe. Throws D401 when the
+ * version is unreadable and D402 on a newer remote schema, without writing
+ * any secret or publishing anything.
+ */
+export function checkRemoteSchemaGate(ctx) {
   const expected = Number.parseInt(
     ctx.migrationFiles[ctx.migrationFiles.length - 1].slice(0, 4),
     10,
@@ -1081,8 +1092,18 @@ export function stepSafety(ctx) {
   }
 
   if (!fresh && remoteVersion !== null && remoteVersion > expected) {
-    throw new DeployError("D402", `remote schema ${remoteVersion} > release schema ${expected}`);
+    throw new DeployError(
+      "D402",
+      `remote schema ${remoteVersion} > release schema ${expected} (see docs/troubleshooting.md)`,
+    );
   }
+  return { fresh, remoteVersion, expected };
+}
+
+/** Step 4: pre-migration safety — version gate, Time Travel bookmark, backup. */
+export function stepSafety(ctx) {
+  out("Step 4/8: pre-migration safety…");
+  const { fresh, remoteVersion, expected } = checkRemoteSchemaGate(ctx);
   ctx.schemaVersion = fresh ? 0 : (remoteVersion ?? 0);
   out(fresh ? "  fresh install: no prior schema" : `  schema ${ctx.schemaVersion} -> ${expected}`);
 
@@ -1585,6 +1606,8 @@ async function main() {
     backup: null,
     health: null,
     deployedUrl: null,
+    createDeployed: false,
+    deployedUnhealthyWritten: false,
   };
   const outcome = "success";
   try {
@@ -1621,6 +1644,7 @@ async function main() {
       // Step 6 succeeded: this code is live even if step 7 fails, so move
       // the rollback baseline now (marked deployed-unhealthy).
       writeReceipt(ctx, "deployed-unhealthy");
+      ctx.deployedUnhealthyWritten = true;
     }
     await stepHealth(ctx);
     stepHandoff(ctx);
@@ -1632,6 +1656,14 @@ async function main() {
       // validate/rollback/rotate stay side-effect free even on failure.
       if (args.command === "deploy") {
         try {
+          // A step-3 create deploy already went live: a later pre-step-7
+          // failure must still move the rollback baseline to what is
+          // serving, mirroring the step-6 path above. The diagnostic
+          // `failed` receipt below is still written afterwards.
+          if (ctx.target === "remote" && ctx.createDeployed && !ctx.deployedUnhealthyWritten) {
+            writeReceipt(ctx, "deployed-unhealthy");
+            ctx.deployedUnhealthyWritten = true;
+          }
           writeReceipt(ctx, "failed");
         } catch {
           // Receipts are best-effort on failure paths.

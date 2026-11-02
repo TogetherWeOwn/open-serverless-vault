@@ -63,6 +63,13 @@ echoes them back (covered by the adversarial-echo rehearsal test), and the
 Actions step summary lists secret _names_ only. Secret operations require
 the Worker to exist, so on a first deploy step 3 deploys once to create it
 and then retries the list; step 6 redeploys with the secrets in place.
+Worker-not-found does not imply a fresh database (step 2 reuses a surviving
+database by name), so step 3 runs the read-only step-4 schema gate first: a
+remote schema newer than this release refuses with OSV-D402 before anything
+is published and before any secret is generated or put. Only a fresh database
+reaches the create deploy. If the create deploy succeeds and a later
+pre-step-7 step fails, the run records `deployed-unhealthy` so the rollback
+baseline matches what is serving.
 
 The admin setup token (`ADMIN_SETUP_TOKEN`, 20 Crockford chars shown grouped
 5×4) follows the terminal-only delivery rule:

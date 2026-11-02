@@ -658,7 +658,7 @@ describe("host comes from config, never the request (A-6, S9)", () => {
   }, 30_000);
 });
 
-describe("DOMAIN is parsed as an origin URL (deployed var shape)", () => {
+describe("OSV-CONFIG-004: DOMAIN is parsed as an origin URL (deployed var shape)", () => {
   it("a subpath install compares the bare origin and names the host", async () => {
     // Note: `createApp` bypasses the `index.ts` edge prefix-strip, so the
     // request path stays unprefixed here; the admission check only reads the

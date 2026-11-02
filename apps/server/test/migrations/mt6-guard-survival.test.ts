@@ -3,16 +3,17 @@
  * MT-6 Guard survival (A1 section 2.6): re-run the R6 probes P6–P12 on the
  * migrated schema and require the same outcomes as R6 section 2.3.
  *
- * ACTIVE for the probes expressible on the 0001 schema (users, devices,
- * user_stamp_exceptions, abort_guard): P6, P7, P8, P9, P10 and P12. P11
- * (conditional flip over staged ciphers) needs the cipher and staging tables
- * that land with their feature migrations under the expand-only rule; it is
- * skipped with a tripwire that fails if those tables ever appear without the
- * probe. The full P6–P12 port, including the concurrent race statistics, is
- * owned by the db/write builders card; this file proves the migrated schema
- * carries the guards that port relies on.
+ * ACTIVE for the probes expressible on the current schema (users, devices,
+ * user_stamp_exceptions, abort_guard, ciphers): P6, P7, P8, P9, P10, P11 and
+ * P12. P11 runs the production conditional-flip builder against the real
+ * `ciphers` table plus a test-local staging table (the rotation card owns the
+ * production staging tables under the expand-only rule). The full P6–P12 port,
+ * including the concurrent race statistics, is owned by the db/write builders
+ * card; this file proves the migrated schema carries the guards that port
+ * relies on.
  */
 import { describe, expect, it } from "vitest";
+import { buildConditionalFlipBatch } from "../../src/db/index";
 import { FIXTURE_BASE_US } from "./fixtures";
 import {
   applyMigrations,
@@ -21,7 +22,6 @@ import {
   MIGRATION_FILES,
   singleLine,
   stampGuardWhere,
-  tableNames,
 } from "./harness";
 
 const NOW = FIXTURE_BASE_US;
@@ -236,16 +236,104 @@ describe("MT-6 guard survival", () => {
     expect(await guardedUserWrite(db, other.id, other.stamp, POST_ROTATEKEY)).toBe(0);
   });
 
-  it("P11 conditional flip: skipped until the cipher/staging tables land", async (ctx) => {
+  it("P11 conditional flip: clean flip commits on the real ciphers table", async () => {
     const db = getTestDb();
     await setupSchema(db);
-    const names = await tableNames(db);
-    if (names.includes("ciphers") || names.includes("staging_ciphers")) {
-      throw new Error(
-        "cipher/staging tables exist: the P11 conditional-flip probe must be implemented now",
-      );
+    const { id, stamp } = await mkUser(db);
+    const nowMs = Math.floor(NOW / 1000);
+    await db.exec(
+      "CREATE TABLE mt6_staging (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, data TEXT NULL, updated_at INTEGER NOT NULL) STRICT;",
+    );
+    try {
+      await db
+        .prepare(
+          "INSERT INTO ciphers (id, user_id, type, name, data, created_at, updated_at) VALUES (?1, ?2, 1, 'old', 'old-data', ?3, ?3);",
+        )
+        .bind("cipher-p11", id, NOW)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO mt6_staging (id, user_id, name, data, updated_at) VALUES (?1, ?2, 'new', 'new-data', ?3);",
+        )
+        .bind("cipher-p11", id, NOW)
+        .run();
+      await buildConditionalFlipBatch({
+        guard: { userId: id, presentedStamp: stamp, nowUs: NOW, route: POST_ROTATEKEY },
+        ownerUserId: id,
+        pairs: [
+          { liveTable: "ciphers", stagingTable: "mt6_staging", valueColumns: ["name", "data"] },
+        ],
+        userKey: { akey: "wrapped-new" },
+        nowUs: NOW,
+        nowMs,
+      }).run(db);
+      const live = await db
+        .prepare("SELECT name AS n, data AS d FROM ciphers WHERE id = 'cipher-p11';")
+        .all<{ n: string; d: string }>();
+      expect(live.results[0]).toMatchObject({ n: "new", d: "new-data" });
+      const staged = await db
+        .prepare("SELECT COUNT(*) AS c FROM mt6_staging;")
+        .all<{ c: number }>();
+      expect(staged.results[0]?.c).toBe(0);
+      const key = await db
+        .prepare("SELECT akey AS a FROM users WHERE id = ?1;")
+        .bind(id)
+        .all<{ a: string }>();
+      expect(key.results[0]?.a).toBe("wrapped-new");
+    } finally {
+      await db.exec("DROP TABLE mt6_staging;");
     }
-    ctx.skip();
+  });
+
+  it("P11 conditional flip: stale staged snapshot aborts with no mixed state", async () => {
+    const db = getTestDb();
+    await setupSchema(db);
+    const { id, stamp } = await mkUser(db);
+    const nowMs = Math.floor(NOW / 1000);
+    await db.exec(
+      "CREATE TABLE mt6_staging (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, data TEXT NULL, updated_at INTEGER NOT NULL) STRICT;",
+    );
+    try {
+      await db
+        .prepare(
+          "INSERT INTO ciphers (id, user_id, type, name, data, created_at, updated_at) VALUES (?1, ?2, 1, 'old', 'old-data', ?3, ?3);",
+        )
+        .bind("cipher-p11", id, NOW)
+        .run();
+      await db
+        .prepare(
+          "INSERT INTO mt6_staging (id, user_id, name, data, updated_at) VALUES (?1, ?2, 'new', 'new-data', ?3);",
+        )
+        .bind("cipher-p11", id, NOW)
+        .run();
+      // Another device edits the live row after the payload was staged.
+      await db
+        .prepare("UPDATE ciphers SET data = 'evil', updated_at = ?2 WHERE id = 'cipher-p11';")
+        .bind(id, NOW + 1)
+        .run();
+      await expect(
+        buildConditionalFlipBatch({
+          guard: { userId: id, presentedStamp: stamp, nowUs: NOW, route: POST_ROTATEKEY },
+          ownerUserId: id,
+          pairs: [
+            { liveTable: "ciphers", stagingTable: "mt6_staging", valueColumns: ["name", "data"] },
+          ],
+          userKey: { akey: "wrapped-new" },
+          nowUs: NOW,
+          nowMs,
+        }).run(db),
+      ).rejects.toThrow();
+      const live = await db
+        .prepare("SELECT name AS n, data AS d FROM ciphers WHERE id = 'cipher-p11';")
+        .all<{ n: string; d: string }>();
+      expect(live.results[0]).toMatchObject({ n: "old", d: "evil" });
+      const staged = await db
+        .prepare("SELECT COUNT(*) AS c FROM mt6_staging;")
+        .all<{ c: number }>();
+      expect(staged.results[0]?.c).toBe(1);
+    } finally {
+      await db.exec("DROP TABLE mt6_staging;");
+    }
   });
 
   it("P12: login and refresh grants are guarded; the unguarded gap stays visible", async () => {

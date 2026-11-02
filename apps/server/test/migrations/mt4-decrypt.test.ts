@@ -15,15 +15,31 @@
 import { describe, expect, it } from "vitest";
 import { generateFixtureSql, plaintextRecord } from "./fixtures";
 import fixtureV0001 from "./fixtures/v0001.sql?raw";
+import fixtureV0002 from "./fixtures/v0002.sql?raw";
+import fixtureV0003 from "./fixtures/v0003.sql?raw";
 import { RELEASES } from "./harness";
 
 describe("MT-4 decrypt after migration", () => {
   it("generator is reproducible (same seed, same bytes)", () => {
-    expect(generateFixtureSql()).toBe(generateFixtureSql());
+    for (const version of ["0001", "0002", "0003"]) {
+      expect(generateFixtureSql(version), `v${version} reproducible`).toBe(
+        generateFixtureSql(version),
+      );
+    }
   });
 
   it("committed v0001.sql is exactly what the generator emits", () => {
-    expect(fixtureV0001).toBe(generateFixtureSql());
+    expect(fixtureV0001).toBe(generateFixtureSql("0001"));
+  });
+
+  it("committed v0002.sql is exactly what the generator emits", () => {
+    // 0002 adds only the empty admin_audit table, so its fixture is
+    // byte-identical to v0001 by generator design (frozen v1 path).
+    expect(fixtureV0002).toBe(generateFixtureSql("0002"));
+  });
+
+  it("committed v0003.sql is exactly what the generator emits", () => {
+    expect(fixtureV0003).toBe(generateFixtureSql("0003"));
   });
 
   it("decrypt vectors run over every released version (activates at first release)", () => {

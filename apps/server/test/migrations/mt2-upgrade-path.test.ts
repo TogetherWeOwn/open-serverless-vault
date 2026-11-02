@@ -14,7 +14,7 @@
  * loadable fixture is red).
  */
 import { describe, expect, it } from "vitest";
-import { generateFixtureTables } from "./fixtures";
+import { generateFixtureTables, seedTwoFactorForTest } from "./fixtures";
 import {
   applyMigrations,
   applySqlScript,
@@ -25,6 +25,7 @@ import {
   getTestDb,
   MIGRATION_FILES,
   RELEASES,
+  tableInfo,
 } from "./harness";
 
 function versionOf(migrationName: string): string {
@@ -50,12 +51,67 @@ describe("MT-2 upgrade path", () => {
     await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0001"] ?? "");
     const counts = await countRows(db);
     const expected = Object.fromEntries(
-      generateFixtureTables()
+      generateFixtureTables("0001")
         .filter((t) => !t.name.startsWith("__"))
         .map((t) => [t.name, t.rows.length]),
     );
     // admin_state is seeded by the migration (1 row), then updated by the fixture.
     expect({ ...counts, admin_state: 1 }).toMatchObject({ ...expected, admin_state: 1 });
+    expect(await foreignKeyCheck(db)).toEqual([]);
+  });
+
+  it("fixture loader wiring: committed v0003 applies and matches the generator", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES);
+    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0003"] ?? "");
+    const counts = await countRows(db);
+    const expected = Object.fromEntries(
+      generateFixtureTables("0003")
+        .filter((t) => !t.name.startsWith("__"))
+        .map((t) => [t.name, t.rows.length]),
+    );
+    expect({ ...counts, admin_state: 1 }).toMatchObject({ ...expected, admin_state: 1 });
+    // v0003 learns the M2 tables: ciphers and folders arrive with rows, the
+    // behavioural tables start empty (R-1: providers harness-only).
+    expect(counts.ciphers).toBe(2);
+    expect(counts.folders).toBe(2);
+    expect(await foreignKeyCheck(db)).toEqual([]);
+  });
+
+  it("R-1: default fixtures carry no provider rows; the harness seeder is the only writer", async () => {
+    for (const version of ["0001", "0002", "0003"]) {
+      const sql = FIXTURE_SQL_BY_VERSION[version] ?? "";
+      expect(sql, `v${version} fixture mentions no twofactor INSERT`).not.toMatch(
+        /INSERT INTO twofactor/i,
+      );
+    }
+    // mfa_epoch exists from this migration, so a later card can key remember
+    // tokens off it; the default fixture backfills 0.
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES);
+    const cols = await tableInfo(db, "users");
+    expect(
+      cols.some((c) => c.name === "mfa_epoch"),
+      "users.mfa_epoch exists",
+    ).toBe(true);
+    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0003"] ?? "");
+    const epochs = await db
+      .prepare("SELECT DISTINCT mfa_epoch AS e FROM users;")
+      .all<{ e: number }>();
+    expect(epochs.results.map((r) => r.e)).toEqual([0]);
+    const counts = await countRows(db);
+    expect(counts.twofactor).toBe(0);
+    // The harness-only seeder inserts a valid enabled row for a fixture user.
+    const user = await db.prepare("SELECT id FROM users LIMIT 1;").all<{ id: string }>();
+    const userId = user.results[0]?.id ?? "";
+    await seedTwoFactorForTest(db, userId);
+    const rows = await db
+      .prepare("SELECT user_id AS u, type AS t, enabled AS e FROM twofactor;")
+      .all<{ u: string; t: number; e: number }>();
+    expect(rows.results).toHaveLength(1);
+    expect(rows.results[0]).toMatchObject({ u: userId, t: 0, e: 1 });
     expect(await foreignKeyCheck(db)).toEqual([]);
   });
 
@@ -66,6 +122,7 @@ describe("MT-2 upgrade path", () => {
       expect(MIGRATION_FILES.map((f) => f.name)).toEqual([
         "0001_initial.sql",
         "0002_admin_audit.sql",
+        "0003_m2_personal_vault.sql",
       ]);
       return;
     }

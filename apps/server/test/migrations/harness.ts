@@ -8,6 +8,7 @@
 import { env } from "cloudflare:test";
 import migration0001 from "../../migrations/0001_initial.sql?raw";
 import migration0002 from "../../migrations/0002_admin_audit.sql?raw";
+import migration0003 from "../../migrations/0003_m2_personal_vault.sql?raw";
 import manifestJson from "../../migrations/manifest.json";
 import releasesJson from "../../migrations/releases.json";
 import snapshotSql from "../../schema/schema.snapshot.sql?raw";
@@ -15,6 +16,7 @@ import type { Env } from "../../src/env";
 import { CRYPTO_MIGRATION_ALLOWLIST, ENCRYPTED_COLUMNS } from "./fixtures";
 import fixtureV0001 from "./fixtures/v0001.sql?raw";
 import fixtureV0002 from "./fixtures/v0002.sql?raw";
+import fixtureV0003 from "./fixtures/v0003.sql?raw";
 
 export interface Manifest {
   version: number;
@@ -31,6 +33,7 @@ export interface MigrationFile {
 export const MIGRATION_FILES: MigrationFile[] = [
   { name: "0001_initial.sql", sql: migration0001 },
   { name: "0002_admin_audit.sql", sql: migration0002 },
+  { name: "0003_m2_personal_vault.sql", sql: migration0003 },
 ];
 
 export const SCHEMA_SNAPSHOT_SQL: string = snapshotSql;
@@ -38,6 +41,7 @@ export const FIXTURE_SQL_BY_VERSION: Record<string, string> = {
   "0001": fixtureV0001,
   // 0002 adds only the empty admin_audit table, so its fixture is byte-identical.
   "0002": fixtureV0002,
+  "0003": fixtureV0003,
 };
 export const RELEASES: { released: string[] } = releasesJson;
 
@@ -295,8 +299,12 @@ function cellKey(v: unknown): string {
 /** Primary-key string for a fixture row (BLOB keys hex-encoded). */
 export function rowKey(table: string, row: Record<string, unknown>): string {
   if (table === "devices") return `${cellKey(row.user_id)}|${cellKey(row.identifier)}`;
+  if (table === "refresh_records") {
+    return `${cellKey(row.user_id)}|${cellKey(row.device_identifier)}|${cellKey(row.family)}|${cellKey(row.generation)}`;
+  }
+  if (table === "twofactor") return `${cellKey(row.user_id)}|${cellKey(row.type)}`;
   if (table === "admin_state") return "singleton";
-  const id = row.id ?? row.kid ?? row.key ?? row.user_id;
+  const id = row.id ?? row.challenge_id ?? row.token_hash ?? row.kid ?? row.key ?? row.user_id;
   return cellKey(id);
 }
 
@@ -342,8 +350,18 @@ export async function snapshotEncryptedTables(
   const tables = [...new Set(ENCRYPTED_COLUMNS.map((c) => c.slice(0, c.indexOf("."))))];
   const out = new Map<string, Array<Record<string, unknown>>>();
   for (const t of tables) {
-    const res = await db.prepare(`SELECT * FROM "${t}";`).all<Record<string, unknown>>();
-    out.set(t, res.results);
+    try {
+      const res = await db.prepare(`SELECT * FROM "${t}";`).all<Record<string, unknown>>();
+      out.set(t, res.results);
+    } catch (e) {
+      // A fixture loaded on its own version's schema cannot see tables from
+      // later migrations (e.g. v0001 cannot see ciphers). Treat the missing
+      // table as empty: the MT-3 loop upgrades it forward, and the compare
+      // then proves the later migration added the table without rewriting
+      // the rows the fixture did carry.
+      if (!String((e as Error)?.message ?? e).includes("no such table")) throw e;
+      out.set(t, []);
+    }
   }
   return out;
 }

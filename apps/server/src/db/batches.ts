@@ -535,11 +535,13 @@ export function personalOwnerAbortGuardPart(
 /**
  * Personal batch: stamp abort guard, owner abort guard (pattern 1, same
  * definition as the point check), caller writes, bump. The owner abort guard
- * above is the enforcement point: a missing or foreign row rolls the whole
- * batch back even if a caller write omits its owner-scoped `WHERE`. Caller
- * writes in `parts` still carry their own owner-scoped `WHERE`s composed with
+ * above is the enforcement point for the *target* row: a missing or foreign
+ * target row rolls the whole batch back. Caller writes in `parts` are
+ * server-authored — route handlers compose them, client input never becomes
+ * SQL (the same trust model as the M1 org/authenticated builders) — and
+ * each carries its own owner-scoped `WHERE` composed with
  * {@link personalOwnerSql} as defense-in-depth (narrowing the write, never
- * widening it) — the fragment reserves `?1` for the owner, so the owner bind
+ * widening it): the fragment reserves `?1` for the owner, so the owner bind
  * comes first. Refuses to build when the owner and the guard subject differ.
  */
 export function buildPersonalBatch(input: PersonalBatchInput): BuiltBatch {

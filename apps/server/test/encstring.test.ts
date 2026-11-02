@@ -30,18 +30,29 @@ function b64(data: Uint8Array): string {
   return btoa(binary);
 }
 
-/** `2.iv|mac|ct` with the given part lengths (16/32/16 is the valid shape). */
-function sym(ivLen: number, macLen: number, ctLen: number): string {
-  return `2.${b64(bytes(ivLen))}|${b64(bytes(macLen))}|${b64(bytes(ctLen))}`;
+/** `2.iv|ct|mac` wire order with the given part lengths (16/16/32 is valid). */
+function sym(ivLen: number, ctLen: number, macLen: number): string {
+  return `2.${b64(bytes(ivLen))}|${b64(bytes(ctLen))}|${b64(bytes(macLen))}`;
 }
 
-const VALID_SYM = () => sym(16, 32, 16);
+const VALID_SYM = () => sym(16, 16, 32);
 
 describe("symmetric class (CR-M2-02)", () => {
   it("accepts 2. with 16-byte IV, 32-byte MAC and 16/32-byte ciphertext", () => {
-    expect(validateSymmetricEncString(sym(16, 32, 16))).toBe(true);
+    expect(validateSymmetricEncString(sym(16, 16, 32))).toBe(true);
     expect(validateSymmetricEncString(sym(16, 32, 32))).toBe(true);
-    expect(validateSymmetricEncString(sym(16, 32, 48))).toBe(true);
+    expect(validateSymmetricEncString(sym(16, 48, 32))).toBe(true);
+  });
+
+  it("uses the client wire order iv|ct|mac, not iv|mac|ct", () => {
+    const iv = b64(bytes(16));
+    const ct = b64(bytes(48));
+    const mac = b64(bytes(32));
+    // The ciphertext is 48 bytes on purpose: under the swapped order the
+    // 48-byte part would read as the MAC and reject, so this vector
+    // discriminates the two orders instead of passing under both.
+    expect(validateSymmetricEncString(`2.${iv}|${ct}|${mac}`)).toBe(true);
+    expect(validateSymmetricEncString(`2.${iv}|${mac}|${ct}`)).toBe(false);
   });
 
   it("rejects every other type number, including 7. before V2", () => {
@@ -58,11 +69,11 @@ describe("symmetric class (CR-M2-02)", () => {
   });
 
   it("rejects empty values, wrong part counts and non-strings", () => {
-    const [mac, ct] = VALID_SYM().slice(2).split("|").slice(1);
+    const [second, third] = VALID_SYM().slice(2).split("|").slice(1);
     expect(validateSymmetricEncString("")).toBe(false);
-    expect(validateSymmetricEncString(`2.${mac}|${ct}`)).toBe(false);
-    expect(validateSymmetricEncString(`2.${mac}|${ct}|${mac}|${ct}`)).toBe(false);
-    expect(validateSymmetricEncString(`2.|${mac}|${ct}`)).toBe(false);
+    expect(validateSymmetricEncString(`2.${second}|${third}`)).toBe(false);
+    expect(validateSymmetricEncString(`2.${second}|${third}|${second}|${third}`)).toBe(false);
+    expect(validateSymmetricEncString(`2.|${second}|${third}`)).toBe(false);
     for (const bad of [null, undefined, 42, {}, []] as unknown[]) {
       expect(validateSymmetricEncString(bad)).toBe(false);
     }
@@ -79,11 +90,11 @@ describe("symmetric class (CR-M2-02)", () => {
   });
 
   it("rejects short or misaligned parts (IV 16, MAC 32, ct >= 16 and % 16)", () => {
-    expect(validateSymmetricEncString(sym(8, 32, 16))).toBe(false);
+    expect(validateSymmetricEncString(sym(8, 16, 32))).toBe(false);
     expect(validateSymmetricEncString(sym(16, 16, 16))).toBe(false);
-    expect(validateSymmetricEncString(sym(16, 32, 8))).toBe(false);
-    expect(validateSymmetricEncString(sym(16, 32, 24))).toBe(false);
-    expect(validateSymmetricEncString(sym(16, 32, 0))).toBe(false);
+    expect(validateSymmetricEncString(sym(16, 8, 32))).toBe(false);
+    expect(validateSymmetricEncString(sym(16, 24, 32))).toBe(false);
+    expect(validateSymmetricEncString(sym(16, 0, 32))).toBe(false);
   });
 });
 
@@ -118,7 +129,7 @@ describe("auth-request approval fields (AN-LWD-15)", () => {
 
 describe("dispatcher", () => {
   it("routes each class to its check and rejects unknown input", () => {
-    expect(validateEncString(sym(16, 32, 16), "symmetric")).toBe(true);
+    expect(validateEncString(sym(16, 16, 32), "symmetric")).toBe(true);
     expect(validateEncString(`4.${b64(bytes(256))}`, "key-sharing")).toBe(true);
     expect(validateEncString(`4.${b64(bytes(256))}`, "auth-request")).toBe(true);
     expect(validateEncString(`3.${b64(bytes(256))}`, "auth-request")).toBe(false);
@@ -324,7 +335,7 @@ describe("SPKI public keys (R-2 helper half)", () => {
   });
 
   it("rejects non-canonical EncString type headers", () => {
-    const rest = sym(16, 32, 16).slice(2);
+    const rest = sym(16, 16, 32).slice(2);
     expect(validateSymmetricEncString(`02.${rest}`)).toBe(false);
     expect(validateSymmetricEncString(`002.${rest}`)).toBe(false);
   });

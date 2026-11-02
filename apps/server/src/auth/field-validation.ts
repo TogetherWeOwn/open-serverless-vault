@@ -35,9 +35,24 @@
 
 import { type EncStringClass, validateEncString } from "../crypto/encstring";
 
-/** One field rule: a §10.5 class, or a subtree applied to the nested value. */
+/**
+ * A terminal class that also accepts an encrypted-field subtree: every
+ * string leaf beneath the value must validate against the class, while
+ * numbers, booleans and nulls stay structural (type discriminators, flags,
+ * indices). A bare {@link EncStringClass} leaf is scalar-only instead: the
+ * value must be one EncString string — absent or null skips, anything else
+ * (including `{}` and `[]`, which hold no EncString material) violates — so a
+ * malformed body can never pass a scalar field by containing no strings.
+ */
+export interface SubtreeTerminal {
+  readonly subtree: EncStringClass;
+}
+
+/** One field rule: a scalar §10.5 class, an encrypted-field subtree, or a nested value. */
+export type FieldRule = EncStringClass | FieldTree | SubtreeTerminal;
+
 export interface FieldTree {
-  readonly [path: string]: EncStringClass | FieldTree;
+  readonly [path: string]: FieldRule;
 }
 
 /** Declared classes plus named pass-through exceptions for one route. */
@@ -67,14 +82,16 @@ const CIPHER_REQUEST: FieldTree = {
     totp: "symmetric",
     uris: { "*": { uri: "symmetric" } },
   },
-  card: "symmetric",
-  identity: "symmetric",
-  secureNote: "symmetric",
+  // Fixed-shape encrypted objects: every string leaf beneath them is
+  // EncString material, so they are subtree terminals, not scalars.
+  card: { subtree: "symmetric" },
+  identity: { subtree: "symmetric" },
+  secureNote: { subtree: "symmetric" },
   sshKey: { privateKey: "symmetric" },
-  bankAccount: "symmetric",
-  driversLicense: "symmetric",
-  passport: "symmetric",
-  fields: "symmetric",
+  bankAccount: { subtree: "symmetric" },
+  driversLicense: { subtree: "symmetric" },
+  passport: { subtree: "symmetric" },
+  fields: { subtree: "symmetric" },
   passwordHistory: { "*": { password: "symmetric" } },
   attachments2: { "*": { fileName: "symmetric", key: "symmetric" } },
 };
@@ -93,7 +110,9 @@ const SECRET_VERIFICATION_PASSTHROUGH: Record<string, string> = {
  *
  * An empty subtree (e.g. `authenticationData: {}`) requires an object in
  * that position but leaves its contents unchecked: verifier input under the
- * A3 §3.2 bound, never §10.5 material.
+ * A3 §3.2 bound, never §10.5 material. Scalar leaves never accept nested
+ * values; only the cipher leaves marked `subtree` do (fixed-shape encrypted
+ * objects whose every string leaf is EncString material).
  */
 export const FIELD_INVENTORY: Record<string, RouteFieldSpec> = {
   // Registration finish (R2 §A.2; unauthenticated, but the member pair and
@@ -157,7 +176,7 @@ export const FIELD_INVENTORY: Record<string, RouteFieldSpec> = {
     fields: {
       accountUnlockData: {
         masterPasswordUnlockData: { masterKeyEncryptedUserKey: "symmetric" },
-        emergencyAccessUnlockData: { "*": { keyEncrypted: "symmetric" } },
+        emergencyAccessUnlockData: { "*": { keyEncrypted: "key-sharing" } },
         organizationAccountRecoveryUnlockData: { "*": { resetPasswordKey: "key-sharing" } },
       },
       accountKeys: {
@@ -175,7 +194,7 @@ export const FIELD_INVENTORY: Record<string, RouteFieldSpec> = {
       "accountUnlockData.masterPasswordUnlockData.masterKeyAuthenticationHash":
         "verifier input, never §10.5",
     },
-    note: "RotateKeys: `accountPublicKey` must equal the stored key; `resetPasswordKey` is the key-sharing class by name (A3 §10.5).",
+    note: "RotateKeys: `accountPublicKey` must equal the stored key; `resetPasswordKey` and each grant's `keyEncrypted` are the key-sharing class by name (A3 §10.5); rotation carries sends as `{id, key}` only (R2 §B RotateKeys), so `key` is the only Send field the rotation writes.",
   },
   "POST /api/accounts/email": {
     fields: { key: "symmetric" },
@@ -685,6 +704,20 @@ export const DEFERRED_ROUTES: Record<string, string> = {
   "DELETE /api/two-factor/*": "M3 (2FA provider enrollment and management)",
 };
 
+/**
+ * Narrows a rule to a subtree terminal. The single-key check keeps this
+ * exact: no declared field is ever named `subtree`, so a one-key object
+ * carrying a string `subtree` is the marker, never a nested value.
+ */
+function isSubtreeTerminal(rule: FieldRule): rule is SubtreeTerminal {
+  return (
+    typeof rule === "object" &&
+    rule !== null &&
+    Object.keys(rule).length === 1 &&
+    typeof (rule as Record<string, unknown>).subtree === "string"
+  );
+}
+
 /** One rejected field: route, dotted path, and why. */
 export interface FieldViolation {
   route: string;
@@ -754,6 +787,9 @@ function checkTree(
         if (typeof rule === "string") {
           const bad = firstBadLeaf(route, values[i], rule, path);
           if (bad !== null) return bad;
+        } else if (isSubtreeTerminal(rule)) {
+          const bad = firstBadLeaf(route, values[i], rule.subtree, path);
+          if (bad !== null) return bad;
         } else {
           const bad = checkTree(route, rule, values[i], path);
           if (bad !== null) return bad;
@@ -765,15 +801,20 @@ function checkTree(
     const path = joinPath(prefix, segment);
     if (child === undefined || child === null) continue;
     if (typeof rule === "string") {
-      if (typeof child === "string") {
-        if (!validateEncString(child, rule))
-          return violation(route, path, `expected ${rule} EncString`);
-      } else if (Array.isArray(child) || isObject(child)) {
-        const bad = firstBadLeaf(route, child, rule, path);
-        if (bad !== null) return bad;
-      } else {
-        return violation(route, path, `expected ${rule} EncString, found non-string`);
+      // Scalar terminal: one EncString string. Nested values hold no scalar
+      // EncString material, so they violate instead of passing vacuously.
+      if (typeof child !== "string" || !validateEncString(child, rule)) {
+        return violation(
+          route,
+          path,
+          typeof child === "string"
+            ? `expected ${rule} EncString`
+            : `expected ${rule} EncString, found non-string`,
+        );
       }
+    } else if (isSubtreeTerminal(rule)) {
+      const bad = firstBadLeaf(route, child, rule.subtree, path);
+      if (bad !== null) return bad;
     } else {
       const bad = checkTree(route, rule, child, path);
       if (bad !== null) return bad;

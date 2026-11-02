@@ -1217,6 +1217,18 @@ export function stepProvision(ctx) {
 }
 
 /** Step 6: deploy. */
+export function extractDeployedUrl(output) {
+  // Wrangler prints the serving URL inside human-readable text; the quoting
+  // around it is version-dependent (run 41491973721 carried a trailing `"`
+  // into the health check, which then probed `...dev"/alive` and failed every
+  // attempt with D701). Exclude closers from the match and strip any that a
+  // future format still leaves at the tail. Workers.dev URLs never contain
+  // these characters, so this cannot trim a real URL short.
+  const match = /https:\/\/[^\s"'`)>\]]+/.exec(String(output ?? ""));
+  if (!match) return null;
+  return match[0].replace(/[.,;:'"`)>\]]+$/, "");
+}
+
 export function stepDeploy(ctx) {
   out("Step 6/8: deploying…");
   if (ctx.target === "local") {
@@ -1232,8 +1244,8 @@ export function stepDeploy(ctx) {
     err(scrub(deployed.stderr));
     throw new DeployError("D601", tailExcerpt(deployed.stderr));
   }
-  const urlMatch = /https:\/\/[^\s)]+/.exec(`${deployed.stdout}\n${deployed.stderr}`);
-  if (urlMatch) ctx.deployedUrl = urlMatch[0].replace(/[.,;]+$/, "");
+  const parsed = extractDeployedUrl(`${deployed.stdout}\n${deployed.stderr}`);
+  if (parsed) ctx.deployedUrl = parsed;
   out(`  deployed${ctx.deployedUrl ? ` at ${ctx.deployedUrl}` : ""}`);
   return ctx;
 }

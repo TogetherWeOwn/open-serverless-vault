@@ -31,6 +31,7 @@ import {
   excerpt,
   extractBookmark,
   extractD1Id,
+  extractDeployedUrl,
   generateRoot,
   generateSetupToken,
   groupToken,
@@ -1037,6 +1038,27 @@ describe("D1 provisioning (step 2, remote only)", () => {
     // No id anywhere: null, so the caller falls back to the relist.
     assert.equal(extractD1Id("Created your new D1 database."), null);
     assert.equal(extractD1Id(""), null);
+  });
+  it("extracts the serving URL without trailing quoting from deploy output", () => {
+    // Run 41491973721: the parsed URL carried a trailing `"` into step 7, so
+    // the health check probed `...dev"/alive` and failed every attempt (D701).
+    assert.equal(
+      extractDeployedUrl('✨ Deploy complete! Available at: "https://osv-server.5150.workers.dev"'),
+      "https://osv-server.5150.workers.dev",
+    );
+    // Bare URL lines keep working exactly as before.
+    assert.equal(
+      extractDeployedUrl("Deployed osv-server triggers\n  https://osv-server.5150.workers.dev\n"),
+      "https://osv-server.5150.workers.dev",
+    );
+    // Other closers never reach the health check either.
+    assert.equal(
+      extractDeployedUrl("(see https://osv-server.5150.workers.dev)."),
+      "https://osv-server.5150.workers.dev",
+    );
+    // No URL anywhere: null, so the caller leaves deployedUrl unset.
+    assert.equal(extractDeployedUrl("Deployment complete, no URL printed."), null);
+    assert.equal(extractDeployedUrl(""), null);
   });
   it("falls back to d1 list when create output carries no id", () => {
     const fixture = makeFixture();

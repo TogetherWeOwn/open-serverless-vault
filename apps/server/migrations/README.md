@@ -37,6 +37,49 @@ non-secret by construction (`detail` carries only counts and timestamps),
 so no new `ENCRYPTED_COLUMNS` entries. Its committed fixture
 (`fixtures/v0002.sql`) is byte-identical to v0001: the table ships empty.
 
+## What 0003 contains, and why
+
+Migration `0003_m2_personal_vault.sql` is the M2 personal-vault schema,
+expand-only on M1's v0: ten new tables plus four `ADD COLUMN`s, no reshapes,
+no data rewrites. Every addition maps to the A3 §14
+(`adr-authn`) bullet "A1: the schema must carry ..." or to the A1 §2.2
+column groups; the source section is cited per table in the file header.
+
+- Refresh families (`refresh_records` + `devices.family`/`pruned_through`,
+  A3 §§4.2, 6.1): one row per issued token; the 4-live + 64-tombstone ring
+  bound and `pruned_through`-never-decreasing are enforced by the refresh
+  behaviour (later card), not by DDL.
+- Tier-2 counters (`rate_counters.expires_at`, `success_markers`,
+  `reverify_counters`, A3 §8): HMAC-keyed rows under the
+  `auth-kek:throttle-hmac:v1` sub-key; `expires_at` NULL means no expiry for
+  the M1 admin-login rows.
+- One-shot tokens (`one_shot_tokens`, A3 §5.4) and short-code challenges
+  (`short_code_challenges`, A3 §5.4 v4 note): link-token SHA-256
+  (`plain-sha256:long-secret`) vs short-code HMAC
+  (`hmac-sha256:short-code:v1` with `kid`, enforced by the
+  secret-inventory lint).
+- 2FA providers (`twofactor`, A3 §7.1): one row per provider type 0–8,
+  AEAD data under the AUTH_KEK MFA sub-key with `kek_kid` (A3 §10.4).
+- Login-with-device (`auth_requests`, A3 §6.3): `access_code_hash` is plain
+  SHA-256 only on the §6.3 entropy reliance; `enc_key`/`master_password_hash`
+  are type-4 EncStrings nulled after life.
+- Personal vault (`ciphers`, `folders`, A1 §2.2): types 1–8, exactly one
+  owner (`user_id` XOR `organization_id`); `organization_id` carries no FK
+  until the organizations table lands. Encrypted fields are opaque TEXT
+  EncStrings stored byte-for-byte.
+- Mail outbox (`mail_outbox`, spec §§3.3, M2-R7): one row per mail event;
+  `token_hash` carries the mailed link-token SHA-256 when the mail carries one.
+- User/device columns: `users.kdf_legacy` (NULL = no client KDF stored) and
+  `users.mfa_epoch` (NOT NULL DEFAULT 0; remember tokens and every 2FA change
+  key off it), `devices.remember_epoch`/`remember_expires_at` (30-day binding).
+
+R-1 seeding boundary (A3 §7.1): no deployed build (routes, admin, generator)
+may create `twofactor` rows. Provider rows are seedable ONLY in the test
+harness, through `seedTwoFactorForTest()` in `test/migrations/fixtures.ts`;
+the default fixture for every version contains no `twofactor` rows, the MT-2
+R-1 test pins both halves, and the secret-inventory lint (`R-1`) fails CI if
+anything under `apps/server/src` references the seeder or `test/migrations`.
+
 ## Files
 
 - `0001_initial.sql` — the migration. **Never edit an applied migration.**
@@ -51,8 +94,18 @@ so no new `ENCRYPTED_COLUMNS` entries. Its committed fixture
 - `releases.json` — released schema versions. Empty pre-release; the first
   release pins its version here and MT-2/MT-4/MT-5 activate automatically.
 - `../test/migrations/` — the harness: `harness.ts`, `fixtures.ts`
-  (deterministic synthetic generator + `ENCRYPTED_COLUMNS` registry),
-  `fixtures/v0001.sql` (committed output of the generator), `mt1`–`mt6` tests.
+  (deterministic synthetic generator + `ENCRYPTED_COLUMNS` registry +
+  harness-only `seedTwoFactorForTest()` for the R-1 boundary),
+  `fixtures/v0001.sql` (the v1 fixture, frozen), `fixtures/v0002.sql` and
+  `fixtures/v0003.sql` (committed generator output for those versions),
+  `mt1`–`mt6` tests.
+- `../schema/secret-inventory.json` — the storage-class inventory for every
+  server-verified secret column plus exclusion reasons, enforced by
+  `scripts/check-secret-inventory.mjs` (`pnpm lint:secrets`, CI job
+  `secret-inventory`): AN-OTP-HASH-01 completeness and entropy
+  (E1–E4), the AN-ZK re-run proving no plaintext-password /
+  plaintext-master-key / plaintext-user-key / plaintext-refresh-secret
+  column (E5), and the R-1 src boundary.
 
 ## Regenerating (maintainer)
 
@@ -78,14 +131,14 @@ scratch dir, succeeds (local Miniflare only: no account, no spend).
 
 ## The six-test gate (A1 §2.6)
 
-| Test                         | State  | Passes when                                                                                                                                                                                                                         |
-| ---------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| MT-1 fresh apply             | Active | Empty D1 applies cleanly; schema equals the snapshot; `foreign_key_check` empty; manifest pins every file (`migrations:check` additionally pins the directory shape, the merge-base, regen drift, and the real wrangler apply path) |
-| MT-2 upgrade path            | Wired  | Per released fixture: later migrations apply, FK check empty, row counts preserved. Pre-release: fixture-per-migration rule + loader wiring                                                                                         |
-| MT-3 ciphertext preservation | Active | Every `ENCRYPTED_COLUMNS` cell byte-identical across later migrations, plus a tamper control that proves the comparator fails                                                                                                       |
-| MT-4 decrypt after migration | Wired  | Generator reproducibility + committed-fixture parity now; real KDF vectors at the first released version (fail-closed until they land)                                                                                              |
-| MT-5 N-1 compatibility       | Wired  | Previous release contract suite green on the new schema (fail-closed hook)                                                                                                                                                          |
-| MT-6 guard survival          | Active | R6 probes P6–P10 and P12 green on the migrated schema. P11 (conditional flip) needs cipher/staging tables from a later feature migration: skipped with a tripwire that fails if those tables appear without the probe               |
+| Test                         | State  | Passes when                                                                                                                                                                                                                                                       |
+| ---------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MT-1 fresh apply             | Active | Empty D1 applies cleanly; schema equals the snapshot; `foreign_key_check` empty; manifest pins every file (`migrations:check` additionally pins the directory shape, the merge-base, regen drift, and the real wrangler apply path)                               |
+| MT-2 upgrade path            | Wired  | Per released fixture: later migrations apply, FK check empty, row counts preserved. Pre-release: fixture-per-migration rule (v0001/v0002/v0003) + per-version loader + R-1 (empty default `twofactor`, seeder inserts one row)                                    |
+| MT-3 ciphertext preservation | Active | Every `ENCRYPTED_COLUMNS` cell byte-identical across later migrations, plus a tamper control that proves the comparator fails                                                                                                                                     |
+| MT-4 decrypt after migration | Wired  | Per-version generator reproducibility + committed-fixture parity (v0001/v0002/v0003; v0002 byte-identical to v1 by design); real KDF vectors at the first released version (fail-closed until they land)                                                          |
+| MT-5 N-1 compatibility       | Wired  | Previous release contract suite green on the new schema (fail-closed hook)                                                                                                                                                                                        |
+| MT-6 guard survival          | Active | R6 probes P6–P10 and P12 green on the migrated schema; P11 (conditional flip) runs live against the real `ciphers` table plus a test-local staging table: the clean flip commits and the stale-snapshot abort holds (rotation owns the production staging tables) |
 
 ## Local answers recorded (M1-6)
 

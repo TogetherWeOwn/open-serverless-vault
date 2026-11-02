@@ -18,6 +18,7 @@ import {
   compareEncryptedColumns,
   emptyDatabase,
   FIXTURE_SQL_BY_VERSION,
+  foreignKeyCheck,
   getTestDb,
   MIGRATION_FILES,
   snapshotEncryptedTables,
@@ -37,6 +38,12 @@ const SENSITIVE_NAME_RULES: Array<(column: string) => boolean> = [
   (c) => c.endsWith("_jwk"),
   (c) => c === "akey",
   (c) => c === "push_token",
+  // Migration 0003: exact `key` (ciphers.key, rate_counters.key,
+  // success_markers.key; config_overrides.key is the reviewed exclusion) and
+  // exact `data` (ciphers.data, twofactor.data). A later feature migration
+  // that adds a bare `key`/`data` column must register it or justify it.
+  (c) => c === "key",
+  (c) => c === "data",
 ];
 
 describe("MT-3 ciphertext preservation", () => {
@@ -72,17 +79,26 @@ describe("MT-3 ciphertext preservation", () => {
   });
 
   it("fixture ciphertext survives every migration after its version, byte-identical", async () => {
-    const db = getTestDb();
-    await emptyDatabase(db);
-    // The v0001 fixture loads on the v0001 schema: apply only up to its
-    // version first, then the later migrations exercise the real path.
-    await applyMigrations(db, MIGRATION_FILES.slice(0, 1));
-    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0001"] ?? "");
-    const before = await snapshotEncryptedTables(db);
-    const later = MIGRATION_FILES.slice(1);
-    await applyMigrations(db, later);
-    const after = await snapshotEncryptedTables(db);
-    expect(compareEncryptedColumns(before, after)).toEqual([]);
+    const versionOf = (name: string): string => {
+      const m = /^(\d+)_/.exec(name);
+      if (!m?.[1]) throw new Error(`migration without numeric prefix: ${name}`);
+      return m[1];
+    };
+    for (const [version, fixture] of Object.entries(FIXTURE_SQL_BY_VERSION)) {
+      const db = getTestDb();
+      await emptyDatabase(db);
+      // Each fixture loads on its own version's schema, then every later
+      // migration runs: the real upgrade path for that version.
+      const idx = MIGRATION_FILES.findIndex((f) => versionOf(f.name) === version);
+      if (idx < 0) throw new Error(`fixture v${version} has no migration file`);
+      await applyMigrations(db, MIGRATION_FILES.slice(0, idx + 1));
+      await applySqlScript(db, fixture);
+      const before = await snapshotEncryptedTables(db);
+      await applyMigrations(db, MIGRATION_FILES.slice(idx + 1));
+      const after = await snapshotEncryptedTables(db);
+      expect(compareEncryptedColumns(before, after), `v${version} ciphertext survives`).toEqual([]);
+      expect(await foreignKeyCheck(db), `v${version} FK check empty`).toEqual([]);
+    }
   });
 
   it("tamper control: a one-byte change is reported, and only that cell", async () => {

@@ -23,6 +23,8 @@
     "lint": "biome check .",
     "lint:arch": "node scripts/check-arch.mjs",
     "lint:arch:test": "node --test scripts/check-arch.test.mjs",
+    "lint:secrets": "node scripts/check-secret-inventory.mjs",
+    "lint:secrets:test": "node --test scripts/check-secret-inventory.test.mjs",
     "format": "biome format --write .",
     "contract": "pnpm --filter @osv/contract contract",
     "lab": "pnpm --filter @osv/lab lab",

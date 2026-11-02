@@ -464,4 +464,8 @@ export async function readAppliedMigrations(env: Env): Promise<string[] | null> 
  * `migrations/manifest.json` `files` keys, pinned by test — the arch lint
  * bans importing the JSON from `src/`, so the list lives here as a const.
  */
-export const ADMIN_MANIFEST_FILES: readonly string[] = ["0001_initial.sql", "0002_admin_audit.sql"];
+export const ADMIN_MANIFEST_FILES: readonly string[] = [
+  "0001_initial.sql",
+  "0002_admin_audit.sql",
+  "0003_m2_personal_vault.sql",
+];

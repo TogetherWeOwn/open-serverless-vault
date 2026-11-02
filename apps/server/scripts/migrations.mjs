@@ -34,14 +34,14 @@ const repoRoot = join(root, "..", "..");
 const MIGRATION_FILENAME = /^\d{4}_[a-z0-9_]+\.sql$/;
 
 /**
- * Fixture versions generateFixtureSql() emits. v0002 adds only the empty
- * admin_audit table (no seed rows), so the generator emits the same bytes
- * for it as for v0001; a version that adds seed rows means teaching the
- * generator to emit per-version bytes, comparing per version in check (c)
- * below, and listing the version here — otherwise check fails closed on
- * the unmapped fixture file.
+ * Fixture versions generateFixtureSql(version) emits. v0002 adds only the
+ * empty admin_audit table (no seed rows), so the generator emits the same
+ * bytes for it as for v0001; v0003 adds M2 columns and the ciphers/folders
+ * tables. check (c) below compares every committed fixture file against its
+ * own version's bytes — a version missing here, or a hand-written fixture
+ * with no generator mapping, fails closed.
  */
-const FIXTURE_GENERATOR_VERSIONS = ["0001", "0002"];
+const FIXTURE_GENERATOR_VERSIONS = ["0001", "0002", "0003"];
 
 /** Must match normalizeSql() in test/migrations/harness.ts. */
 function normalizeSql(text) {
@@ -96,9 +96,9 @@ function buildSnapshot() {
   return `${snapshotHeader()}${body}\n`;
 }
 
-async function buildFixture() {
+async function buildFixture(version) {
   const { generateFixtureSql } = await import("../test/migrations/fixtures.ts");
-  return generateFixtureSql();
+  return generateFixtureSql(version);
 }
 
 function doManifest() {
@@ -114,8 +114,8 @@ function doSnapshot() {
 }
 
 async function doFixture() {
-  const sql = await buildFixture();
   for (const version of FIXTURE_GENERATOR_VERSIONS) {
+    const sql = await buildFixture(version);
     const dest = join(root, "test", "migrations", "fixtures", `v${version}.sql`);
     writeFileSync(dest, sql);
     console.log(`fixtures/v${version}.sql: ${sql.length} bytes`);
@@ -272,14 +272,14 @@ async function doCheck() {
   if (readFileSync(snapshotPath, "utf8") !== buildSnapshot()) {
     fail("drift: schema.snapshot.sql differs from regen output (run pnpm migrations:regen)");
   }
-  // Every committed versioned fixture must match its generator. Versions the
-  // generator does not support fail closed: a hand-written fixture with no
-  // generator mapping is red until generateFixtureSql() covers it.
+  // Every committed versioned fixture must match its own version's
+  // generator bytes. Versions the generator does not support fail closed: a
+  // hand-written fixture with no generator mapping is red until
+  // generateFixtureSql(version) covers it.
   const fixtureDir = join(root, "test", "migrations", "fixtures");
   const fixtureFiles = readdirSync(fixtureDir)
     .filter((f) => /^v\d+\.sql$/.test(f))
     .sort();
-  const expectedFixture = await buildFixture();
   for (const f of fixtureFiles) {
     const version = f.slice(1, -".sql".length);
     if (!FIXTURE_GENERATOR_VERSIONS.includes(version)) {
@@ -289,6 +289,7 @@ async function doCheck() {
       );
       continue;
     }
+    const expectedFixture = await buildFixture(version);
     if (readFileSync(join(fixtureDir, f), "utf8") !== expectedFixture) {
       fail(`drift: fixtures/${f} differs from regen output (run pnpm migrations:regen)`);
     }

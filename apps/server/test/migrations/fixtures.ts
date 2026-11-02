@@ -5,16 +5,38 @@
  * Synthetic data only: every value is derived from a fixed seed with a tiny
  * PRNG. Nothing here is a real credential, key, or user record, and nothing
  * may ever be replaced with one. The output must be byte-stable for a given
- * generator version: MT-3 asserts the committed fixture file matches this
- * generator exactly, so changing any value requires committing the regenerated
- * fixture in the same PR (and MT-2 treats that as a new fixture).
+ * fixture version: MT-3 asserts each committed fixture file matches what
+ * this generator emits for that version, so changing any value requires
+ * committing the regenerated fixture in the same PR (and MT-2 treats that
+ * as a new fixture).
+ *
+ * Version history: generator v1 emits the 0001/0002 bytes (the 0002 table
+ * ships empty, so v0002 is byte-identical to v0001); generator v2 adds the
+ * 0003 M2 columns (users kdf_legacy/mfa_epoch, device family/remember
+ * fields, rate_counters expires_at) and the ciphers/folders tables. The v1
+ * code path is frozen: v0001.sql and v0002.sql must regenerate byte-identical
+ * forever (the MT-4 parity test pins this).
+ *
+ * R-1 seeding boundary (A3 section 7.1, migration 0003): no deployed build
+ * (routes, admin, generator) may create 2FA provider rows. Provider rows are
+ * seedable ONLY in the test harness, through seedTwoFactorForTest() below.
+ * The default fixture for every version contains no `twofactor` table, the
+ * secret-inventory lint fails CI if anything under apps/server/src references
+ * that helper or test/migrations, and the MT-2 R-1 test pins both halves.
  *
  * Kept free of non-erasable TypeScript (no enums, namespaces, or parameter
  * properties) so the offline regen script (`scripts/migrations.mjs`) can
  * import it with plain Node type-stripping.
  */
 
-export const FIXTURE_GENERATOR_VERSION = 1;
+export const FIXTURE_GENERATOR_VERSION = 2;
+
+/** Generator version that emits each fixture version's bytes (v1 path frozen). */
+export const FIXTURE_GENERATOR_VERSIONS_BY_VERSION: Record<string, number> = {
+  "0001": 1,
+  "0002": 1,
+  "0003": 2,
+};
 
 /** Fixed seed: output stability is a tested property, not an accident. */
 export const FIXTURE_SEED = 20261101;
@@ -110,6 +132,24 @@ export const ENCRYPTED_COLUMNS: string[] = [
   "admin_sessions.id_hash",
   "rate_counters.key",
   "backups.manifest_sha256",
+  // Migration 0003 (M2): every new ciphertext or secret column registers
+  // here, so MT-3 compares it across later migrations byte-identical.
+  "ciphers.name",
+  "ciphers.notes",
+  "ciphers.data",
+  "ciphers.fields",
+  "ciphers.password_history",
+  "ciphers.key",
+  "folders.name",
+  "refresh_records.token_hash",
+  "one_shot_tokens.token_hash",
+  "short_code_challenges.code_hash",
+  "auth_requests.access_code_hash",
+  "auth_requests.enc_key",
+  "auth_requests.master_password_hash",
+  "twofactor.data",
+  "success_markers.key",
+  "mail_outbox.token_hash",
 ];
 
 /** Migrations whose documented purpose is to transform crypto material. */
@@ -118,16 +158,25 @@ export const CRYPTO_MIGRATION_ALLOWLIST: string[] = [];
 /**
  * Columns that look secret by name (see SENSITIVE_NAME_RULES in the MT-3
  * completeness test) but are explicitly reviewed as non-secret, in
- * `table.column` form. Empty in v0: every sensitive-looking column is in
- * ENCRYPTED_COLUMNS. A later migration that adds a ciphertext column must
+ * `table.column` form. A later migration that adds a ciphertext column must
  * either register it in ENCRYPTED_COLUMNS or justify an entry here, or the
  * MT-3 completeness test goes red.
+ *
+ * - `config_overrides.key` matches the `key`-exact name rule but is a
+ *   settings key name (A1 section 2.2: `config.json` equivalent), never
+ *   secret material. Its `value` column is admin-editable settings, never
+ *   secrets in clear by the same section.
  */
-export const ENCRYPTED_COLUMN_EXCLUSIONS: string[] = [];
+export const ENCRYPTED_COLUMN_EXCLUSIONS: string[] = ["config_overrides.key"];
 
 const T = (minutes: number): number => FIXTURE_BASE_US + minutes * 60_000_000;
 
-export function generateFixtureTables(): FixtureTable[] {
+/**
+ * Fixture tables for one schema version. "0001" and "0002" return the frozen
+ * v1 bytes; "0003" extends them with the M2 columns and tables. Unknown
+ * versions throw (fail-closed: no silent fallback to another version).
+ */
+export function generateFixtureTables(version: string): FixtureTable[] {
   const rand = prng(FIXTURE_SEED);
 
   const user1 = uuidLike(rand, 1);
@@ -163,7 +212,9 @@ export function generateFixtureTables(): FixtureTable[] {
   const serverPriv2 = opaqueText(rand, "srvpriv");
   const serverPub2 = opaqueText(rand, "srvpub");
 
-  return [
+  // The v1 path below is frozen: v0001.sql and v0002.sql regenerate from
+  // exactly these draws, in this order. v0003 extras draw after it.
+  const tables: FixtureTable[] = [
     {
       name: "users",
       columns: [
@@ -391,6 +442,117 @@ export function generateFixtureTables(): FixtureTable[] {
       ],
     },
   ];
+
+  if (version === "0001" || version === "0002") return tables;
+  if (version !== "0003") throw new Error(`unknown fixture version: ${version}`);
+
+  // v0003 extras: drawn after the frozen v1 stream, so v1 bytes never move.
+  const family1 = hexBytes(rand, 8);
+  const cipher1 = uuidLike(rand, 10);
+  const cipher2 = uuidLike(rand, 11);
+  const folder1 = uuidLike(rand, 12);
+  const folder2 = uuidLike(rand, 13);
+  const cipherName1 = opaqueText(rand, "enc");
+  const cipherNotes1 = opaqueText(rand, "enc");
+  const cipherData1 = opaqueText(rand, "enc");
+  const cipherKey1 = opaqueText(rand, "enckey");
+  const cipherName2 = opaqueText(rand, "enc");
+  const cipherNotes2 = opaqueText(rand, "enc");
+  const cipherData2 = opaqueText(rand, "enc");
+  const folderName1 = opaqueText(rand, "enc");
+  const folderName2 = opaqueText(rand, "enc");
+
+  const users = mustFind(tables, "users");
+  users.columns.push("kdf_legacy", "mfa_epoch");
+  users.rows[0]?.push(0, 0);
+  users.rows[1]?.push(null, 0);
+
+  const devices = mustFind(tables, "devices");
+  devices.columns.push("family", "pruned_through", "remember_epoch", "remember_expires_at");
+  devices.rows[0]?.push(family1, 0, 0, T(30 * 24 * 60));
+  devices.rows[1]?.push(null, null, null, null);
+
+  const counters = mustFind(tables, "rate_counters");
+  counters.columns.push("expires_at");
+  counters.rows[0]?.push(null);
+  counters.rows[1]?.push(null);
+
+  tables.push(
+    {
+      name: "ciphers",
+      columns: [
+        "id",
+        "user_id",
+        "organization_id",
+        "type",
+        "name",
+        "notes",
+        "data",
+        "fields",
+        "password_history",
+        "key",
+        "reprompt",
+        "encrypted_for",
+        "deleted_at",
+        "created_at",
+        "updated_at",
+      ],
+      rows: [
+        [
+          cipher1,
+          user1,
+          null,
+          1,
+          cipherName1,
+          cipherNotes1,
+          cipherData1,
+          null,
+          null,
+          cipherKey1,
+          0,
+          null,
+          null,
+          T(12),
+          T(12),
+        ],
+        [
+          cipher2,
+          user1,
+          null,
+          2,
+          cipherName2,
+          cipherNotes2,
+          cipherData2,
+          null,
+          null,
+          null,
+          0,
+          null,
+          T(20),
+          T(12),
+          T(20),
+        ],
+      ],
+    },
+    {
+      name: "folders",
+      columns: ["id", "user_id", "name", "created_at", "updated_at"],
+      rows: [
+        [folder1, user1, folderName1, T(11), T(11)],
+        [folder2, user1, folderName2, T(11), T(11)],
+      ],
+    },
+  );
+  // No twofactor/auth_requests/refresh_records/one-shot/challenge/counter/
+  // outbox rows in the default fixture (R-1: providers seedable in the
+  // harness only; the other tables start empty and fill at runtime).
+  return tables;
+}
+
+function mustFind(tables: FixtureTable[], name: string): FixtureTable {
+  const found = tables.find((t) => t.name === name);
+  if (!found) throw new Error(`fixture has no ${name} table to extend`);
+  return found;
 }
 
 function sqlLiteral(v: string | number | Uint8Array | null): string {
@@ -404,12 +566,16 @@ function sqlLiteral(v: string | number | Uint8Array | null): string {
   return `'${v.replace(/'/g, "''")}'`;
 }
 
-/** Renders the fixture as one SQL script, FK order, byte-stable. */
-export function generateFixtureSql(): string {
-  const tables = generateFixtureTables();
+/**
+ * Renders one version's fixture as one SQL script, FK order, byte-stable.
+ * Unknown versions throw (fail-closed); the regen script maps versions.
+ */
+export function generateFixtureSql(version: string): string {
+  const tables = generateFixtureTables(version);
+  const gen = FIXTURE_GENERATOR_VERSIONS_BY_VERSION[version] ?? "?";
   const lines: string[] = [
     "-- SPDX-License-Identifier: AGPL-3.0-or-later",
-    `-- Synthetic fixture, generator v${FIXTURE_GENERATOR_VERSION}, seed ${FIXTURE_SEED}.`,
+    `-- Synthetic fixture, generator v${String(gen)}, seed ${FIXTURE_SEED}.`,
     "-- Generated output only: never hand-edit, never add real data.",
     "-- Regenerate with: pnpm migrations:regen",
   ];
@@ -436,4 +602,25 @@ export function generateFixtureSql(): string {
  */
 export function plaintextRecord(): { generator: number; seed: number; decryptable: boolean } {
   return { generator: FIXTURE_GENERATOR_VERSION, seed: FIXTURE_SEED, decryptable: false };
+}
+
+/**
+ * R-1 harness-only 2FA seeder (A3 section 7.1): inserts one enabled provider
+ * row for a harness user. This is the ONLY sanctioned way to create provider
+ * rows outside product code, and it lives in the test tree precisely so no
+ * deployed build can import it — the secret-inventory lint fails CI if
+ * anything under apps/server/src references this helper or test/migrations.
+ */
+export async function seedTwoFactorForTest(
+  db: D1Database,
+  userId: string,
+  type = 0,
+): Promise<void> {
+  const rand = prng(FIXTURE_SEED ^ 0x2fa);
+  await db
+    .prepare(
+      "INSERT INTO twofactor (user_id, type, enabled, data, kek_kid, last_used, updated_at) VALUES (?1, ?2, 1, ?3, ?4, NULL, ?5);",
+    )
+    .bind(userId, type, opaqueText(rand, "mfa"), hexBytes(rand, 8), FIXTURE_BASE_US)
+    .run();
 }

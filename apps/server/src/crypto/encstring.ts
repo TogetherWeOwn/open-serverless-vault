@@ -80,8 +80,8 @@ function splitHeader(value: string): SplitHeader | null {
  * `cipher.key`, attachment `akey`, `sends.akey`.
  *
  * Accepts `2.` only: three pipe-separated parts of canonical standard
- * base64 with IV = 16 bytes, MAC = 32 bytes, ciphertext ≥ 16 bytes and a
- * multiple of 16. Type `7.` stays rejected until V2 lands (A3 §10.5);
+ * base64 in client wire order `iv|ct|mac`, with IV = 16 bytes, MAC = 32
+ * bytes, ciphertext ≥ 16 bytes and a multiple of 16. Type `7.` stays rejected until V2 lands (A3 §10.5);
  * admitting it is a lab-owned change (T-4), never a silent widening here.
  */
 export function validateSymmetricEncString(value: unknown): boolean {
@@ -90,12 +90,12 @@ export function validateSymmetricEncString(value: unknown): boolean {
   if (header === null || header.typeNum !== 2) return false;
   const parts = header.rest.split("|");
   if (parts.length !== 3) return false;
-  const [ivText, macText, ctText] = parts;
-  if (ivText === undefined || macText === undefined || ctText === undefined) return false;
+  const [ivText, ctText, macText] = parts;
+  if (ivText === undefined || ctText === undefined || macText === undefined) return false;
   const iv = decodeCanonicalBase64(ivText);
-  const mac = decodeCanonicalBase64(macText);
   const ct = decodeCanonicalBase64(ctText);
-  if (iv === null || mac === null || ct === null) return false;
+  const mac = decodeCanonicalBase64(macText);
+  if (iv === null || ct === null || mac === null) return false;
   return iv.length === 16 && mac.length === 32 && ct.length >= 16 && ct.length % 16 === 0;
 }
 

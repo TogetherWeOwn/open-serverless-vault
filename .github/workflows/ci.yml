@@ -234,6 +234,19 @@ jobs:
       - run: node --test scripts/check-arch.test.mjs
       - run: pnpm --filter @osv/server exec vitest run test/route-inventory.test.ts
 
+  secret-inventory:
+    # Secret storage inventory (AN-OTP-HASH-01 completeness + entropy,
+    # the AN-ZK re-run, and the R-1 harness-only 2FA-seeding boundary):
+    # every server-verified secret column carries its storage class.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: node scripts/check-secret-inventory.mjs
+      - run: node --test scripts/check-secret-inventory.test.mjs
+
   deploy-plan:
     # Deploy tooling: the script's own suite (validators, rollback gate, the
     # SI-02 canary rehearsal against a stub wrangler) plus a real-wrangler

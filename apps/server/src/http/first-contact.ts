@@ -139,15 +139,21 @@ function internalError(): Response {
  * (no URL, headers or body) — so a fail-closed 500 on a POST-only path
  * (first-admin setup) is diagnosable without leaking the code or passphrase.
  * Thrown errors here come from bindings, D1 and WebCrypto, which carry no
- * request secrets in their messages. */
+ * request secrets in their messages. The logging block is guarded so it can
+ * never throw: the 500 shape below holds even for exotic error objects
+ * (throwing `name`/`message` getters) or a failing `console.error`. */
 export function onErrorHandler(err: unknown, _c: Context<GuardedEnv>): Response {
-  if (err instanceof Error) {
-    console.error(`request failed: ${err.name}: ${err.message}`.slice(0, 500));
-    if (err.stack) {
-      console.error(err.stack.split("\n").slice(0, 4).join("\n").slice(0, 1000));
+  try {
+    if (err instanceof Error) {
+      console.error(`request failed: ${err.name}: ${err.message}`.slice(0, 500));
+      if (err.stack) {
+        console.error(err.stack.split("\n").slice(0, 4).join("\n").slice(0, 1000));
+      }
+    } else {
+      console.error("request failed with non-error throw");
     }
-  } else {
-    console.error("request failed with non-error throw");
+  } catch {
+    // Logging must never break the fail-closed shape; fall through to it.
   }
   return internalError();
 }

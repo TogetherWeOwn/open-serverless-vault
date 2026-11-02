@@ -689,4 +689,21 @@ describe("error handler diagnostics", () => {
       errSpy.mockRestore();
     }
   });
+
+  it("keeps the 500 shape when error getters throw", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const evil = new Error("unreachable");
+      Object.defineProperty(evil, "name", {
+        get() {
+          throw new Error("getter boom");
+        },
+      });
+      const res = onErrorHandler(evil, {} as unknown as Parameters<typeof onErrorHandler>[1]);
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "internal" });
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });

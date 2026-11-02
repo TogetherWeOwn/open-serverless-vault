@@ -10,8 +10,10 @@
   "limits": { "cpu_ms": 10000 },
   // Workers Logs: persist console output and request errors so a fail-closed
   // 500 (for example first-admin setup) is diagnosable from the dashboard or
-  // `wrangler tail` on the verification deploy.
-  "observability": { "enabled": true },
+  // `wrangler tail` on the verification deploy. Query strings are redacted
+  // from persisted URLs so a credential ever placed in a query is not kept
+  // in Cloudflare logs beyond the app's control.
+  "observability": { "enabled": true, "redact_query_string": true },
   // Client first-contact settings (R2 §F). The contract runner overrides
   // these per profile with `--var`; remote deploys override DOMAIN with
   // --set-domain ORIGIN (DOMAIN env equivalent; deploy.yml `domain` input).

@@ -660,6 +660,27 @@ function overlayConfig(appDir, setRatelimit, domainOverride = null) {
  * pins its id into the overlay — never into the repo file. Local targets
  * skip this entirely (Miniflare owns its state).
  */
+/**
+ * Pull the new database id out of `wrangler d1 create` stdout. The pinned
+ * wrangler (4.156.0) has no `--json` flag on `create`: it prints
+ * human-readable text plus a config snippet embedding `database_id` (JSON for
+ * jsonc configs). So: whole-output JSON first, then a `database_id`/`uuid`
+ * key match against the text. Returns null when nothing parses.
+ */
+export function extractD1Id(stdout) {
+  const text = String(stdout ?? "");
+  try {
+    const parsed = JSON.parse(text);
+    const id = parsed?.database_id ?? parsed?.uuid ?? parsed?.d1_id ?? parsed?.id;
+    if (typeof id === "string" && id) return id;
+  } catch {
+    // Not whole-output JSON: fall through to text parsing.
+  }
+  const keyed = /["']?(?:database_id|uuid|d1_id)["']?\s*[:=]\s*["']?([^"'\s,;}]{8,})/.exec(text);
+  if (keyed) return keyed[1].replace(/["'\s.,;]+$/g, "");
+  return null;
+}
+
 export function ensureD1(ctx) {
   if (ctx.target !== "remote") return null;
   const { config } = loadWranglerConfig(ctx.appDir, ctx.configPath);
@@ -687,23 +708,38 @@ export function ensureD1(ctx) {
     out(`  D1 ${name} exists: reusing ${id}`);
     return id;
   }
-  const created = runWrangler(
-    ctx.wrangler,
-    ["--config", ctx.configPath, "d1", "create", name, "--json"],
-    {
-      cwd: ctx.appDir,
-      timeoutMs: 120000,
-    },
-  );
+  // `d1 create` has no `--json` flag (pinned wrangler 4.156.0: only `d1 list`
+  // supports it), so it prints human-readable text plus a config snippet that
+  // embeds the new `database_id`. Parse the id out of the text.
+  const created = runWrangler(ctx.wrangler, ["--config", ctx.configPath, "d1", "create", name], {
+    cwd: ctx.appDir,
+    timeoutMs: 120000,
+  });
   if (created.status !== 0) {
     throw new DeployError("D201", `d1 create ${name} failed: ${excerpt(created.stderr)}`);
   }
-  let uuid = null;
-  try {
-    const parsed = JSON.parse(created.stdout);
-    uuid = parsed?.uuid ?? parsed?.d1_id ?? parsed?.id ?? null;
-  } catch {
-    uuid = null;
+  let uuid = extractD1Id(created.stdout);
+  if (!uuid) {
+    // The create output shape is wrangler-version-dependent: fall back to
+    // listing by name rather than failing the run on unparseable text.
+    const relisted = runWrangler(
+      ctx.wrangler,
+      ["--config", ctx.configPath, "d1", "list", "--json"],
+      {
+        cwd: ctx.appDir,
+      },
+    );
+    if (relisted.status === 0) {
+      try {
+        const dbs = JSON.parse(relisted.stdout);
+        uuid =
+          (Array.isArray(dbs) ? dbs : []).find((d) => d?.name === name)?.uuid ??
+          (Array.isArray(dbs) ? dbs : []).find((d) => d?.name === name)?.id ??
+          null;
+      } catch {
+        uuid = null;
+      }
+    }
   }
   if (!uuid) throw new DeployError("D201", `d1 create ${name} returned no database id`);
   entry.database_id = uuid;

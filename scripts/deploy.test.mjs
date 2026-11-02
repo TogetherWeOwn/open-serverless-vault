@@ -30,6 +30,7 @@ import {
   ensureD1,
   excerpt,
   extractBookmark,
+  extractD1Id,
   generateRoot,
   generateSetupToken,
   groupToken,
@@ -362,18 +363,37 @@ function makeFixture() {
  * makes `secret put` echo the piped value back — the adversarial case that
  * proves output scrubbing (SI-02 canary).
  */
-function makeStub(dir, { echoSecrets = false, failSecretPut = false } = {}) {
+function makeStub(
+  dir,
+  {
+    echoSecrets = false,
+    failSecretPut = false,
+    d1CreateNoId = false,
+    d1RelistFindsDb = false,
+  } = {},
+) {
   const path = join(dir, "wrangler-stub.mjs");
   const putLine = failSecretPut
     ? 'code = 1; out = "auth error";'
     : echoSecrets
       ? 'out = "created " + name + " with: " + stdin;'
       : 'out = "created secret " + name;';
+  // Marker the create handler drops so a later `d1 list` can observe the new
+  // database — models the real account state for the relist-fallback test.
+  const d1Marker = JSON.stringify(join(dir, ".d1created"));
+  // Pinned wrangler 4.156.0 `d1 create` has no `--json` flag: it prints
+  // human-readable text plus a config snippet embedding `database_id`.
+  const d1CreateLine = d1CreateNoId
+    ? `else if (has("d1", "create")) { out = "Created your new D1 database."; writeFileSync(${d1Marker}, "1"); }`
+    : `else if (has("d1", "create")) { out = "Created your new D1 database.\\n\\"database_id\\": \\"stub-uuid-1\\""; writeFileSync(${d1Marker}, "1"); }`;
+  const d1ListLine = d1RelistFindsDb
+    ? `else if (has("d1", "list")) out = existsSync(${d1Marker}) ? '[{"uuid":"stub-uuid-2","name":"osv-server-db"}]' : '[{"uuid":"stub-uuid-9","name":"other-db"}]';`
+    : 'else if (has("d1", "list")) out = \'[{"uuid":"stub-uuid-9","name":"other-db"}]\';';
   writeFileSync(
     path,
     [
       "#!/usr/bin/env node",
-      'import { readFileSync } from "node:fs";',
+      'import { existsSync, readFileSync, writeFileSync } from "node:fs";',
       "const args = process.argv.slice(2);",
       "const has = (...words) => words.every((w) => args.includes(w));",
       'let out = "", code = 0;',
@@ -384,8 +404,8 @@ function makeStub(dir, { echoSecrets = false, failSecretPut = false } = {}) {
       '  const stdin = readFileSync(0, "utf8").trim();',
       `  ${putLine}`,
       "}",
-      'else if (has("d1", "list")) out = \'[{"uuid":"stub-uuid-9","name":"other-db"}]\';',
-      'else if (has("d1", "create")) out = \'{"uuid":"stub-uuid-1","name":"created-db"}\';',
+      d1ListLine,
+      d1CreateLine,
       'else if (has("d1", "execute")) out = \'[{"results":[{"schema_version":1}]}]\';',
       'else if (has("time-travel", "info")) out = \'{"bookmark":"stub-bookmark-1"}\';',
       'else if (has("d1", "migrations", "apply")) out = "applied";',
@@ -974,6 +994,56 @@ describe("D1 provisioning (step 2, remote only)", () => {
   it("loads the expected release version from the server source", () => {
     assert.match(loadExpectedVersion(REAL_APP), /^\d+\.\d+\.\d+$/);
     assert.equal(loadExpectedVersion("/nonexistent-dir"), null);
+  });
+  it("extracts the database id from every known create output shape", () => {
+    // Pinned wrangler 4.156.0: human-readable text plus a config snippet.
+    assert.equal(
+      extractD1Id(
+        "✅ Successfully created DB 'osv-server-db'\nCreated your new D1 database.\n" +
+          '{\n  "d1_databases": [\n    {\n      "binding": "DB",\n' +
+          '      "database_name": "osv-server-db",\n      "database_id": "abc12345-uuid"\n    }\n  ]\n}',
+      ),
+      "abc12345-uuid",
+    );
+    // Whole-output JSON (other wrangler versions and older stubs).
+    assert.equal(extractD1Id('{"uuid":"stub-uuid-1","name":"created-db"}'), "stub-uuid-1");
+    assert.equal(extractD1Id('{"database_id":"abc12345-uuid"}'), "abc12345-uuid");
+    // No id anywhere: null, so the caller falls back to the relist.
+    assert.equal(extractD1Id("Created your new D1 database."), null);
+    assert.equal(extractD1Id(""), null);
+  });
+  it("falls back to d1 list when create output carries no id", () => {
+    const fixture = makeFixture();
+    try {
+      const stub = makeStub(fixture, { d1CreateNoId: true, d1RelistFindsDb: true });
+      const ctx = {
+        wrangler: stub,
+        appDir: fixture,
+        target: "remote",
+        configPath: join(fixture, "wrangler.jsonc"),
+      };
+      const id = ensureD1(ctx);
+      assert.equal(id, "stub-uuid-2");
+      const overlay = JSON.parse(readFileSync(ctx.configPath, "utf8"));
+      assert.equal(overlay.d1_databases[0].database_id, "stub-uuid-2");
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+  it("fails D201 when neither create output nor the relist carries an id", () => {
+    const fixture = makeFixture();
+    try {
+      const stub = makeStub(fixture, { d1CreateNoId: true });
+      const ctx = {
+        wrangler: stub,
+        appDir: fixture,
+        target: "remote",
+        configPath: join(fixture, "wrangler.jsonc"),
+      };
+      assert.throws(() => ensureD1(ctx), /D201/);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
   });
 });
 

@@ -14,7 +14,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { clearFallbackLimits } from "../src/http/admission";
-import { isApiUnknownRoute } from "../src/http/first-contact";
+import { isApiUnknownRoute, onErrorHandler } from "../src/http/first-contact";
 import { isCanonicalPath, rewriteRequestTarget } from "../src/http/normalize";
 import worker from "../src/index";
 import {
@@ -651,5 +651,42 @@ describe("edge rewrite (OSV-CONFIG-004)", () => {
     // And the prefixed route itself still serves under the subpath.
     const ok = await edgeFetch(`${ORIGIN}/vw/api/config`, undefined, db, vars);
     expect(ok.status).toBe(200);
+  });
+});
+
+describe("error handler diagnostics", () => {
+  it("keeps the 500 internal shape and logs a secret-free summary", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // The context carries a planted marker: the log must never repeat it.
+      const marker = "marker-passphrase-AAAA1111BBBB2222";
+      const c = { req: { header: () => marker, url: `https://x.test/?q=${marker}` } };
+      const res = onErrorHandler(
+        new Error("D1_ERROR: no such table: admin_audit"),
+        c as unknown as Parameters<typeof onErrorHandler>[1],
+      );
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "internal" });
+      const logged = errSpy.mock.calls.map((args) => String(args[0])).join("\n");
+      expect(logged).toContain("D1_ERROR");
+      expect(logged).not.toContain(marker);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("logs non-error throws without throwing itself", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = onErrorHandler(
+        "string throw",
+        {} as unknown as Parameters<typeof onErrorHandler>[1],
+      );
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "internal" });
+      expect(errSpy).toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });

@@ -732,7 +732,10 @@ export function ensureD1(ctx) {
     if (relisted.status === 0) {
       try {
         const dbs = JSON.parse(relisted.stdout);
-        uuid = (Array.isArray(dbs) ? dbs : []).find((d) => d?.name === name)?.uuid ?? null;
+        uuid =
+          (Array.isArray(dbs) ? dbs : []).find((d) => d?.name === name)?.uuid ??
+          (Array.isArray(dbs) ? dbs : []).find((d) => d?.name === name)?.id ??
+          null;
       } catch {
         uuid = null;
       }

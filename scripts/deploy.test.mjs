@@ -370,6 +370,7 @@ function makeStub(
     failSecretPut = false,
     d1CreateNoId = false,
     d1RelistFindsDb = false,
+    d1RelistIdField = false,
   } = {},
 ) {
   const path = join(dir, "wrangler-stub.mjs");
@@ -386,8 +387,11 @@ function makeStub(
   const d1CreateLine = d1CreateNoId
     ? `else if (has("d1", "create")) { out = "Created your new D1 database."; writeFileSync(${d1Marker}, "1"); }`
     : `else if (has("d1", "create")) { out = "Created your new D1 database.\\n\\"database_id\\": \\"stub-uuid-1\\""; writeFileSync(${d1Marker}, "1"); }`;
+  const d1RelistHit = d1RelistIdField
+    ? '[{"id":"stub-id-3","name":"osv-server-db"}]'
+    : '[{"uuid":"stub-uuid-2","name":"osv-server-db"}]';
   const d1ListLine = d1RelistFindsDb
-    ? `else if (has("d1", "list")) out = existsSync(${d1Marker}) ? '[{"uuid":"stub-uuid-2","name":"osv-server-db"}]' : '[{"uuid":"stub-uuid-9","name":"other-db"}]';`
+    ? `else if (has("d1", "list")) out = existsSync(${d1Marker}) ? '${d1RelistHit}' : '[{"uuid":"stub-uuid-9","name":"other-db"}]';`
     : 'else if (has("d1", "list")) out = \'[{"uuid":"stub-uuid-9","name":"other-db"}]\';';
   writeFileSync(
     path,
@@ -1026,6 +1030,28 @@ describe("D1 provisioning (step 2, remote only)", () => {
       assert.equal(id, "stub-uuid-2");
       const overlay = JSON.parse(readFileSync(ctx.configPath, "utf8"));
       assert.equal(overlay.d1_databases[0].database_id, "stub-uuid-2");
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+  it("relist fallback accepts databases with an id field instead of uuid", () => {
+    const fixture = makeFixture();
+    try {
+      const stub = makeStub(fixture, {
+        d1CreateNoId: true,
+        d1RelistFindsDb: true,
+        d1RelistIdField: true,
+      });
+      const ctx = {
+        wrangler: stub,
+        appDir: fixture,
+        target: "remote",
+        configPath: join(fixture, "wrangler.jsonc"),
+      };
+      const id = ensureD1(ctx);
+      assert.equal(id, "stub-id-3");
+      const overlay = JSON.parse(readFileSync(ctx.configPath, "utf8"));
+      assert.equal(overlay.d1_databases[0].database_id, "stub-id-3");
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }

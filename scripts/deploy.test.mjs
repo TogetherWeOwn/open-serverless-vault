@@ -1234,6 +1234,46 @@ describe("first-deploy Worker creation (step 3, remote only)", () => {
       rmSync(fixture, { recursive: true, force: true });
     }
   });
+  it("create deploys on a surviving older schema and says migrations follow", () => {
+    const fixture = makeFixture();
+    try {
+      const configPath = join(fixture, "wrangler.jsonc");
+      writeFileSync(
+        configPath,
+        readFileSync(configPath, "utf8").replace(
+          "http://localhost:8787",
+          "https://osv-test.invalid",
+        ),
+      );
+      // Worker deleted but the database survived at an older schema: the
+      // gate passes (no D402), the create deploy fires so secrets can be
+      // listed, and the log says step 5 migrates before step 6 redeploys
+      // instead of claiming only a fresh database gets this far.
+      const stub = makeStub(fixture, { secretListMissingWorker: true });
+      const result = runDeploy(
+        fixture,
+        stub,
+        [
+          "--target",
+          "remote",
+          "--health-retries",
+          "1",
+          "--set-ratelimit",
+          "RL_GLOBAL=731001",
+          "--set-ratelimit",
+          "RL_CLIENT=731002",
+        ],
+        { ADMIN_SETUP_TOKEN: CANARY_TOKEN },
+      );
+      const output = `${result.stdout}\n${result.stderr}`;
+      assert.doesNotMatch(output, /D402/, output);
+      assert.match(output, /surviving schema \d+ -> \d+/, output);
+      assert.ok(existsSync(join(fixture, ".deploycreated")), "create deploy fired");
+      assertNoLeak(fixture, output, [CANARY_TOKEN]);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
   it("records deployed-unhealthy when a later step fails after the create deploy", () => {
     const fixture = makeFixture();
     try {

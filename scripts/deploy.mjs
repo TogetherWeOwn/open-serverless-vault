@@ -891,11 +891,19 @@ export function stepSecrets(ctx) {
       // imply a fresh database — ensureD1 reuses a surviving database by
       // name — so run the read-only schema gate first: a newer remote
       // schema throws D402 here with nothing published and no secret
-      // touched. Only a fresh database (no tables) reaches the create
-      // deploy below. The Worker serves without secrets until step 6
-      // redeploys it with secrets in place; the admin and auth routes answer
-      // fail-closed while the secrets they need are absent.
-      checkRemoteSchemaGate(ctx);
+      // touched. A surviving database at or below this release's schema
+      // also reaches the create deploy below: step 5 migrates it and step
+      // 6 redeploys, and a later failure is recorded as deployed-unhealthy
+      // so the rollback baseline matches what is serving. The Worker serves
+      // without secrets until step 6 redeploys it with secrets in place;
+      // the admin and auth routes answer fail-closed while the secrets
+      // they need are absent.
+      const gate = checkRemoteSchemaGate(ctx);
+      if (!gate.fresh) {
+        out(
+          `  surviving schema ${gate.remoteVersion ?? 0} -> ${gate.expected}: create deploy runs before step 5 migrates; step 6 redeploys…`,
+        );
+      }
       out("  Worker absent: deploying once to create it, then retrying the list…");
       const created = runWrangler(ctx.wrangler, wranglerArgs(ctx, "deploy"), {
         cwd: ctx.appDir,

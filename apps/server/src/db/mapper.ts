@@ -9,7 +9,7 @@
  *
  *   401 (stamp predicate false, pattern 7)
  *     → 503 (backup write freeze active and the batch is freeze-guarded)
- *     → 403/404/409 (permission, pattern 1)
+ *     → 404/409/400 (permission, pattern 1)
  *     → 400 (optimistic concurrency, pattern 2)
  *
  * The re-read evaluates the guards in that order and returns at the first
@@ -24,14 +24,15 @@ import { stampExistsSql, stampParams } from "./guards";
 /**
  * Status for an authorization-guard (pattern 1 permission) failure.
  *
- * **One table entry (m1-spec §3.5).** R2 D-1 — whether a guard-level
- * authorization failure returns 401 (logging the client out) or 403/404 —
- * stays open until M2; A2 and the owner decide it there.
- * Either answer is a one-line change to this constant.
+ * **One table entry (m1-spec §3.5, answered by AZ-D14).** A visible-but-
+ * forbidden denial returns this status (400); an invisible one returns 404
+ * via the `missing` position above; never 403. The owner's D-1 answer landed
+ * here as the working value and T-1 owns any future flip: either answer
+ * stays a one-line change to this constant.
  */
-export const AUTHORIZATION_GUARD_STATUS = 403 as const;
+export const AUTHORIZATION_GUARD_STATUS = 400 as const;
 
-export type GuardFailureStatus = 401 | 503 | 403 | 404 | 409 | 400;
+export type GuardFailureStatus = 401 | 503 | 404 | 409 | 400;
 
 /**
  * What the primary re-read found. `target` is the permission re-read for the
@@ -40,6 +41,12 @@ export type GuardFailureStatus = 401 | 503 | 403 | 404 | 409 | 400;
  * `forbidden` when it is visible but the role is too low, `conflict` when the
  * write itself conflicts (e.g. a uniqueness clash). `stale` is the pattern 2
  * optimistic-concurrency mismatch.
+ *
+ * Personal routes (owner-equals-caller) must derive `target` from
+ * `decidePersonalOwner`/`decideAccountSelf` as `missing` for foreign or
+ * absent rows — never `forbidden`: personal rows are visible only to their
+ * owner, so a foreign row reported as `forbidden` would turn the 400/404
+ * table entry into a cross-user distinguisher.
  */
 export interface GuardReread {
   stampOk: boolean;
@@ -49,7 +56,7 @@ export interface GuardReread {
 }
 
 /**
- * Pure precedence mapping. Order: 401 → 503 → 403/404/409 → 400. The `ok`
+ * Pure precedence mapping. Order: 401 → 503 → 404/409 → 400. The `ok`
  * fallthrough (every guard holds on re-read, e.g. the row vanished between
  * the write and the re-read) returns 400 so the client resyncs and retries
  * instead of spinning on a guard that no longer fails.

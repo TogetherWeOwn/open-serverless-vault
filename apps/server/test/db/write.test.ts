@@ -6,8 +6,9 @@
  * stamp abort guard (A1 §1.3 CI rule); org-scoped builders refuse to build
  * until the A2 predicates exist. Behavioural: the ADR-003 §3.1 monotonic
  * rule and the guard-failure re-read mapper precedence
- * 401 → 503 → 403/404/409 → 400. Full R6 probe ports (P6–P12 with race
- * statistics) live in `probes-p6-p12.test.ts`.
+ * 401 → 503 → 404/409 → 400 (AZ-D14: the forbidden position is 400, never
+ * 403). Full R6 probe ports (P6–P12 with race statistics) live in
+ * `probes-p6-p12.test.ts`.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -325,7 +326,7 @@ describe("revision bump monotonic rule (ADR-003 §3.1)", () => {
 });
 
 describe("guard-failure re-read mapper", () => {
-  it("applies the 401 → 503 → 403/404/409 → 400 precedence", () => {
+  it("applies the 401 → 503 → 404/409 → 400 precedence", () => {
     const base = { stampOk: true, freezeActive: false, target: "ok" as const, stale: false };
     // Precedence: each earlier failure wins over every later one.
     expect(
@@ -351,7 +352,7 @@ describe("guard-failure re-read mapper", () => {
   });
 
   it("takes the authorization-guard status from one table entry", () => {
-    expect(AUTHORIZATION_GUARD_STATUS).toBe(403);
+    expect(AUTHORIZATION_GUARD_STATUS).toBe(400);
     expect(
       mapGuardFailureToStatus({
         stampOk: true,

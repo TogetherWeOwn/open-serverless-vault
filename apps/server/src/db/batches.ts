@@ -14,6 +14,7 @@
  * 2FA-remember) travel as `Uint8Array`, matching the STRICT schema.
  */
 
+import { personalOwnerParams, personalOwnerSql } from "../policy/personal";
 import {
   assertSafeIdentifier,
   type BatchPart,
@@ -474,6 +475,80 @@ export function buildOrgScopedBatch(input: OrgScopedBatchInput): BuiltBatch {
   return sealBatch(input.guard, [
     stampAbortGuardPart(input.guard),
     policyAbortGuardPart(hook(input.action)),
+    ...input.parts,
+    revisionBumpPart(input.bump ?? { kind: "ids", userIds: [input.guard.userId] }, input.nowMs),
+  ]);
+}
+
+export interface PersonalTarget {
+  /** Table holding the row (e.g. `folders`). */
+  table: string;
+  /** Row id column (default `id`). */
+  idColumn?: string;
+  /** The row's id. */
+  rowId: unknown;
+  /** Owner column holding the row's user id (default `user_id`). */
+  ownerColumn?: string;
+}
+
+export interface PersonalBatchInput {
+  /** Required: the batch refuses to exist without it. */
+  guard: StampContext;
+  /**
+   * Row owner. Must equal the guard subject: a guard for A cannot
+   * authorize writes to B's rows (same rationale as the conditional flip).
+   */
+  ownerUserId: string;
+  /** The row the owner check runs against. */
+  target: PersonalTarget;
+  /** Caller writes, each with its own `?1`-based binds. */
+  parts: BatchPart[];
+  /** Whom to bump; defaults to the guard subject (M1 personal scope). */
+  bump?: BumpTargets;
+  nowMs: number;
+}
+
+/**
+ * Owner-equals-caller abort guard for one personal row (pattern 1, A2 §4.8):
+ * the batch aborts unless the named row is owned by `ownerUserId`. The
+ * embedded fragment is {@link personalOwnerSql} — the same definition the
+ * point check compiles from — so the batch guard and the handler's point
+ * check cannot disagree (A2 AZ-D2/AZ-R6).
+ */
+export function personalOwnerAbortGuardPart(
+  ownerUserId: string,
+  target: PersonalTarget,
+): BatchPart {
+  assertSafeIdentifier(target.table, "personal table");
+  const idColumn = target.idColumn ?? "id";
+  const ownerColumn = target.ownerColumn ?? "user_id";
+  assertSafeIdentifier(idColumn, "personal id column");
+  assertSafeIdentifier(ownerColumn, "personal owner column");
+  return {
+    // EXISTS is boolean by construction: no COALESCE wrapper needed, unlike
+    // the nullable scalar subquery in policyAbortGuardPart.
+    sql: `INSERT INTO abort_guard SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ${target.table} WHERE ${idColumn} = ?2 AND ${personalOwnerSql(ownerColumn)});`,
+    params: [...personalOwnerParams(ownerUserId), target.rowId],
+  };
+}
+
+/**
+ * Personal batch: stamp abort guard, owner abort guard (pattern 1, same
+ * definition as the point check), caller writes, bump. The owner abort guard
+ * above is the enforcement point: a missing or foreign row rolls the whole
+ * batch back even if a caller write omits its owner-scoped `WHERE`. Caller
+ * writes in `parts` still carry their own owner-scoped `WHERE`s composed with
+ * {@link personalOwnerSql} as defense-in-depth (narrowing the write, never
+ * widening it) — the fragment reserves `?1` for the owner, so the owner bind
+ * comes first. Refuses to build when the owner and the guard subject differ.
+ */
+export function buildPersonalBatch(input: PersonalBatchInput): BuiltBatch {
+  if (input.ownerUserId !== input.guard.userId) {
+    throw new Error("db/write: personal batch owner must equal the guard subject");
+  }
+  return sealBatch(input.guard, [
+    stampAbortGuardPart(input.guard),
+    personalOwnerAbortGuardPart(input.ownerUserId, input.target),
     ...input.parts,
     revisionBumpPart(input.bump ?? { kind: "ids", userIds: [input.guard.userId] }, input.nowMs),
   ]);

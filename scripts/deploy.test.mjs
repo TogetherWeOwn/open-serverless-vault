@@ -34,6 +34,7 @@ import {
   generateRoot,
   generateSetupToken,
   groupToken,
+  isWorkerNotFound,
   loadExpectedVersion,
   loadPrefix,
   loadPublishedSamples,
@@ -371,6 +372,8 @@ function makeStub(
     d1CreateNoId = false,
     d1RelistFindsDb = false,
     d1RelistIdField = false,
+    secretListMissingWorker = false,
+    secretListAuthError = false,
   } = {},
 ) {
   const path = join(dir, "wrangler-stub.mjs");
@@ -393,6 +396,18 @@ function makeStub(
   const d1ListLine = d1RelistFindsDb
     ? `else if (has("d1", "list")) out = existsSync(${d1Marker}) ? '${d1RelistHit}' : '[{"uuid":"stub-uuid-9","name":"other-db"}]';`
     : 'else if (has("d1", "list")) out = \'[{"uuid":"stub-uuid-9","name":"other-db"}]\';';
+  // First-deploy ordering: the first `secret list` on a fresh account fails
+  // because the Worker does not exist yet; later lists succeed. Marker-gated
+  // like the D1 create marker so a retry observes the created Worker.
+  const secretListMarker = JSON.stringify(join(dir, ".secretlisted"));
+  const secretListLine = secretListAuthError
+    ? 'else if (has("secret", "list")) { code = 1; out = "Authentication error"; }'
+    : secretListMissingWorker
+      ? `else if (has("secret", "list")) { if (!existsSync(${secretListMarker})) { writeFileSync(${secretListMarker}, "1"); code = 1; out = "Worker \\"osv-server\\" not found. If this is a new Worker, run \`wrangler deploy\` first to create it."; } else { out = '[{"name":"OTHER_SECRET"}]'; } }`
+      : 'else if (has("secret", "list")) out = \'[{"name":"OTHER_SECRET"}]\';';
+  // Marker a real (non-dry-run) deploy ran — proves the step-3 create deploy
+  // fires on Worker-not-found and never fires on auth failures.
+  const deployMarker = JSON.stringify(join(dir, ".deploycreated"));
   writeFileSync(
     path,
     [
@@ -402,7 +417,7 @@ function makeStub(
       "const has = (...words) => words.every((w) => args.includes(w));",
       'let out = "", code = 0;',
       'if (args.includes("--version")) out = "4.156.0";',
-      'else if (has("secret", "list")) out = \'[{"name":"OTHER_SECRET"}]\';',
+      secretListLine,
       'else if (has("secret", "put")) {',
       '  const name = args[args.indexOf("put") + 1];',
       '  const stdin = readFileSync(0, "utf8").trim();',
@@ -414,7 +429,7 @@ function makeStub(
       'else if (has("time-travel", "info")) out = \'{"bookmark":"stub-bookmark-1"}\';',
       'else if (has("d1", "migrations", "apply")) out = "applied";',
       'else if (args.includes("deploy") && args.includes("--dry-run")) out = "dry-run ok";',
-      'else if (args.includes("deploy")) out = "Deployed to https://osv-test.invalid";',
+      `else if (args.includes("deploy")) { writeFileSync(${deployMarker}, "1"); out = "Deployed to https://osv-test.invalid"; }`,
       'else if (args.includes("whoami")) out = \'{"account_id":"stub"}\';',
       'else if (has("workflows", "trigger")) out = \'{"id":"stub-instance"}\';',
       'else if (args.includes("rollback")) out = "rolled back";',
@@ -1067,6 +1082,103 @@ describe("D1 provisioning (step 2, remote only)", () => {
         configPath: join(fixture, "wrangler.jsonc"),
       };
       assert.throws(() => ensureD1(ctx), /D201/);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("first-deploy Worker creation (step 3, remote only)", () => {
+  it("matches wrangler's Worker-not-found phrasing and nothing else", () => {
+    // The exact failure from a fresh-account run: secret operations require
+    // the Worker to exist.
+    assert.equal(
+      isWorkerNotFound({
+        stdout: "",
+        stderr:
+          'Worker "osv-server" not found. If this is a new Worker, run `wrangler deploy` first to create it.',
+      }),
+      true,
+    );
+    assert.equal(isWorkerNotFound({ stdout: 'Worker "x" not found', stderr: "" }), true);
+    assert.equal(isWorkerNotFound({ stdout: "", stderr: "Authentication error" }), false);
+    assert.equal(
+      isWorkerNotFound({ stdout: "", stderr: "A request to the Cloudflare API failed" }),
+      false,
+    );
+    assert.equal(isWorkerNotFound({ stdout: "", stderr: "" }), false);
+  });
+  it("deploys once to create the Worker, then completes secrets", () => {
+    const fixture = makeFixture();
+    try {
+      const configPath = join(fixture, "wrangler.jsonc");
+      writeFileSync(
+        configPath,
+        readFileSync(configPath, "utf8").replace(
+          "http://localhost:8787",
+          "https://osv-test.invalid",
+        ),
+      );
+      const stub = makeStub(fixture, { secretListMissingWorker: true });
+      const result = runDeploy(
+        fixture,
+        stub,
+        [
+          "--target",
+          "remote",
+          "--health-retries",
+          "1",
+          "--set-ratelimit",
+          "RL_GLOBAL=731001",
+          "--set-ratelimit",
+          "RL_CLIENT=731002",
+        ],
+        { ADMIN_SETUP_TOKEN: CANARY_TOKEN },
+      );
+      const output = `${result.stdout}\n${result.stderr}`;
+      // The retry path ran (no D301), the create deploy fired, and the run
+      // continued all the way to the health check (no server behind the
+      // stub, so D701 — same terminal state as the existing rehearsal).
+      assert.match(output, /deploying once to create it/, output);
+      assert.doesNotMatch(output, /D301/, output);
+      assert.ok(existsSync(join(fixture, ".deploycreated")), "step 3 ran a create deploy");
+      assert.match(output, /D701/, output);
+      assertNoLeak(fixture, output, [CANARY_TOKEN]);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+  it("still fails D301 without deploying on auth failures", () => {
+    const fixture = makeFixture();
+    try {
+      const configPath = join(fixture, "wrangler.jsonc");
+      writeFileSync(
+        configPath,
+        readFileSync(configPath, "utf8").replace(
+          "http://localhost:8787",
+          "https://osv-test.invalid",
+        ),
+      );
+      const stub = makeStub(fixture, { secretListAuthError: true });
+      const result = runDeploy(
+        fixture,
+        stub,
+        [
+          "--target",
+          "remote",
+          "--health-retries",
+          "1",
+          "--set-ratelimit",
+          "RL_GLOBAL=731001",
+          "--set-ratelimit",
+          "RL_CLIENT=731002",
+        ],
+        { ADMIN_SETUP_TOKEN: CANARY_TOKEN },
+      );
+      const output = `${result.stdout}\n${result.stderr}`;
+      assert.notEqual(result.status, 0, output);
+      assert.match(output, /D301/, output);
+      assert.ok(!existsSync(join(fixture, ".deploycreated")), "no create deploy on auth failures");
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }

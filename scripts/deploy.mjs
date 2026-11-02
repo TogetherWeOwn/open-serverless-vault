@@ -152,7 +152,7 @@ export const DCODES = {
   D301: {
     step: 3,
     title: "wrangler secret list failed",
-    fix: "Check authentication and token scopes (secret read), then re-run; nothing was changed.",
+    fix: "Check authentication and token scopes (secret read), then re-run. On a first deploy the script creates the Worker and retries the list; if that create deploy failed, fix the deploy error above and re-run.",
   },
   D302: {
     step: 3,
@@ -864,6 +864,16 @@ function secretNames(output) {
     .filter((l) => l !== "" && !/name|secret|─|═|│|\+|^\[/i.test(l));
 }
 
+/**
+ * First-deploy signal: `wrangler secret list` fails because the Worker does
+ * not exist yet. Matched narrowly on wrangler's Worker-not-found phrasing so
+ * auth and scope failures still surface as D301 without side effects.
+ */
+export function isWorkerNotFound(result) {
+  const text = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
+  return /worker\s+"[^"]*"\s+not found/i.test(text) || /new worker.*deploy first/i.test(text);
+}
+
 /** Step 3: generate-if-absent roots and the setup token; stdin only, never printed. */
 export function stepSecrets(ctx) {
   out("Step 3/8: secrets (generate if absent, stdin only, never printed)…");
@@ -872,9 +882,30 @@ export function stepSecrets(ctx) {
     present = readDevVars(ctx);
   } else {
     // Remote only: a local rehearsal must not touch the remote account.
-    const list = runWrangler(ctx.wrangler, wranglerArgs(ctx, "secret", "list"), {
+    let list = runWrangler(ctx.wrangler, wranglerArgs(ctx, "secret", "list"), {
       cwd: ctx.appDir,
     });
+    if (list.status !== 0 && isWorkerNotFound(list)) {
+      // First deploy: secret operations require the Worker to exist, so a
+      // fresh account has nothing to list yet. Deploy once to create it,
+      // then retry the list. The Worker serves without secrets until step 6
+      // redeploys it with secrets in place; the admin and auth routes answer
+      // fail-closed while the secrets they need are absent, and step 5 has
+      // not run yet so the database holds no tables.
+      out("  Worker absent: deploying once to create it, then retrying the list…");
+      const created = runWrangler(ctx.wrangler, wranglerArgs(ctx, "deploy"), {
+        cwd: ctx.appDir,
+        timeoutMs: 600000,
+      });
+      if (created.status !== 0) {
+        err(scrub(created.stdout));
+        err(scrub(created.stderr));
+        throw new DeployError("D301", `create deploy failed: ${tailExcerpt(created.stderr)}`);
+      }
+      list = runWrangler(ctx.wrangler, wranglerArgs(ctx, "secret", "list"), {
+        cwd: ctx.appDir,
+      });
+    }
     if (list.status !== 0) throw new DeployError("D301", excerpt(list.stderr));
     present = new Map(secretNames(list.stdout).map((name) => [name, true]));
   }

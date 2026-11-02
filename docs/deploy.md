@@ -60,7 +60,9 @@ ones are generated with `crypto.randomBytes` and piped to `wrangler secret
 put` over stdin. Values are never passed as argv, never printed, and never
 written to logs — the output scrubber redacts them even if a subprocess
 echoes them back (covered by the adversarial-echo rehearsal test), and the
-Actions step summary lists secret _names_ only.
+Actions step summary lists secret _names_ only. Secret operations require
+the Worker to exist, so on a first deploy step 3 deploys once to create it
+and then retries the list; step 6 redeploys with the secrets in place.
 
 The admin setup token (`ADMIN_SETUP_TOKEN`, 20 Crockford chars shown grouped
 5×4) follows the terminal-only delivery rule:

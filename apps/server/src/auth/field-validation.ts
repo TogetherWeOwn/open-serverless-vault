@@ -36,10 +36,10 @@
 import { type EncStringClass, validateEncString } from "../crypto/encstring";
 
 /**
- * A terminal class that also accepts an encrypted-field subtree: every
- * string leaf beneath the value must validate against the class, while
- * numbers, booleans and nulls stay structural (type discriminators, flags,
- * indices). A bare {@link EncStringClass} leaf is scalar-only instead: the
+ * A terminal class that also accepts an encrypted-field subtree: the value
+ * itself must be an object or array, every string leaf beneath it must
+ * validate against the class, while numbers, booleans and nulls beneath the
+ * root stay structural (type discriminators, flags, indices). A bare {@link EncStringClass} leaf is scalar-only instead: the
  * value must be one EncString string — absent or null skips, anything else
  * (including `{}` and `[]`, which hold no EncString material) violates — so a
  * malformed body can never pass a scalar field by containing no strings.
@@ -785,10 +785,24 @@ function checkTree(
       for (let i = 0; i < values.length; i++) {
         const path = joinPath(prefix, keys[i] ?? String(i));
         if (typeof rule === "string") {
-          const bad = firstBadLeaf(route, values[i], rule, path);
-          if (bad !== null) return bad;
+          // Wildcard scalar: same string-only rule as a named scalar, so a
+          // future array-of-EncStrings field can never pass vacuously.
+          const value = values[i];
+          if (typeof value !== "string" || !validateEncString(value, rule)) {
+            return violation(
+              route,
+              path,
+              typeof value === "string"
+                ? `expected ${rule} EncString`
+                : `expected ${rule} EncString, found non-string`,
+            );
+          }
         } else if (isSubtreeTerminal(rule)) {
-          const bad = firstBadLeaf(route, values[i], rule.subtree, path);
+          const value = values[i];
+          if (!isObject(value) && !Array.isArray(value)) {
+            return violation(route, path, `expected an object of ${rule.subtree} EncStrings`);
+          }
+          const bad = firstBadLeaf(route, value, rule.subtree, path);
           if (bad !== null) return bad;
         } else {
           const bad = checkTree(route, rule, values[i], path);
@@ -813,6 +827,13 @@ function checkTree(
         );
       }
     } else if (isSubtreeTerminal(rule)) {
+      // A bare number/boolean at the subtree root holds no EncString
+      // material, so it violates instead of passing vacuously. Numbers,
+      // booleans and nulls *beneath* the root stay structural (type
+      // discriminators, flags) and are still skipped by firstBadLeaf.
+      if (!isObject(child) && !Array.isArray(child)) {
+        return violation(route, path, `expected an object of ${rule.subtree} EncStrings`);
+      }
       const bad = firstBadLeaf(route, child, rule.subtree, path);
       if (bad !== null) return bad;
     } else {

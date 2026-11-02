@@ -151,7 +151,7 @@ describe("dispatcher", () => {
     );
   });
 
-  it("rejects nested values for scalar terminals, including empty ones", () => {
+  it("rejects nested values for scalar terminals, including empty ones (OSV-VAULT-008)", () => {
     const route = "POST /api/folders";
     expect(validateRouteFields(route, { name: {} })?.path).toBe("name");
     expect(validateRouteFields(route, { name: [] })?.path).toBe("name");
@@ -160,18 +160,24 @@ describe("dispatcher", () => {
     expect(validateRouteFields(route, { name: sym() })).toBeNull();
   });
 
-  it("keeps the intentional cipher subtree terminals", () => {
+  it("keeps the intentional cipher subtree terminals (OSV-VAULT-001, OSV-VAULT-004)", () => {
     const route = "POST /api/ciphers";
     expect(validateRouteFields(route, { card: { number: sym(), code: sym() } })).toBeNull();
     expect(validateRouteFields(route, { fields: [] })).toBeNull();
     expect(validateRouteFields(route, { card: {} })).toBeNull();
+    // Bare non-objects at the subtree root hold no EncString material, so
+    // they violate instead of passing vacuously (numbers/booleans beneath
+    // the root stay structural: `type: 0` above passes).
+    expect(validateRouteFields(route, { card: 42 })?.path).toBe("card");
+    expect(validateRouteFields(route, { fields: true })?.path).toBe("fields");
+    expect(validateRouteFields(route, { card: "junk" })?.path).toBe("card");
     expect(validateRouteFields(route, { card: { number: "junk" } })?.path).toBe("card.number");
     expect(
       validateRouteFields(route, { fields: [{ name: sym(), value: "junk", type: 0 }] })?.path,
     ).toBe("fields.0.value");
   });
 
-  it("classes each rotation grant keyEncrypted as key-sharing", () => {
+  it("classes each rotation grant keyEncrypted as key-sharing (OSV-CRYPTO-008)", () => {
     const route = "POST /api/accounts/key-management/rotate-user-account-keys";
     expect(
       validateRouteFields(route, {

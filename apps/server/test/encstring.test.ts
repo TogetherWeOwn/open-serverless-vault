@@ -44,7 +44,7 @@ describe("symmetric class (CR-M2-02)", () => {
     expect(validateSymmetricEncString(sym(16, 48, 32))).toBe(true);
   });
 
-  it("uses the client wire order iv|ct|mac, not iv|mac|ct", () => {
+  it("uses the client wire order iv|ct|mac, not iv|mac|ct (OSV-CRYPTO-003)", () => {
     const iv = b64(bytes(16));
     const ct = b64(bytes(48));
     const mac = b64(bytes(32));

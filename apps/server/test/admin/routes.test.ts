@@ -20,8 +20,11 @@ import type { Env } from "../../src/env";
 import { clearFallbackLimits } from "../../src/http/admission";
 import { applySqlScript } from "../migrations/harness";
 
-const DOMAIN = "vault.example";
-const ORIGIN = `https://${DOMAIN}`;
+// The deployed var shape: an absolute origin URL (the form `deploy.yml`
+// passes and `parseDomainVar` validates), never a bare host.
+const DOMAIN = "https://vault.example";
+const HOST = "vault.example";
+const ORIGIN = "https://vault.example";
 const PASS = "correct horse battery staple extra words here";
 
 function b64url(bytes: Uint8Array): string {
@@ -647,12 +650,79 @@ describe("host comes from config, never the request (A-6, S9)", () => {
     const page = await app.request("https://evil.example/admin/login", {}, e);
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain(DOMAIN);
+    expect(html).toContain(HOST);
     expect(html).not.toContain("evil.example");
 
     const setup = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp());
     expect(setup.status).toBe(200);
   }, 30_000);
+});
+
+describe("OSV-CONFIG-004: DOMAIN is parsed as an origin URL (deployed var shape)", () => {
+  it("a subpath install compares the bare origin and names the host", async () => {
+    // Note: `createApp` bypasses the `index.ts` edge prefix-strip, so the
+    // request path stays unprefixed here; the admission check only reads the
+    // Origin header against the origin parsed from DOMAIN.
+    const e = testEnv({ DOMAIN: "https://vault.example/osv" });
+    const page = await app.request("https://vault.example/admin/login", {}, e);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain(HOST);
+    expect(html).not.toContain("vault.example/osv");
+
+    const setup = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp());
+    expect(setup.status).toBe(200);
+  }, 30_000);
+
+  it("http localhost compares the full origin including the port", async () => {
+    const e = testEnv({ DOMAIN: "http://localhost:8787" });
+    const ok = await postSetup(
+      app,
+      e,
+      { code: TOKEN, passphrase: PASS },
+      freshIp(),
+      "http://localhost:8787",
+    );
+    expect(ok.status).toBe(200);
+
+    const wrongScheme = await postSetup(
+      app,
+      e,
+      { code: TOKEN, passphrase: PASS },
+      freshIp(),
+      "https://localhost:8787",
+    );
+    expect(wrongScheme.status).toBe(403);
+    expect(wrongScheme.body).toMatchObject({ reason: "origin" });
+  }, 30_000);
+
+  it("scheme, port and host mismatches refuse with origin", async () => {
+    const e = testEnv();
+    for (const origin of [
+      "http://vault.example",
+      "https://vault.example:8443",
+      "https://other.example",
+    ]) {
+      const res = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp(), origin);
+      expect(res.status).toBe(403);
+      expect(res.body).toMatchObject({ reason: "origin" });
+    }
+  });
+
+  it("a missing or invalid DOMAIN fails closed with origin", async () => {
+    for (const domain of [
+      "vault.example",
+      "",
+      "ftp://vault.example",
+      "https://vault.example/x/y",
+      "not a url",
+    ]) {
+      const e = testEnv({ DOMAIN: domain });
+      const res = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp());
+      expect(res.status).toBe(403);
+      expect(res.body).toMatchObject({ reason: "origin" });
+    }
+  });
 });
 
 describe("canary: the token and roots never appear in served output", () => {

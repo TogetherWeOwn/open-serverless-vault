@@ -268,13 +268,17 @@ describe("schema validation", () => {
 
   it("accepts a current-release-parity row", () => {
     assert.equal(
-      errorsFor((d) =>
+      errorsFor((d) => {
+        // Next free CONFIG number, so adding real CRP rows never breaks this.
+        const used = new Set(d.features.map((f) => f.id));
+        let n = 1;
+        while (used.has(id("OSV", "CONFIG", String(n).padStart(3, "0")))) n += 1;
         d.features.push({
           ...structuredClone(d.features.at(-1)),
-          id: id("OSV", "CONFIG", "009"),
+          id: id("OSV", "CONFIG", String(n).padStart(3, "0")),
           parity_measure: "crp-1.38.0",
-        }),
-      ),
+        });
+      }),
       "",
     );
   });

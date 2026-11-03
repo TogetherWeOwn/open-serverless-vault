@@ -133,8 +133,28 @@ function internalError(): Response {
   });
 }
 
-/** Hono error handler: any throw becomes a 500 with no detail. */
-export function onErrorHandler(_err: unknown, _c: Context<GuardedEnv>): Response {
+/** Hono error handler: any throw becomes a 500 with no detail to the client.
+ * The cause is logged server-side (Workers Logs) as a secret-free summary —
+ * error name, message and the first stack frames only, never the request
+ * (no URL, headers or body) — so a fail-closed 500 on a POST-only path
+ * (first-admin setup) is diagnosable without leaking the code or passphrase.
+ * Thrown errors here come from bindings, D1 and WebCrypto, which carry no
+ * request secrets in their messages. The logging block is guarded so it can
+ * never throw: the 500 shape below holds even for exotic error objects
+ * (throwing `name`/`message` getters) or a failing `console.error`. */
+export function onErrorHandler(err: unknown, _c: Context<GuardedEnv>): Response {
+  try {
+    if (err instanceof Error) {
+      console.error(`request failed: ${err.name}: ${err.message}`.slice(0, 500));
+      if (err.stack) {
+        console.error(err.stack.split("\n").slice(0, 4).join("\n").slice(0, 1000));
+      }
+    } else {
+      console.error("request failed with non-error throw");
+    }
+  } catch {
+    // Logging must never break the fail-closed shape; fall through to it.
+  }
   return internalError();
 }
 

@@ -12,6 +12,7 @@
 
 import type { Handler } from "hono";
 import {
+  type AdminSite,
   adminSetupWildcard,
   handleAdminGet,
   handleDiagnosticsGet,
@@ -27,13 +28,31 @@ import { adminHeaders } from "../auth/admin-guard";
 import { APP_JS } from "../auth/admin-ui/app-js";
 import { STYLES_CSS } from "../auth/admin-ui/styles";
 import type { Env } from "../env";
+import { parseDomainVar } from "../services/config";
 import type { GuardedEnv } from "./router";
 
 // biome-ignore lint/suspicious/noExplicitAny: handler contexts vary by route.
-type AnyHandler = (c: any, env: Env) => Response | Promise<Response>;
+type AnyHandler = (c: any, env: Env, site: AdminSite | null) => Response | Promise<Response>;
+
+/**
+ * The serving site from `DOMAIN`: its origin (scheme, host and port, what a
+ * same-origin browser sends as `Origin`) and its path prefix. Null when
+ * `DOMAIN` is invalid, so the handlers' Origin checks fail closed.
+ */
+function adminSite(env: Env): AdminSite | null {
+  try {
+    const { origin, basePath } = parseDomainVar(env.DOMAIN);
+    return { origin, basePath };
+  } catch {
+    return null;
+  }
+}
 
 function wrap(fn: AnyHandler): Handler<GuardedEnv> {
-  return (c) => fn(c, c.env as Env);
+  return (c) => {
+    const env = c.env as Env;
+    return fn(c, env, adminSite(env));
+  };
 }
 
 function staticAsset(body: string, contentType: string): Handler<GuardedEnv> {

@@ -9,9 +9,23 @@
  * code or passphrase ever enters a live region, a `title`, or the URL.
  *
  * Dependency-free: these templates reference `/admin/app.js` and
- * `/admin/styles.css` only. No inline script or style, so the admin CSP
- * stays strict. The bundle never loads vault crypto (asserted by test).
+ * `/admin/styles.css` only (under the configured path prefix). No inline
+ * script or style, so the admin CSP stays strict. The prefix reaches the
+ * client through the `data-base` attribute on `<html>`. The bundle never
+ * loads vault crypto (asserted by test).
  */
+
+/**
+ * Where the admin pages live, from the configured `DOMAIN` (never the
+ * request): `host` names the server, `basePath` prefixes every admin URL the
+ * page and its client use, and `setupUrl` is the absolute setup address the
+ * guidance names.
+ */
+export interface PageSite {
+  host: string;
+  basePath: string;
+  setupUrl: string;
+}
 
 /** Escape for interpolation into HTML text and attribute values. */
 export function escapeHtml(text: string): string {
@@ -23,16 +37,17 @@ export function escapeHtml(text: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function frame(title: string, host: string, body: string, signedIn: boolean): string {
-  const h = escapeHtml(host);
+function frame(title: string, site: PageSite, body: string, signedIn: boolean): string {
+  const h = escapeHtml(site.host);
+  const b = escapeHtml(site.basePath);
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-base="${b}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)} · Admin · ${h}</title>
-<link rel="stylesheet" href="/admin/styles.css">
-<script src="/admin/app.js" defer></script>
+<link rel="stylesheet" href="${b}/admin/styles.css">
+<script src="${b}/admin/app.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to main content</a>
@@ -52,10 +67,10 @@ ${body}
 }
 
 /** §3.1 Setup. Served only when the state is unsealed or recovering. */
-export function setupPage(host: string): string {
+export function setupPage(site: PageSite): string {
   return frame(
     "Set up admin access",
-    host,
+    site,
     `<div id="alerts" aria-live="off"></div>
 <h1>Set up admin access</h1>
 <p>You need the setup code from your deploy. If you are recovering access, this replaces the old admin passphrase.</p>
@@ -92,10 +107,10 @@ export function setupPage(host: string): string {
 }
 
 /** §3.2 Sign in (sealed). The `?reason=` banner is rendered client-side. */
-export function loginPage(host: string): string {
+export function loginPage(site: PageSite): string {
   return frame(
     "Sign in",
-    host,
+    site,
     `<div id="banner" role="status"></div>
 <h1>Sign in to admin</h1>
 <form id="login-form" novalidate>
@@ -117,36 +132,36 @@ export function loginPage(host: string): string {
 }
 
 /** §3.3 Not set up yet (sign-in page while unsealed). No form. */
-export function notSetUpPage(host: string): string {
-  const h = escapeHtml(host);
+export function notSetUpPage(site: PageSite): string {
+  const u = escapeHtml(site.setupUrl);
   return frame(
     "Admin access isn't set up yet",
-    host,
+    site,
     `<h1>Admin access isn't set up yet</h1>
-<p>Open https://${h}/admin/setup and enter the setup code from your deploy.</p>
+<p>Open ${u} and enter the setup code from your deploy.</p>
 <p>If that page says &#34;Not found&#34;, the code was used up or disabled. Run <code>pnpm admin:recover</code> where you deploy this server to get a new one, or follow &#34;Recover admin access&#34; in the deploy guide.</p>`,
     false,
   );
 }
 
 /** §3.4 Recovery in progress (sign-in page while recovering). No form. */
-export function recoveringPage(host: string): string {
-  const h = escapeHtml(host);
+export function recoveringPage(site: PageSite): string {
+  const u = escapeHtml(site.setupUrl);
   return frame(
     "Admin sign-in is paused",
-    host,
+    site,
     `<h1>Admin sign-in is paused</h1>
-<p>Someone ran the recovery command for this server. Finish recovery at https://${h}/admin/setup with the new setup code, and choose a new passphrase there.</p>
+<p>Someone ran the recovery command for this server. Finish recovery at ${u} with the new setup code, and choose a new passphrase there.</p>
 <p>Didn't start a recovery? Only someone with access to this server's Cloudflare account can. Check who has access, change those credentials, then run <code>pnpm admin:recover</code> yourself to get a fresh code.</p>`,
     false,
   );
 }
 
 /** §3.5 Diagnostics shell (signed in). Rows render client-side from the API. */
-export function diagnosticsPage(host: string): string {
+export function diagnosticsPage(site: PageSite): string {
   return frame(
     "Diagnostics",
-    host,
+    site,
     `<div id="banner" role="status"></div>
 <h1>Diagnostics <span id="summary" class="summary-line"></span></h1>
 <dl id="rows"></dl>

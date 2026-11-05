@@ -7,7 +7,7 @@
  * no committed file ever holds one. PBKDF2 runs are real (600k) but rare —
  * tests that never verify seed a dummy verifier row by SQL instead.
  */
-import { env } from "cloudflare:test";
+import { createExecutionContext, env } from "cloudflare:test";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import migration0001 from "../../migrations/0001_initial.sql?raw";
 import migration0002 from "../../migrations/0002_admin_audit.sql?raw";
@@ -18,13 +18,13 @@ import { generateToken, generationHash } from "../../src/auth/admin-token";
 import { readCounter, recordLoginAttempt, recordSetupFailure } from "../../src/db/admin";
 import type { Env } from "../../src/env";
 import { clearFallbackLimits } from "../../src/http/admission";
+import worker from "../../src/index";
 import { applySqlScript } from "../migrations/harness";
 
-// The deployed var shape: an absolute origin URL (the form `deploy.yml`
-// passes and `parseDomainVar` validates), never a bare host.
-const DOMAIN = "https://vault.example";
 const HOST = "vault.example";
-const ORIGIN = "https://vault.example";
+const ORIGIN = `https://${HOST}`;
+/** `DOMAIN` is always an origin URL (`parseDomainVar`, deploy check OSV-D106). */
+const DOMAIN = ORIGIN;
 const PASS = "correct horse battery staple extra words here";
 
 function b64url(bytes: Uint8Array): string {
@@ -658,70 +658,109 @@ describe("host comes from config, never the request (A-6, S9)", () => {
   }, 30_000);
 });
 
-describe("OSV-CONFIG-004: DOMAIN is parsed as an origin URL (deployed var shape)", () => {
-  it("a subpath install compares the bare origin and names the host", async () => {
-    // Note: `createApp` bypasses the `index.ts` edge prefix-strip, so the
-    // request path stays unprefixed here; the admission check only reads the
-    // Origin header against the origin parsed from DOMAIN.
-    const e = testEnv({ DOMAIN: "https://vault.example/osv" });
-    const page = await app.request("https://vault.example/admin/login", {}, e);
-    expect(page.status).toBe(200);
-    const html = await page.text();
-    expect(html).toContain(HOST);
-    expect(html).not.toContain("vault.example/osv");
+describe("OSV-CONFIG-004: Origin matches the origin parsed from DOMAIN", () => {
+  it.each([
+    ["https origin", "https://vault.example", "https://vault.example", "vault.example"],
+    [
+      "https origin with a subpath",
+      "https://example.com/vault",
+      "https://example.com",
+      "example.com",
+    ],
+    ["local dev", "http://localhost:8787", "http://localhost:8787", "localhost:8787"],
+  ])(
+    "%s: setup seals and pages name the host",
+    async (_name, domain, origin, host) => {
+      const e = testEnv({ DOMAIN: domain });
+      const page = await app.request(`${origin}/admin/setup`, {}, e);
+      expect(page.status).toBe(200);
+      const html = await page.text();
+      expect(html).toContain(host);
+      expect(html).not.toContain("unknown");
 
-    const setup = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp());
-    expect(setup.status).toBe(200);
-  }, 30_000);
+      const setup = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp(), origin);
+      expect(setup.status).toBe(200);
+    },
+    30_000,
+  );
 
-  it("http localhost compares the full origin including the port", async () => {
-    const e = testEnv({ DOMAIN: "http://localhost:8787" });
-    const ok = await postSetup(
-      app,
-      e,
-      { code: TOKEN, passphrase: PASS },
-      freshIp(),
-      "http://localhost:8787",
-    );
-    expect(ok.status).toBe(200);
-
-    const wrongScheme = await postSetup(
-      app,
-      e,
-      { code: TOKEN, passphrase: PASS },
-      freshIp(),
-      "https://localhost:8787",
-    );
-    expect(wrongScheme.status).toBe(403);
-    expect(wrongScheme.body).toMatchObject({ reason: "origin" });
-  }, 30_000);
-
-  it("scheme, port and host mismatches refuse with origin", async () => {
-    const e = testEnv();
-    for (const origin of [
-      "http://vault.example",
-      "https://vault.example:8443",
-      "https://other.example",
-    ]) {
-      const res = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp(), origin);
-      expect(res.status).toBe(403);
-      expect(res.body).toMatchObject({ reason: "origin" });
-    }
+  it.each([
+    ["scheme differs", "http://localhost:8787", "https://localhost:8787"],
+    ["port differs", "http://localhost:8787", "http://localhost:8788"],
+    ["path is not part of the origin", "https://example.com/vault", "https://example.com/vault"],
+    ["host differs", "https://example.com/vault", "https://vault.example"],
+  ])("%s: 403 origin before any counter", async (_name, domain, origin) => {
+    const e = testEnv({ DOMAIN: domain });
+    const res = await postSetup(app, e, { code: WRONG[0], passphrase: PASS }, freshIp(), origin);
+    expect(res.status).toBe(403);
+    expect(res.body).toMatchObject({ reason: "origin" });
+    expect(await failCount(db())).toBe(0);
   });
 
-  it("a missing or invalid DOMAIN fails closed with origin", async () => {
-    for (const domain of [
-      "vault.example",
-      "",
-      "ftp://vault.example",
-      "https://vault.example/x/y",
-      "not a url",
-    ]) {
-      const e = testEnv({ DOMAIN: domain });
-      const res = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp());
-      expect(res.status).toBe(403);
-      expect(res.body).toMatchObject({ reason: "origin" });
-    }
+  it.each([
+    ["bare host", "vault.example"],
+    ["unset", undefined],
+    ["empty", ""],
+    ["unsupported scheme", "ftp://vault.example"],
+    ["multiple path segments", "https://vault.example/x/y"],
+    ["not a URL", "not a url"],
+    ["credentials", "https://user:password@vault.example"],
+    ["query", "https://vault.example?query=1"],
+    ["fragment", "https://vault.example#fragment"],
+    ["trailing slash after prefix", "https://vault.example/vault/"],
+  ])("invalid DOMAIN (%s) fails closed with 403 origin", async (_name, domain) => {
+    const e = testEnv({ DOMAIN: domain });
+    const res = await postSetup(app, e, { code: TOKEN, passphrase: PASS }, freshIp(), ORIGIN);
+    expect(res.status).toBe(403);
+    expect(res.body).toMatchObject({ reason: "origin" });
+    expect(await failCount(db())).toBe(0);
+  });
+});
+
+describe("a path-prefixed DOMAIN works through the Worker edge", () => {
+  const BASE = "https://example.com/vault";
+  const edge = (e: Env, url: string, init?: RequestInit) =>
+    worker.fetch(new Request(url, init), e, createExecutionContext());
+
+  it("serves prefixed pages and assets, seals at the prefixed setup path, 404s unprefixed", async () => {
+    const e = testEnv({ DOMAIN: BASE });
+
+    const login = await edge(e, `${BASE}/admin/login`);
+    expect(login.status).toBe(200);
+    expect(await login.text()).toContain(`${BASE}/admin/setup`);
+
+    const page = await edge(e, `${BASE}/admin/setup`);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain('data-base="/vault"');
+    expect(html).toContain('src="/vault/admin/app.js"');
+    expect(html).toContain('href="/vault/admin/styles.css"');
+
+    const js = await edge(e, `${BASE}/admin/app.js`);
+    expect(js.status).toBe(200);
+    expect(js.headers.get("Content-Type")).toContain("text/javascript");
+
+    expect((await edge(e, "https://example.com/admin/setup")).status).toBe(404);
+
+    const sealed = await edge(e, `${BASE}/admin/setup`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": freshIp(),
+        Origin: "https://example.com",
+      },
+      body: JSON.stringify({ code: TOKEN, passphrase: PASS, confirm: PASS }),
+    });
+    expect(sealed.status).toBe(200);
+  }, 30_000);
+
+  it("local http DOMAIN: guidance names the http setup address", async () => {
+    const e = testEnv({ DOMAIN: "http://localhost:8787" });
+    const login = await edge(e, "http://localhost:8787/admin/login");
+    expect(login.status).toBe(200);
+    const html = await login.text();
+    expect(html).toContain("http://localhost:8787/admin/setup");
+    expect(html).not.toContain("https://localhost");
   });
 });
 

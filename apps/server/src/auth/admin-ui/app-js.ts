@@ -30,6 +30,9 @@ function isCanonical(code) {
 
 function $(id) { return document.getElementById(id); }
 
+// The configured path prefix ("" for none), set by the server on <html>.
+var BASE = document.documentElement.getAttribute("data-base") || "";
+
 function setError(inputId, errorId, message) {
   var input = $(inputId);
   var err = $(errorId);
@@ -143,7 +146,7 @@ function serverError() {
 async function postJson(path, body, csrf) {
   var headers = { "Content-Type": "application/json" };
   if (csrf) headers["X-CSRF-Token"] = csrf;
-  var res = await fetch(path, { method: "POST", headers: headers, body: JSON.stringify(body || {}) });
+  var res = await fetch(BASE + path, { method: "POST", headers: headers, body: JSON.stringify(body || {}) });
   var data = null;
   try { data = await res.json(); } catch (e) { data = null; }
   return { status: res.status, headers: res.headers, data: data };
@@ -201,7 +204,7 @@ function setupScreen() {
     try {
       var out = await postJson("/admin/setup", { code: canon, passphrase: pass, confirm: $("confirm").value });
       if (out.status === 200) {
-        window.location.replace("/admin/login?reason=setup-done");
+        window.location.replace(BASE + "/admin/login?reason=setup-done");
         return;
       }
       if (out.status === 400 && out.data && out.data.message) {
@@ -238,7 +241,7 @@ function setupScreen() {
           "If you didn't just finish it in another tab, run pnpm admin:recover where you deploy this server. " +
           "That replaces the admin passphrase and signs everyone out."]);
         var go = document.createElement("a");
-        go.href = "/admin/login";
+        go.href = BASE + "/admin/login";
         go.textContent = "Go to sign-in";
         $("error-summary").appendChild(go);
         return;
@@ -283,7 +286,7 @@ function loginScreen() {
     try {
       var out = await postJson("/admin/api/login", { passphrase: $("passphrase").value });
       if (out.status === 200) {
-        window.location.replace("/admin");
+        window.location.replace(BASE + "/admin");
         return;
       }
       if (out.status === 401) {
@@ -329,7 +332,7 @@ function loginScreen() {
 }
 
 function endSession(reason) {
-  window.location.replace("/admin/login?reason=" + reason);
+  window.location.replace(BASE + "/admin/login?reason=" + reason);
 }
 
 function diagnosticsScreen() {
@@ -351,7 +354,7 @@ function diagnosticsScreen() {
   async function api(path, opts) {
     var headers = {};
     if (opts && opts.csrf) headers["X-CSRF-Token"] = csrf || "";
-    var res = await fetch(path, {
+    var res = await fetch(BASE + path, {
       method: (opts && opts.method) || "GET",
       headers: Object.assign({ "Content-Type": "application/json" }, headers),
       body: opts && opts.method === "POST" ? "{}" : undefined

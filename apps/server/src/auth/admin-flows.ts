@@ -80,6 +80,7 @@ import {
   diagnosticsPage,
   loginPage,
   notSetUpPage,
+  type PageSite,
   recoveringPage,
   setupPage,
 } from "./admin-ui/pages";
@@ -122,40 +123,24 @@ function unauthorized(c: Ctx): Response {
 }
 
 /**
- * The configured serving origin parsed from `DOMAIN`. `DOMAIN` is an
- * absolute http(s) origin URL with optionally one path segment (the same
- * shape `services/config` `parseDomainVar` validates for the Worker shell
- * and `http/first-contact` compares against), so the comparison below is
- * against `url.origin` — scheme, host and port, never the path — and
- * subpath installs compare equal. Missing or invalid DOMAIN fails closed
- * (`null`, so every check answers `origin`). Parsed locally: `auth/` may
- * not import `services/` (A1 §1.3).
+ * The serving site, parsed from `DOMAIN` by the `http/` layer: `origin` is
+ * the scheme, host and port (what a same-origin browser sends as `Origin`)
+ * and `basePath` the path prefix, `""` for none. Handlers get null when
+ * `DOMAIN` is invalid, so every check below fails closed.
  */
-function configuredOrigin(env: Env): string | null {
-  const raw = (env.DOMAIN ?? "").trim();
-  if (!raw) return null;
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  if (url.username !== "" || url.password !== "") return null;
-  if (url.search !== "" || url.hash !== "") return null;
-  if (!/^(\/|\/[^/]+)?$/.test(url.pathname)) return null;
-  return url.origin;
+export interface AdminSite {
+  origin: string;
+  basePath: string;
 }
 
-/** The host (with any non-default port) the admin pages name. */
-function configuredHost(env: Env): string {
-  const origin = configuredOrigin(env);
-  if (!origin) return "unknown";
-  try {
-    return new URL(origin).host;
-  } catch {
-    return "unknown";
-  }
+/** What the admin pages name and link to, from the configured site only. */
+function pageSite(site: AdminSite | null): PageSite {
+  if (site === null) return { host: "unknown", basePath: "", setupUrl: "/admin/setup" };
+  return {
+    host: new URL(site.origin).host,
+    basePath: site.basePath,
+    setupUrl: `${site.origin}${site.basePath}/admin/setup`,
+  };
 }
 
 /**
@@ -166,12 +151,11 @@ function configuredHost(env: Env): string {
  * copy with reason `csrf`, and only a present-but-wrong Origin answers S9
  * with reason `origin` (A-6).
  */
-function admissionPrechecks(c: Ctx, env: Env): Response | null {
-  const expected = configuredOrigin(env);
-  if (!expected) return forbidden(c, "origin");
+function admissionPrechecks(c: Ctx, site: AdminSite | null): Response | null {
+  if (!site) return forbidden(c, "origin");
   const origin = c.req.header("Origin");
   if (!origin) return forbidden(c, "csrf");
-  if (origin !== expected) return forbidden(c, "origin");
+  if (origin !== site.origin) return forbidden(c, "origin");
   const sfs = c.req.header("Sec-Fetch-Site");
   if (sfs && sfs !== "same-origin") return forbidden(c, "csrf");
   const ct = c.req.header("Content-Type") ?? "";
@@ -228,8 +212,8 @@ interface SetupPost {
   confirm?: unknown;
 }
 
-export async function handleSetupPost(c: Ctx, env: Env): Promise<Response> {
-  const precheck = admissionPrechecks(c, env);
+export async function handleSetupPost(c: Ctx, env: Env, site: AdminSite | null): Promise<Response> {
+  const precheck = admissionPrechecks(c, site);
   if (precheck) return precheck;
 
   const prefix = requestPrefix(c);
@@ -390,8 +374,8 @@ export async function handleSetupPost(c: Ctx, env: Env): Promise<Response> {
   return c.json({ ok: true }, 200, adminHeaders());
 }
 
-export async function handleLoginPost(c: Ctx, env: Env): Promise<Response> {
-  const precheck = admissionPrechecks(c, env);
+export async function handleLoginPost(c: Ctx, env: Env, site: AdminSite | null): Promise<Response> {
+  const precheck = admissionPrechecks(c, site);
   if (precheck) return precheck;
 
   const prefix = requestPrefix(c);
@@ -534,7 +518,7 @@ export async function handleLoginPost(c: Ctx, env: Env): Promise<Response> {
   );
 }
 
-export async function handleSetupGet(c: Ctx, env: Env): Promise<Response> {
+export async function handleSetupGet(c: Ctx, env: Env, site: AdminSite | null): Promise<Response> {
   const rl = await checkClassLimits(
     { global: env.RL_GLOBAL, client: env.RL_CLIENT },
     "admin-setup",
@@ -562,10 +546,10 @@ export async function handleSetupGet(c: Ctx, env: Env): Promise<Response> {
   } else if (admin.setupBurned) {
     return bare404(c);
   }
-  return c.html(setupPage(configuredHost(env)), 200, adminHeaders());
+  return c.html(setupPage(pageSite(site)), 200, adminHeaders());
 }
 
-export async function handleLoginGet(c: Ctx, env: Env): Promise<Response> {
+export async function handleLoginGet(c: Ctx, env: Env, site: AdminSite | null): Promise<Response> {
   const rl = await checkClassLimits(
     { global: env.RL_GLOBAL, client: env.RL_CLIENT },
     "admin-login",
@@ -577,23 +561,23 @@ export async function handleLoginGet(c: Ctx, env: Env): Promise<Response> {
     return deny(c, 429, { error: "rate_limited" }, { "Retry-After": String(rl.retryAfterS) });
   }
   const admin = await readAdminState(env);
-  const host = configuredHost(env);
+  const page = pageSite(site);
   if (!admin || admin.state === "unsealed") {
-    return c.html(notSetUpPage(host), 200, adminHeaders());
+    return c.html(notSetUpPage(page), 200, adminHeaders());
   }
   if (admin.state === "recovering") {
-    return c.html(recoveringPage(host), 200, adminHeaders());
+    return c.html(recoveringPage(page), 200, adminHeaders());
   }
-  return c.html(loginPage(host), 200, adminHeaders());
+  return c.html(loginPage(page), 200, adminHeaders());
 }
 
-export async function handleAdminGet(c: Ctx, env: Env): Promise<Response> {
+export async function handleAdminGet(c: Ctx, env: Env, site: AdminSite | null): Promise<Response> {
   // The admission guard already refused anonymous callers with the same 401;
   // this re-check keeps the handler safe on its own and never reveals the
   // shell without a live session.
   const session = await liveSession(c, env);
   if (!session) return unauthorized(c);
-  return c.html(diagnosticsPage(configuredHost(env)), 200, adminHeaders());
+  return c.html(diagnosticsPage(pageSite(site)), 200, adminHeaders());
 }
 
 export async function handleSessionGet(c: Ctx, env: Env): Promise<Response> {
@@ -614,10 +598,14 @@ export async function handleSessionGet(c: Ctx, env: Env): Promise<Response> {
   );
 }
 
-export async function handleKeepalivePost(c: Ctx, env: Env): Promise<Response> {
+export async function handleKeepalivePost(
+  c: Ctx,
+  env: Env,
+  site: AdminSite | null,
+): Promise<Response> {
   const session = await liveSession(c, env);
   if (!session) return unauthorized(c);
-  const precheck = admissionPrechecks(c, env);
+  const precheck = admissionPrechecks(c, site);
   if (precheck) return precheck;
   if (!checkCsrf(c, session)) return forbidden(c, "csrf");
   const secret = parseSessionCookie(c.req.header("Cookie"));
@@ -641,10 +629,14 @@ export async function handleKeepalivePost(c: Ctx, env: Env): Promise<Response> {
   );
 }
 
-export async function handleSignoutPost(c: Ctx, env: Env): Promise<Response> {
+export async function handleSignoutPost(
+  c: Ctx,
+  env: Env,
+  site: AdminSite | null,
+): Promise<Response> {
   const session = await liveSession(c, env);
   if (!session) return unauthorized(c);
-  const precheck = admissionPrechecks(c, env);
+  const precheck = admissionPrechecks(c, site);
   if (precheck) return precheck;
   if (!checkCsrf(c, session)) return forbidden(c, "csrf");
   const secret = parseSessionCookie(c.req.header("Cookie"));

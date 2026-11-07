@@ -33,6 +33,9 @@ import {
  */
 const SENSITIVE_NAME_RULES: Array<(column: string) => boolean> = [
   (c) => c.endsWith("_wrapped"),
+  (c) => c.endsWith("_aead"),
+  (c) => c.endsWith("_hmac"),
+  (c) => c.endsWith("_sha256"),
   (c) => c.endsWith("_hash"),
   (c) => c.endsWith("_salt"),
   (c) => c.endsWith("_jwk"),

@@ -117,6 +117,16 @@ test("E1: undeclared secret-looking column fails", () => {
   );
 });
 
+for (const column of ["secret_aead", "code_hmac"]) {
+  test(`E1: undeclared ${column} fails independently of the preservation registry`, () => {
+    expectFail(
+      `e1-${column}`,
+      { tables: [...BASE_TABLES, `CREATE TABLE mfa ( id TEXT PRIMARY KEY, ${column} BLOB NULL ) STRICT`] },
+      /E1/,
+    );
+  });
+}
+
 test("E1: ENCRYPTED_COLUMNS entry without inventory fails even for a plain name", () => {
   expectFail(
     "e1-registry",

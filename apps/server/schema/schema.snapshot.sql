@@ -9,6 +9,8 @@ CREATE TABLE admin_sessions ( id_hash BLOB PRIMARY KEY, created_at INTEGER NOT N
 
 CREATE TABLE admin_state ( id INTEGER PRIMARY KEY, state TEXT NOT NULL DEFAULT 'unsealed' CHECK (state IN ('unsealed', 'sealed', 'recovering')), setup_token_gen TEXT NULL, setup_fail_count INTEGER NOT NULL DEFAULT 0 CHECK (setup_fail_count BETWEEN 0 AND 5), setup_burned INTEGER NOT NULL DEFAULT 0 CHECK (setup_burned IN (0, 1)), setup_last_fail_at INTEGER NULL, admin_verifier_alg TEXT NULL, admin_verifier_iterations INTEGER NULL, admin_verifier_salt BLOB NULL, admin_verifier_hash BLOB NULL, sealed_at INTEGER NULL, updated_at INTEGER NOT NULL, CHECK (id = 1), CHECK (state = 'unsealed' OR admin_verifier_hash IS NOT NULL) ) STRICT;
 
+CREATE TABLE attachments ( id TEXT PRIMARY KEY, cipher_id TEXT NOT NULL REFERENCES ciphers (id) ON DELETE CASCADE, file_name TEXT NOT NULL, akey TEXT NOT NULL, declared_size INTEGER NOT NULL CHECK (declared_size >= 0), size INTEGER NULL CHECK (size IS NULL OR size >= 0), status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'available')), r2_key TEXT NOT NULL UNIQUE, content_sha256 BLOB NULL CHECK (content_sha256 IS NULL OR length(content_sha256) = 32), pending_expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, CHECK (status <> 'available' OR (size IS NOT NULL AND content_sha256 IS NOT NULL)) ) STRICT;
+
 CREATE TABLE auth_requests ( id TEXT PRIMARY KEY, user_id TEXT NULL REFERENCES users (id) ON DELETE CASCADE, request_device_identifier TEXT NULL, device_type INTEGER NULL, request_ip TEXT NULL, public_key TEXT NOT NULL, access_code_hash BLOB NOT NULL, enc_key TEXT NULL, master_password_hash TEXT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'denied', 'consumed')), response_device_id TEXT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, responded_at INTEGER NULL, expires_at INTEGER NOT NULL ) STRICT;
 
 CREATE TABLE backups ( id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('scheduled', 'manual')), status TEXT NOT NULL CHECK (status IN ('running', 'sealed', 'signed', 'failed', 'aborted')), attempt INTEGER NOT NULL DEFAULT 1, freeze_until INTEGER NULL, manifest_sha256 TEXT NULL, abort_reason TEXT NULL, started_at INTEGER NOT NULL, finished_at INTEGER NULL ) STRICT;
@@ -17,7 +19,11 @@ CREATE TABLE ciphers ( id TEXT PRIMARY KEY, user_id TEXT NULL REFERENCES users (
 
 CREATE TABLE config_overrides ( key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL ) STRICT;
 
+CREATE TABLE delayed_object_deletions ( r2_key TEXT PRIMARY KEY, trash_key TEXT NOT NULL UNIQUE, delete_after INTEGER NOT NULL, created_at INTEGER NOT NULL, CHECK (delete_after >= created_at) ) STRICT;
+
 CREATE TABLE devices ( user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, identifier TEXT NOT NULL, name TEXT NULL, type INTEGER NULL, refresh_token_hash BLOB NULL, push_uuid TEXT NULL, push_token TEXT NULL, twofactor_remember_hash BLOB NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, family TEXT NULL, pruned_through INTEGER NULL, remember_epoch INTEGER NULL, remember_expires_at INTEGER NULL, PRIMARY KEY (user_id, identifier) ) STRICT;
+
+CREATE TABLE duo_states ( state_hash BLOB PRIMARY KEY CHECK (length(state_hash) = 32), nonce_hash BLOB NOT NULL CHECK (length(nonce_hash) = 32), user_id TEXT NOT NULL, device_identifier TEXT NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER NULL, FOREIGN KEY (user_id, device_identifier) REFERENCES devices (user_id, identifier) ON DELETE CASCADE ) STRICT;
 
 CREATE TABLE folders ( id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, name TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL ) STRICT;
 
@@ -33,9 +39,11 @@ CREATE TABLE refresh_records ( user_id TEXT NOT NULL, device_identifier TEXT NOT
 
 CREATE TABLE reverify_counters ( user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE, window_start INTEGER NOT NULL, count INTEGER NOT NULL DEFAULT 0, delay_until INTEGER NULL, expires_at INTEGER NULL ) STRICT;
 
+CREATE TABLE sends ( id TEXT PRIMARY KEY, user_id TEXT NULL REFERENCES users (id) ON DELETE CASCADE, organization_id TEXT NULL, type INTEGER NOT NULL CHECK (type IN (0, 1)), name TEXT NOT NULL, notes TEXT NULL, data TEXT NULL, akey TEXT NOT NULL, password_hash BLOB NULL, password_salt BLOB NULL, password_iter INTEGER NULL, max_access_count INTEGER NULL CHECK (max_access_count IS NULL OR max_access_count >= 0), access_count INTEGER NOT NULL DEFAULT 0 CHECK (access_count >= 0), file_id TEXT NULL, declared_file_size INTEGER NULL CHECK (declared_file_size IS NULL OR declared_file_size >= 0), file_size INTEGER NULL CHECK (file_size IS NULL OR file_size >= 0), file_status TEXT NULL CHECK (file_status IS NULL OR file_status IN ('pending', 'available')), r2_key TEXT NULL UNIQUE, content_sha256 BLOB NULL CHECK (content_sha256 IS NULL OR length(content_sha256) = 32), pending_expires_at INTEGER NULL, hide_email INTEGER NOT NULL DEFAULT 0 CHECK (hide_email IN (0, 1)), disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1)), expiration_at INTEGER NULL, deletion_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, CHECK ((user_id IS NULL) <> (organization_id IS NULL)), CHECK ( (password_hash IS NULL AND password_salt IS NULL AND password_iter IS NULL) OR (password_hash IS NOT NULL AND length(password_hash) = 32 AND password_salt IS NOT NULL AND length(password_salt) = 64 AND password_iter IS NOT NULL AND password_iter = 100000) ), CHECK ( (type = 0 AND file_id IS NULL AND declared_file_size IS NULL AND file_size IS NULL AND file_status IS NULL AND r2_key IS NULL AND content_sha256 IS NULL AND pending_expires_at IS NULL) OR (type = 1 AND file_id IS NOT NULL AND declared_file_size IS NOT NULL AND file_status IS NOT NULL AND r2_key IS NOT NULL AND pending_expires_at IS NOT NULL AND (file_status = 'pending' OR (file_size IS NOT NULL AND file_size = declared_file_size AND content_sha256 IS NOT NULL))) ) ) STRICT;
+
 CREATE TABLE server_keys ( kid TEXT PRIMARY KEY CHECK (length(kid) = 16 AND kid NOT GLOB '*[^0-9a-f]*'), alg TEXT NOT NULL CHECK (alg = 'RS256'), public_jwk TEXT NOT NULL, private_wrapped TEXT NOT NULL, wrap_kid TEXT NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NULL, revoked_at INTEGER NULL, CHECK (revoked_at IS NULL OR retired_at IS NOT NULL) ) STRICT;
 
-CREATE TABLE short_code_challenges ( challenge_id TEXT PRIMARY KEY, purpose TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, subject TEXT NULL, code_hash BLOB NOT NULL, kid TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER NULL ) STRICT;
+CREATE TABLE short_code_challenges ( challenge_id TEXT PRIMARY KEY, purpose TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, subject TEXT NULL, code_hash BLOB NOT NULL, kid TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER NULL , invalidated_at INTEGER NULL) STRICT;
 
 CREATE TABLE success_markers ( key BLOB PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, expires_at INTEGER NOT NULL ) STRICT;
 
@@ -45,7 +53,15 @@ CREATE TABLE twofactor ( user_id TEXT NOT NULL REFERENCES users (id) ON DELETE C
 
 CREATE TABLE user_stamp_exceptions ( user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE, old_stamp TEXT NOT NULL, routes TEXT NOT NULL, expires_at INTEGER NOT NULL ) STRICT;
 
+CREATE TABLE user_verification_tokens ( token_hash BLOB PRIMARY KEY CHECK (length(token_hash) = 32), user_id TEXT NOT NULL, device_id TEXT NOT NULL, purpose TEXT NOT NULL CHECK (purpose = '2fa-manage'), expires_at INTEGER NOT NULL, FOREIGN KEY (user_id, device_id) REFERENCES devices (user_id, identifier) ON DELETE CASCADE ) STRICT;
+
 CREATE TABLE users ( id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE CHECK (email = lower(email)), email_verified INTEGER NOT NULL DEFAULT 0 CHECK (email_verified IN (0, 1)), name TEXT NULL, enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)), status TEXT NOT NULL DEFAULT 'enabled' CHECK (status IN ('invited', 'enabled')), verifier_hash BLOB NULL, verifier_salt BLOB NULL, verifier_iterations INTEGER NULL, verifier_alg TEXT NULL, kdf_type INTEGER NULL, kdf_iterations INTEGER NULL, kdf_memory INTEGER NULL, kdf_parallelism INTEGER NULL, akey TEXT NULL, key_id TEXT NULL CHECK (key_id IS NULL OR (length(key_id) = 32 AND key_id NOT GLOB '*[^0-9a-f]*')), public_key TEXT NULL, private_key_wrapped TEXT NULL, security_stamp TEXT NULL, revision_ms INTEGER NOT NULL DEFAULT 0, api_key_wrapped TEXT NULL, password_hint TEXT NULL, avatar_color TEXT NULL, equivalent_domains TEXT NULL, excluded_global_domains TEXT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_active_at INTEGER NULL , kdf_legacy INTEGER NULL CHECK (kdf_legacy IS NULL OR kdf_legacy IN (0, 1)), mfa_epoch INTEGER NOT NULL DEFAULT 0) STRICT;
+
+CREATE TABLE webauthn_challenges ( challenge_id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('register', 'assert')), challenge TEXT NOT NULL, library_state TEXT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER NULL ) STRICT;
+
+CREATE INDEX attachments_cipher_id ON attachments (cipher_id);
+
+CREATE INDEX attachments_pending ON attachments (status, pending_expires_at);
 
 CREATE INDEX auth_requests_expires_at ON auth_requests (expires_at);
 
@@ -55,7 +71,13 @@ CREATE INDEX ciphers_organization_id ON ciphers (organization_id);
 
 CREATE INDEX ciphers_user_id ON ciphers (user_id);
 
+CREATE INDEX delayed_object_deletions_delete_after ON delayed_object_deletions (delete_after);
+
 CREATE INDEX devices_refresh_token_hash ON devices (refresh_token_hash);
+
+CREATE INDEX duo_states_expires_at ON duo_states (expires_at);
+
+CREATE INDEX duo_states_user_device ON duo_states (user_id, device_identifier);
 
 CREATE INDEX folders_user_id ON folders (user_id);
 
@@ -67,8 +89,26 @@ CREATE INDEX one_shot_tokens_purpose_subject ON one_shot_tokens (purpose, subjec
 
 CREATE INDEX one_shot_tokens_user_id ON one_shot_tokens (user_id);
 
+CREATE INDEX sends_deletion_at ON sends (deletion_at);
+
+CREATE INDEX sends_organization_id ON sends (organization_id);
+
+CREATE INDEX sends_pending ON sends (file_status, pending_expires_at);
+
+CREATE INDEX sends_user_id ON sends (user_id);
+
 CREATE UNIQUE INDEX server_keys_one_active ON server_keys (alg) WHERE retired_at IS NULL;
 
 CREATE INDEX short_code_challenges_user_purpose ON short_code_challenges (user_id, purpose);
 
+CREATE INDEX short_code_challenges_user_purpose_consumed ON short_code_challenges (user_id, purpose, consumed_at);
+
 CREATE INDEX success_markers_user_id ON success_markers (user_id);
+
+CREATE INDEX user_verification_tokens_expires_at ON user_verification_tokens (expires_at);
+
+CREATE INDEX user_verification_tokens_user_device ON user_verification_tokens (user_id, device_id);
+
+CREATE INDEX webauthn_challenges_expires_at ON webauthn_challenges (expires_at);
+
+CREATE INDEX webauthn_challenges_user_id ON webauthn_challenges (user_id);

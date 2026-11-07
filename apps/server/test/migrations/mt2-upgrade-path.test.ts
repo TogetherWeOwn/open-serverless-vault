@@ -79,8 +79,45 @@ describe("MT-2 upgrade path", () => {
     expect(await foreignKeyCheck(db)).toEqual([]);
   });
 
+  it("v0004 fixture loads files, Sends and session-class MFA state", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES);
+    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0004"] ?? "");
+    const expected: Record<string, number> = {};
+    for (const t of generateFixtureTables("0004")) {
+      if (t.name.startsWith("__")) continue;
+      expected[t.name] = (expected[t.name] ?? 0) + t.rows.length;
+    }
+    expect(await countRows(db)).toMatchObject({ ...expected, admin_state: 1 });
+    expect(expected.attachments).toBe(2);
+    expect(expected.sends).toBe(2);
+    expect(await foreignKeyCheck(db)).toEqual([]);
+  });
+
+  it("M2 fixtures upgrade without removing columns or rewriting rows", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES.slice(0, 3));
+    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0003"] ?? "");
+    const before = await countRows(db);
+    const columns = new Map<string, string[]>();
+    for (const table of Object.keys(before)) {
+      columns.set(table, (await tableInfo(db, table)).map((c) => c.name));
+    }
+    await applyMigrations(db, MIGRATION_FILES.slice(3));
+    const after = await countRows(db);
+    for (const [table, count] of Object.entries(before)) {
+      expect(after[table], `${table} row count`).toBe(count);
+      expect((await tableInfo(db, table)).map((c) => c.name)).toEqual(
+        expect.arrayContaining(columns.get(table) ?? []),
+      );
+    }
+    expect(await foreignKeyCheck(db)).toEqual([]);
+  });
+
   it("R-1: default fixtures carry no provider rows; the harness seeder is the only writer", async () => {
-    for (const version of ["0001", "0002", "0003"]) {
+    for (const version of ["0001", "0002", "0003", "0004"]) {
       const sql = FIXTURE_SQL_BY_VERSION[version] ?? "";
       expect(sql, `v${version} fixture mentions no twofactor INSERT`).not.toMatch(
         /INSERT INTO twofactor/i,
@@ -123,6 +160,7 @@ describe("MT-2 upgrade path", () => {
         "0001_initial.sql",
         "0002_admin_audit.sql",
         "0003_m2_personal_vault.sql",
+        "0004_m3_advanced_personal.sql",
       ]);
       return;
     }

@@ -4,6 +4,7 @@
   "files": {
     "0001_initial.sql": "ab7f81382ee770b790ff1da950e52bcbc895871e27858a3ad66ec4718bed3b74",
     "0002_admin_audit.sql": "5132996297536397127c7c7e2a3f8d469f932e41192727b921e413c9355de6c8",
-    "0003_m2_personal_vault.sql": "0dceee3052550eb0765ba3c6760aad32c5f3dfb506dd33ced2a52e8ec218d33a"
+    "0003_m2_personal_vault.sql": "0dceee3052550eb0765ba3c6760aad32c5f3dfb506dd33ced2a52e8ec218d33a",
+    "0004_m3_advanced_personal.sql": "7bf66a8b98d6dc927d17d87754b448b11e84a84c8b9019d2bc3bb1751a19761b"
   }
 }

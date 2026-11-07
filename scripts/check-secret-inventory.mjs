@@ -54,6 +54,7 @@ const ALLOWED_STORAGE = new Set([
   "plaintext:config:v1",
   "plaintext:hint:v1",
   "plaintext:id:v1",
+  "plaintext:protocol-state:v1",
 ]);
 
 const ALLOWED_PLAINTEXT = new Set([
@@ -63,10 +64,13 @@ const ALLOWED_PLAINTEXT = new Set([
   "plaintext:config:v1",
   "plaintext:hint:v1",
   "plaintext:id:v1",
+  "plaintext:protocol-state:v1",
 ]);
 
 function isSecretLike(column) {
   if (column.endsWith("_wrapped")) return true;
+  if (column.endsWith("_aead")) return true;
+  if (column.endsWith("_hmac")) return true;
   if (column.endsWith("_hash")) return true;
   if (column.endsWith("_salt")) return true;
   if (column.endsWith("_jwk")) return true;

@@ -9,6 +9,7 @@ import { env } from "cloudflare:test";
 import migration0001 from "../../migrations/0001_initial.sql?raw";
 import migration0002 from "../../migrations/0002_admin_audit.sql?raw";
 import migration0003 from "../../migrations/0003_m2_personal_vault.sql?raw";
+import migration0004 from "../../migrations/0004_m3_advanced_personal.sql?raw";
 import manifestJson from "../../migrations/manifest.json";
 import releasesJson from "../../migrations/releases.json";
 import snapshotSql from "../../schema/schema.snapshot.sql?raw";
@@ -17,6 +18,7 @@ import { CRYPTO_MIGRATION_ALLOWLIST, ENCRYPTED_COLUMNS } from "./fixtures";
 import fixtureV0001 from "./fixtures/v0001.sql?raw";
 import fixtureV0002 from "./fixtures/v0002.sql?raw";
 import fixtureV0003 from "./fixtures/v0003.sql?raw";
+import fixtureV0004 from "./fixtures/v0004.sql?raw";
 
 export interface Manifest {
   version: number;
@@ -34,6 +36,7 @@ export const MIGRATION_FILES: MigrationFile[] = [
   { name: "0001_initial.sql", sql: migration0001 },
   { name: "0002_admin_audit.sql", sql: migration0002 },
   { name: "0003_m2_personal_vault.sql", sql: migration0003 },
+  { name: "0004_m3_advanced_personal.sql", sql: migration0004 },
 ];
 
 export const SCHEMA_SNAPSHOT_SQL: string = snapshotSql;
@@ -42,6 +45,7 @@ export const FIXTURE_SQL_BY_VERSION: Record<string, string> = {
   // 0002 adds only the empty admin_audit table, so its fixture is byte-identical.
   "0002": fixtureV0002,
   "0003": fixtureV0003,
+  "0004": fixtureV0004,
 };
 export const RELEASES: { released: string[] } = releasesJson;
 
@@ -304,7 +308,7 @@ export function rowKey(table: string, row: Record<string, unknown>): string {
   }
   if (table === "twofactor") return `${cellKey(row.user_id)}|${cellKey(row.type)}`;
   if (table === "admin_state") return "singleton";
-  const id = row.id ?? row.challenge_id ?? row.token_hash ?? row.kid ?? row.key ?? row.user_id;
+  const id = row.id ?? row.challenge_id ?? row.token_hash ?? row.state_hash ?? row.kid ?? row.key ?? row.user_id;
   return cellKey(id);
 }
 

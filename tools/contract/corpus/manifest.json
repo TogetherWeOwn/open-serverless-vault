@@ -2318,6 +2318,26 @@
       },
       "fixtureIds": ["R2-B4-04-offline"],
       "gap": null
+    },
+    {
+      "id": "R2-A10-registration-clicked",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.10",
+        "row": "registration verification-email-clicked"
+      },
+      "method": "POST",
+      "path": "/identity/accounts/register/verification-email-clicked",
+      "features": ["OSV-AUTH-001"],
+      "auth": "none; absent baseline route",
+      "deny": "404; identity catcher body/content type unverified",
+      "fieldClasses": {
+        "request": "registration-link metadata/token; shape not pinned in R2 A.10",
+        "response": "source gap: absent identity catcher shape unverified"
+      },
+      "fixtureIds": [],
+      "gap": "R2 A.10 lists the current web-registration verification-email-clicked call as absent at the baseline and marks its E5 response unverified. R2 A.9 OQ-A-03 does not pin identity-catcher bytes/content type; do not invent a response or implement a future route."
     }
   ],
   "fixtures": [
@@ -3226,7 +3246,7 @@
     {
       "id": "R2-C2-05-example-offline",
       "file": "fixtures/R2-C2-05-example-offline.json",
-      "sha256": "4355e4f18b1131d78de5e862c7a835d86d251aa1873b58bfe17293ae1f50555a",
+      "sha256": "6cea2683dde0c9dca1d697ccdfebbefee140bfeb83bfec3e0d29f60e13546655",
       "source": {
         "id": "R2",
         "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
@@ -3237,7 +3257,7 @@
     {
       "id": "R2-C2-06-example-offline",
       "file": "fixtures/R2-C2-06-example-offline.json",
-      "sha256": "2ef38f25f8edc0d99829a544c157726ffcf71962c8c0216e2c6e49e4d7846e07",
+      "sha256": "27348f570a769e5d744b4e579a055f5703956503927e55e9ea7994eddd0cb194",
       "source": {
         "id": "R2",
         "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
@@ -3248,7 +3268,7 @@
     {
       "id": "R2-C2-07-example-offline",
       "file": "fixtures/R2-C2-07-example-offline.json",
-      "sha256": "14c57600518d7c08550d424586d2be2f14a31102bc6fbcdb43c36458a69b496d",
+      "sha256": "2930c589bd1588a85912a53ae93b77949b512a85b92ee2d9ab8755624a3261e1",
       "source": {
         "id": "R2",
         "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",

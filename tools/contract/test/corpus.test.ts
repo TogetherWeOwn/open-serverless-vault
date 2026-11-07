@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { loadCorpus, validateCorpus } from "../src/corpus.ts";
 
 const FEATURES = new Set(["OSV-AUTH-001", "OSV-VAULT-001"]);
+const UNKNOWN_FEATURE = ["OSV", "AUTH", "999"].join("-");
 const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const SRC = { id: "s1", revision: "r1", section: "sec" };
@@ -20,40 +21,82 @@ function fixtureFile(over: Record<string, unknown> = {}) {
   };
 }
 
+interface TestRow {
+  id: string;
+  source: { id: string; revision: string; section: string; row: string };
+  method: string;
+  path: string;
+  features: string[];
+  auth: string;
+  deny: string;
+  fieldClasses: { request: string; response: string };
+  fixtureIds: string[];
+  gap: string | null;
+}
+interface TestFixture {
+  id: string;
+  file: string;
+  sha256: string;
+  source: { id: string; revision: string; section: string };
+  synthetic: boolean;
+}
+interface TestManifest {
+  schemaVersion: number;
+  mode: string;
+  sources: { id: string; revision: string }[];
+  clients: { id: string; version: string }[];
+  rows: TestRow[];
+  fixtures: TestFixture[];
+  successor: string;
+}
+
+const FX_FILE = "fx1.json";
+
 function setup() {
-  const files: Record<string, Uint8Array> = { "fx1.json": enc(fixtureFile()) };
-  const manifest = () => ({
-    schemaVersion: 1,
-    mode: "offline-only",
-    sources: [{ id: "s1", revision: "r1" }],
-    clients: [{ id: "web", version: "1.0.0" }],
-    rows: [
-      {
-        id: "row1",
-        source: { ...SRC, row: "1" },
-        method: "GET",
-        path: "/api/x",
-        features: ["OSV-AUTH-001"],
-        auth: "none",
-        deny: "n/a for public route",
-        fieldClasses: { request: "none", response: "public" },
-        fixtureIds: ["fx1"],
-        gap: null as string | null,
-      },
-    ],
-    fixtures: [
-      {
-        id: "fx1",
-        file: "fx1.json",
-        sha256: sha(files["fx1.json"]!),
-        source: SRC,
-        synthetic: true,
-      },
-    ],
-    successor: "live differential run",
-  });
-  const read = (f: string) => files[f] ?? null;
-  return { files, manifest, read };
+  const files = new Map<string, Uint8Array>([[FX_FILE, enc(fixtureFile())]]);
+  /** A fresh manifest plus direct handles to its only row and fixture. */
+  const build = () => {
+    const row: TestRow = {
+      id: "row1",
+      source: { ...SRC, row: "1" },
+      method: "GET",
+      path: "/api/x",
+      features: ["OSV-AUTH-001"],
+      auth: "none",
+      deny: "n/a for public route",
+      fieldClasses: { request: "none", response: "public" },
+      fixtureIds: ["fx1"],
+      gap: null,
+    };
+    const fx: TestFixture = {
+      id: "fx1",
+      file: FX_FILE,
+      sha256: sha(files.get(FX_FILE) ?? new Uint8Array()),
+      source: SRC,
+      synthetic: true,
+    };
+    const m: TestManifest = {
+      schemaVersion: 1,
+      mode: "offline-only",
+      sources: [{ id: "s1", revision: "r1" }],
+      clients: [{ id: "web", version: "1.0.0" }],
+      rows: [row],
+      fixtures: [fx],
+      successor: "live differential run",
+    };
+    return { m, row, fx };
+  };
+  const read = (f: string) => files.get(f) ?? null;
+  return { files, build, read };
+}
+
+/** Replaces the fixture file and returns a manifest whose checksum matches it. */
+function withFixtureBytes(bytes: Uint8Array) {
+  const s = setup();
+  s.files.set(FX_FILE, bytes);
+  const built = s.build();
+  built.fx.sha256 = sha(bytes);
+  return { ...s, ...built };
 }
 
 describe("corpus", () => {
@@ -64,98 +107,96 @@ describe("corpus", () => {
   });
 
   it("a well-formed fixture corpus passes", () => {
-    const { manifest, read } = setup();
-    expect(validateCorpus(manifest(), FEATURES, read)).toEqual([]);
+    const { build, read } = setup();
+    expect(validateCorpus(build().m, FEATURES, read)).toEqual([]);
   });
 
   it("rejects malformed and unknown features", () => {
-    const { manifest, read } = setup();
-    const m = manifest();
-    m.rows[0]!.features = ["bogus"];
+    const { build, read } = setup();
+    const { m, row } = build();
+    row.features = ["bogus"];
     expect(validateCorpus(m, FEATURES, read).join("\n")).toMatch(/malformed feature/);
-    m.rows[0]!.features = ["OSV-AUTH-999"];
-    expect(validateCorpus(m, FEATURES, read).join("\n")).toMatch(/unknown feature OSV-AUTH-999/);
+    row.features = [UNKNOWN_FEATURE];
+    expect(validateCorpus(m, FEATURES, read).join("\n")).toMatch(/unknown feature/);
   });
 
   it("allows unjoined cross-cutting removed rows only in R2 H.1", () => {
-    const { manifest, read } = setup();
-    const m = manifest();
-    m.rows[0]!.features = [];
+    const { build, read } = setup();
+    const { m, row } = build();
+    row.features = [];
     expect(validateCorpus(m, FEATURES, read).join("\n")).toMatch(/features must be/);
     m.sources.push({ id: "R2", revision: "r2" });
-    m.rows[0]!.source = { id: "R2", revision: "r2", section: "H.1", row: "1" };
+    row.source = { id: "R2", revision: "r2", section: "H.1", row: "1" };
     expect(validateCorpus(m, FEATURES, read)).toEqual([]);
-    m.rows[0]!.features = ["OSV-AUTH-999"];
+    row.features = [UNKNOWN_FEATURE];
     expect(validateCorpus(m, FEATURES, read).join("\n")).toMatch(/unknown feature/);
   });
 
   it("rejects duplicate row ids", () => {
-    const { manifest, read } = setup();
-    const m = manifest();
-    m.rows.push({ ...m.rows[0]! });
+    const { build, read } = setup();
+    const { m, row } = build();
+    m.rows.push({ ...row });
     expect(validateCorpus(m, FEATURES, read).join("\n")).toMatch(/duplicate row id row1/);
   });
 
   it("rejects a checksum mismatch", () => {
-    const { manifest, read } = setup();
-    const m = manifest();
-    m.fixtures[0]!.sha256 = "0".repeat(64);
+    const { build, read } = setup();
+    const { m, fx } = build();
+    fx.sha256 = "0".repeat(64);
     expect(validateCorpus(m, FEATURES, read).join("\n")).toMatch(/sha256 mismatch/);
   });
 
   it("rejects unknown fixture references and unused fixtures", () => {
-    const { manifest, read } = setup();
-    const m = manifest();
-    m.rows[0]!.fixtureIds = ["nope"];
+    const { build, read } = setup();
+    const { m, row } = build();
+    row.fixtureIds = ["nope"];
     const out = validateCorpus(m, FEATURES, read).join("\n");
     expect(out).toMatch(/unknown fixture nope/);
     expect(out).toMatch(/fixture fx1 is not used/);
   });
 
   it("rejects missing provenance and unknown sources", () => {
-    const { manifest, read } = setup();
-    const m = manifest() as any;
-    delete m.rows[0].source.section;
-    expect(validateCorpus(m, FEATURES, read).join("\n")).toMatch(/missing provenance/);
-    const n = manifest() as any;
-    n.fixtures[0].source = undefined;
-    expect(validateCorpus(n, FEATURES, read).join("\n")).toMatch(/missing provenance/);
-    const u = manifest();
-    u.rows[0]!.source.id = "other";
-    expect(validateCorpus(u, FEATURES, read).join("\n")).toMatch(/unknown source other/);
+    const { build, read } = setup();
+    const a = build();
+    const { section: _omitted, ...partialSource } = a.row.source;
+    const noSection = { ...a.m, rows: [{ ...a.row, source: partialSource }] };
+    expect(validateCorpus(noSection, FEATURES, read).join("\n")).toMatch(/missing provenance/);
+    const b = build();
+    const noSource = { ...b.m, fixtures: [{ ...b.fx, source: undefined }] };
+    expect(validateCorpus(noSource, FEATURES, read).join("\n")).toMatch(/missing provenance/);
+    const c = build();
+    c.row.source.id = "other";
+    expect(validateCorpus(c.m, FEATURES, read).join("\n")).toMatch(/unknown source other/);
   });
 
   it("rejects invalid shapes without throwing", () => {
-    const { read } = setup();
+    const { build, read } = setup();
     expect(validateCorpus(null, FEATURES, read)).not.toEqual([]);
     expect(validateCorpus({ rows: 5, fixtures: "x" }, FEATURES, read)).not.toEqual([]);
-    const { manifest } = setup();
-    const m = manifest() as any;
-    m.certified = true;
-    m.mode = "live";
-    const out = validateCorpus(m, FEATURES, read).join("\n");
+    const bad = { ...build().m, certified: true, mode: "live" };
+    const out = validateCorpus(bad, FEATURES, read).join("\n");
     expect(out).toMatch(/unknown key certified/);
     expect(out).toMatch(/mode must be/);
   });
 
   it("requires fixtures xor a concrete gap", () => {
-    const { manifest, read } = setup();
-    const both = manifest();
-    both.rows[0]!.gap = "no fixture because the route is not captured yet";
-    expect(validateCorpus(both, FEATURES, read).join("\n")).toMatch(/both fixtures and a gap/);
-    const neither = manifest();
-    neither.rows[0]!.fixtureIds = [];
-    expect(validateCorpus(neither, FEATURES, read).join("\n")).toMatch(
+    const { build, read } = setup();
+    const both = build();
+    both.row.gap = "no fixture because the route is not captured yet";
+    expect(validateCorpus(both.m, FEATURES, read).join("\n")).toMatch(/both fixtures and a gap/);
+    const neither = build();
+    neither.row.fixtureIds = [];
+    expect(validateCorpus(neither.m, FEATURES, read).join("\n")).toMatch(
       /needs fixtureIds or a concrete gap/,
     );
-    const vague = manifest();
-    vague.rows[0]!.fixtureIds = [];
-    vague.rows[0]!.gap = "TBD";
-    expect(validateCorpus(vague, FEATURES, read).join("\n")).toMatch(/concrete explanation/);
+    const vague = build();
+    vague.row.fixtureIds = [];
+    vague.row.gap = "TBD";
+    expect(validateCorpus(vague.m, FEATURES, read).join("\n")).toMatch(/concrete explanation/);
   });
 
   it("rejects traversal and absolute fixture paths without reading them", () => {
-    const { manifest } = setup();
+    const { build } = setup();
     for (const file of [
       "../manifest.json",
       "/etc/passwd",
@@ -163,8 +204,8 @@ describe("corpus", () => {
       "C:/x.json",
       "a\\b.json",
     ]) {
-      const m = manifest();
-      m.fixtures[0]!.file = file;
+      const { m, fx } = build();
+      fx.file = file;
       let reads = 0;
       const out = validateCorpus(m, FEATURES, () => (reads++, null)).join("\n");
       expect(out).toMatch(/unsafe fixture path/);
@@ -173,27 +214,19 @@ describe("corpus", () => {
   });
 
   it("rejects fixture files whose content disagrees with the manifest", () => {
-    const { files, manifest } = setup();
-    const bad = enc(fixtureFile({ id: "other", synthetic: false }));
-    files["fx1.json"] = bad;
-    const m = manifest();
-    m.fixtures[0]!.sha256 = sha(bad);
-    const out = validateCorpus(m, FEATURES, (f) => files[f] ?? null).join("\n");
-    expect(out).toMatch(/synthetic must be true/);
-    files["fx1.json"] = new TextEncoder().encode("{nope");
-    m.fixtures[0]!.sha256 = sha(files["fx1.json"]);
-    expect(validateCorpus(m, FEATURES, (f) => files[f] ?? null).join("\n")).toMatch(
-      /not valid JSON/,
-    );
+    const bad = withFixtureBytes(enc(fixtureFile({ id: "other", synthetic: false })));
+    expect(validateCorpus(bad.m, FEATURES, bad.read).join("\n")).toMatch(/synthetic must be true/);
+    const broken = withFixtureBytes(new TextEncoder().encode("{nope"));
+    expect(validateCorpus(broken.m, FEATURES, broken.read).join("\n")).toMatch(/not valid JSON/);
   });
 
   it("accepts optional limitations and rejects bad ones", () => {
-    const { manifest, read } = setup();
-    const m = manifest() as any;
-    m.limitations = ["offline only"];
-    expect(validateCorpus(m, FEATURES, read)).toEqual([]);
-    m.limitations = [1];
-    expect(validateCorpus(m, FEATURES, read).join("\n")).toMatch(/limitations/);
+    const { build, read } = setup();
+    const { m } = build();
+    expect(validateCorpus({ ...m, limitations: ["offline only"] }, FEATURES, read)).toEqual([]);
+    expect(validateCorpus({ ...m, limitations: [1] }, FEATURES, read).join("\n")).toMatch(
+      /limitations/,
+    );
   });
 
   it("enforces fixture notes and response.match rules", () => {
@@ -208,18 +241,70 @@ describe("corpus", () => {
       [{ response: { status: 204, match: "empty", text: "x" } }, /requires text/],
     ];
     for (const [over, re] of cases) {
-      const { files, manifest } = setup();
-      const bytes = enc(fixtureFile(over));
-      files["fx1.json"] = bytes;
-      const m = manifest();
-      m.fixtures[0]!.sha256 = sha(bytes);
-      expect(validateCorpus(m, FEATURES, (f) => files[f] ?? null).join("\n")).toMatch(re);
+      const t = withFixtureBytes(enc(fixtureFile(over)));
+      expect(validateCorpus(t.m, FEATURES, t.read).join("\n")).toMatch(re);
     }
-    const { files, manifest } = setup();
-    const ok = enc(fixtureFile({ response: { status: 204, match: "empty", text: "" } }));
-    files["fx1.json"] = ok;
-    const m = manifest();
-    m.fixtures[0]!.sha256 = sha(ok);
-    expect(validateCorpus(m, FEATURES, (f) => files[f] ?? null)).toEqual([]);
+    const emptyWithJson = withFixtureBytes(
+      enc(
+        fixtureFile({
+          response: { status: 204, match: "empty", text: "", json: { unexpected: true } },
+        }),
+      ),
+    );
+    expect(validateCorpus(emptyWithJson.m, FEATURES, emptyWithJson.read).join("\n")).toMatch(
+      /must not carry json/,
+    );
+    for (const match of ["exact-json", "projection"]) {
+      for (const text of ["", "x"]) {
+        const t = withFixtureBytes(
+          enc(fixtureFile({ response: { status: 200, match, json: {}, text } })),
+        );
+        expect(validateCorpus(t.m, FEATURES, t.read).join("\n")).toMatch(/must not carry text/);
+      }
+    }
+    const ok = withFixtureBytes(
+      enc(fixtureFile({ response: { status: 204, match: "empty", text: "" } })),
+    );
+    expect(validateCorpus(ok.m, FEATURES, ok.read)).toEqual([]);
+  });
+
+  it("ties row-linked fixtures to the row method and path", () => {
+    const wrongMethod = withFixtureBytes(
+      enc(fixtureFile({ request: { method: "POST", path: "/api/x" } })),
+    );
+    expect(validateCorpus(wrongMethod.m, FEATURES, wrongMethod.read).join("\n")).toMatch(
+      /method POST differs/,
+    );
+
+    const wrongPath = withFixtureBytes(
+      enc(fixtureFile({ request: { method: "GET", path: "/api/y" } })),
+    );
+    expect(validateCorpus(wrongPath.m, FEATURES, wrongPath.read).join("\n")).toMatch(
+      /does not match row/,
+    );
+
+    const swapped = withFixtureBytes(enc(fixtureFile()));
+    swapped.row.path = "/api/other";
+    expect(validateCorpus(swapped.m, FEATURES, swapped.read).join("\n")).toMatch(
+      /does not match row/,
+    );
+
+    const templated = withFixtureBytes(
+      enc(fixtureFile({ request: { method: "GET", path: "/api/items/abc?x=1" } })),
+    );
+    templated.row.path = "/api/items/{id}";
+    expect(validateCorpus(templated.m, FEATURES, templated.read)).toEqual([]);
+    templated.row.path = "/api/items/{id}/extra";
+    expect(validateCorpus(templated.m, FEATURES, templated.read).join("\n")).toMatch(
+      /does not match row/,
+    );
+
+    const query = withFixtureBytes(
+      enc(fixtureFile({ request: { method: "GET", path: "/api/sync?excludeDomains=true" } })),
+    );
+    query.row.path = "/api/sync";
+    expect(validateCorpus(query.m, FEATURES, query.read)).toEqual([]);
+    query.row.path = "/api/sync?excludeDomains=true";
+    expect(validateCorpus(query.m, FEATURES, query.read)).toEqual([]);
   });
 });

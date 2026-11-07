@@ -47,6 +47,35 @@ describe("personal offline source contracts", () => {
     }
   });
 
+  it("retains descriptive client-called absent routes and unresolved scenarios", () => {
+    const { manifest } = loadCorpus();
+    const ids = manifest.rows
+      .filter((r) => !Object.hasOwn(PERSONAL_ROWS, r.source.section))
+      .map((r) => r.id)
+      .sort();
+    expect(ids).toEqual([
+      "R2-A10-passkey-options",
+      "R2-A10-registration-clicked",
+      "R2-B-negative-device-deactivate",
+      "R2-B-negative-device-delete",
+      "R2-B-negative-resend-otp",
+      "R2-B-negative-verify-devices-post",
+      "R2-B-negative-verify-devices-put",
+      "R2-C-negative-folders-bulk",
+      "R2-guard-body",
+      "R2-prelogin-decoy",
+    ]);
+  });
+
+  it("keeps secure-note alias requests and projections on type 2", () => {
+    const { fixtures } = loadCorpus();
+    for (const ordinal of ["05", "06", "07"]) {
+      const fixture = fixtures.get(`R2-C2-${ordinal}-example-offline`);
+      expect(fixture?.request.json).toMatchObject({ type: 2, secureNote: { type: 0 } });
+      expect(fixture?.response.json).toMatchObject({ type: 2, secureNote: { type: 0 } });
+    }
+  });
+
   it("never enrolls offline examples as passing endpoint cases", () => {
     const { manifest } = loadCorpus();
     const endpointIds = new Set(CASES.map((c) => c.id));
@@ -101,6 +130,7 @@ describe("personal offline source contracts", () => {
       "R2-A10-passkey-options",
       "R2-guard-body",
       "R2-prelogin-decoy",
+      "R2-A10-registration-clicked",
     ]);
   });
 });

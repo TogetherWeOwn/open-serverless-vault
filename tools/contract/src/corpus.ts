@@ -112,6 +112,20 @@ export function isSafeCorpusPath(file: unknown): file is string {
   return file.split("/").every((seg) => seg !== ".." && seg !== "." && seg !== "");
 }
 
+const stripQuery = (p: string): string => p.split("?")[0] ?? "";
+const isTemplateSegment = (seg: string): boolean => /^\{[^{}/]+\}$/.test(seg);
+
+/** True when a fixture path fits a row path; `{name}` row segments match any one segment. */
+export function pathMatches(rowPath: string, fixturePath: string): boolean {
+  const want = stripQuery(rowPath).split("/");
+  const got = stripQuery(fixturePath).split("/");
+  if (want.length !== got.length) return false;
+  return want.every((seg, i) => {
+    const actual = got[i] ?? "";
+    return isTemplateSegment(seg) ? actual.length > 0 : seg === actual;
+  });
+}
+
 function sha256Hex(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
@@ -176,8 +190,11 @@ function checkFixtureShape(f: unknown, where: string, out: string[]): f is Corpu
       out.push(`${where}: response.text must be a string`);
     if (res.match === "exact-json" || res.match === "projection") {
       if (res.json === undefined) out.push(`${where}: response.match ${res.match} requires json`);
+      if (res.text !== undefined)
+        out.push(`${where}: response.match ${res.match} must not carry text`);
     } else if (res.match === "empty") {
       if (res.text !== "") out.push(`${where}: response.match empty requires text to be ""`);
+      if (res.json !== undefined) out.push(`${where}: response.match empty must not carry json`);
     } else out.push(`${where}: response.match must be exact-json, projection or empty`);
   }
   return out.length === before;
@@ -242,7 +259,7 @@ export function validateCorpus(
   // Fixtures
   const fixtureIds = new Set<string>();
   const usedFixtures = new Set<string>();
-  const fixtureSources = new Map<string, CorpusFixtureRef["source"]>();
+  const fixtureRequests = new Map<string, { method: string; path: string }>();
   if (!Array.isArray(manifest.fixtures)) out.push("manifest: fixtures must be an array");
   else {
     manifest.fixtures.forEach((r: unknown, i) => {
@@ -288,7 +305,7 @@ export function validateCorpus(
           for (const k of ["id", "revision", "section"])
             if (fs[k] !== rs[k]) out.push(`${name}: file source.${k} differs from manifest`);
       }
-      if (id !== null) fixtureSources.set(id, f.source);
+      if (id !== null) fixtureRequests.set(id, { method: f.request.method, path: f.request.path });
     });
   }
 
@@ -354,7 +371,18 @@ export function validateCorpus(
         for (const id of ids) {
           if (typeof id !== "string") continue;
           if (!fixtureIds.has(id)) out.push(`${name}: unknown fixture ${id}`);
-          else usedFixtures.add(id);
+          else {
+            usedFixtures.add(id);
+            const req = fixtureRequests.get(id);
+            if (req !== undefined) {
+              if (isStr(r.method) && req.method !== r.method)
+                out.push(
+                  `${name}: fixture ${id} method ${req.method} differs from row ${r.method}`,
+                );
+              if (isStr(r.path) && !pathMatches(r.path, req.path))
+                out.push(`${name}: fixture ${id} path ${req.path} does not match row ${r.path}`);
+            }
+          }
         }
     });
   }

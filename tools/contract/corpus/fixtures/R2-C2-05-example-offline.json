@@ -16,7 +16,7 @@
     },
     "json": {
       "encryptedFor": "00000000-0000-4000-8000-000000000001",
-      "type": 1,
+      "type": 2,
       "name": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
       "secureNote": {
         "type": 0
@@ -28,7 +28,7 @@
     "match": "projection",
     "json": {
       "object": "cipherDetails",
-      "type": 1,
+      "type": 2,
       "name": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
       "secureNote": {
         "type": 0

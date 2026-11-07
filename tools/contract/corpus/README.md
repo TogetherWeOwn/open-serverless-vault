@@ -97,6 +97,8 @@ The complete machine-readable list is `rows` where `gap` is non-null:
 - `R2-H1-01`: removed identity registration catcher bytes/content type are not
   established by R2 A.9 OQ-A-03.
 - `R2-A10-passkey-options`: absent identity assertion-options has the same catcher gap.
+- `R2-A10-registration-clicked`: the current web-registration verification-click call
+  is absent at the baseline; R2 A.10 marks its identity-catcher shape unverified.
 - `R2-guard-body`: access-guard E7 401 body/content type is explicitly unverified in
   R2 OQ-X-03. Existing runner observations are a separate evidence lineage; they do
   not rewrite the accepted R2 revision or manufacture a new offline capture.

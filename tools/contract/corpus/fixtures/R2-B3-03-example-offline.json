@@ -1,0 +1,47 @@
+{
+  "id": "R2-B3-03-example-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "0.4 E1; B.3 not-found or mismatched-request"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. All credentials/keys/ciphertext/date/UUID values are inert substitutions, not crypto vectors. Projection means only the listed fields; JSON-value equality never means serialization-byte equality. Preconditions and side effects require successor integration tests.",
+  "request": {
+    "method": "PUT",
+    "path": "/api/auth-requests/{id}",
+    "headers": {
+      "authorization": "Bearer synthetic-access-placeholder",
+      "bitwarden-client-version": "2026.10.1"
+    },
+    "json": {
+      "deviceIdentifier": "00000000-0000-4000-8000-000000000001",
+      "key": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "masterPasswordHash": null,
+      "requestApproved": true
+    }
+  },
+  "response": {
+    "status": 400,
+    "match": "exact-json",
+    "json": {
+      "message": "AuthRequest doesn't exist",
+      "validationErrors": {
+        "": ["AuthRequest doesn't exist"]
+      },
+      "errorModel": {
+        "message": "AuthRequest doesn't exist",
+        "object": "error"
+      },
+      "error": "",
+      "error_description": "",
+      "exceptionMessage": null,
+      "exceptionStackTrace": null,
+      "innerExceptionMessage": null,
+      "object": "error"
+    },
+    "headers": {
+      "content-type": "application/json"
+    }
+  }
+}

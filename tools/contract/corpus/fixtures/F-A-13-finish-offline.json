@@ -1,0 +1,52 @@
+{
+  "id": "F-A-13-finish-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "A.6 RegisterFinishRequest; A.8 F-A-13"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. Tokens, UUIDs, dates and opaque strings are fabricated non-secret placeholders, not crypto vectors or usable credentials. JSON equality does not assert serialization, timing, state transitions or endpoint compliance.",
+  "request": {
+    "method": "POST",
+    "path": "/identity/accounts/register/finish",
+    "json": {
+      "email": "bob@example.test",
+      "emailVerificationToken": "synthetic-registration-token",
+      "userAsymmetricKeys": {
+        "publicKey": "synthetic-public-key",
+        "encryptedPrivateKey": "synthetic-wrapped-private-key"
+      },
+      "masterPasswordAuthentication": {
+        "kdf": {
+          "kdfType": 0,
+          "iterations": 600000,
+          "memory": null,
+          "parallelism": null
+        },
+        "salt": "bob@example.test",
+        "masterPasswordAuthenticationHash": "synthetic-auth-hash"
+      },
+      "masterPasswordUnlock": {
+        "kdf": {
+          "kdfType": 0,
+          "iterations": 600000,
+          "memory": null,
+          "parallelism": null
+        },
+        "salt": "bob@example.test",
+        "masterKeyWrappedUserKey": "synthetic-wrapped-user-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "match": "exact-json",
+    "json": {
+      "object": "registerFinish"
+    },
+    "headers": {
+      "content-type": "application/json"
+    }
+  }
+}

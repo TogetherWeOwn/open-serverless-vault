@@ -1,0 +1,22 @@
+{
+  "id": "F-A-14-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "A.8 F-A-14"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. Tokens, UUIDs, dates and opaque strings are fabricated non-secret placeholders, not crypto vectors or usable credentials. JSON equality does not assert serialization, timing, state transitions or endpoint compliance.",
+  "request": {
+    "method": "POST",
+    "path": "/identity/accounts/register/send-verification-email",
+    "json": {
+      "email": "bob@example.test"
+    }
+  },
+  "response": {
+    "status": 204,
+    "match": "empty",
+    "text": ""
+  }
+}

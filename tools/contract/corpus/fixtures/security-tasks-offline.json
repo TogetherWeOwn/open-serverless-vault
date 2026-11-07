@@ -1,0 +1,25 @@
+{
+  "id": "security-tasks-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "B.1 /api/tasks"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. Tokens, UUIDs, dates and opaque strings are fabricated non-secret placeholders, not crypto vectors or usable credentials. JSON equality does not assert serialization, timing, state transitions or endpoint compliance.",
+  "request": {
+    "method": "GET",
+    "path": "/api/tasks"
+  },
+  "response": {
+    "status": 200,
+    "match": "exact-json",
+    "json": {
+      "data": [],
+      "object": "list"
+    },
+    "headers": {
+      "content-type": "application/json"
+    }
+  }
+}

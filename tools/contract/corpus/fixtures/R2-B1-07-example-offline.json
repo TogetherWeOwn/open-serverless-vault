@@ -1,0 +1,34 @@
+{
+  "id": "R2-B1-07-example-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "B Models Keys; F-B-04"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. All credentials/keys/ciphertext/date/UUID values are inert substitutions, not crypto vectors. Projection means only the listed fields; JSON-value equality never means serialization-byte equality. Preconditions and side effects require successor integration tests.",
+  "request": {
+    "method": "POST",
+    "path": "/api/accounts/keys",
+    "headers": {
+      "authorization": "Bearer synthetic-access-placeholder",
+      "bitwarden-client-version": "2026.10.1"
+    },
+    "json": {
+      "encryptedPrivateKey": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "publicKey": "synthetic-public-key"
+    }
+  },
+  "response": {
+    "status": 200,
+    "match": "exact-json",
+    "json": {
+      "privateKey": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "publicKey": "synthetic-public-key",
+      "object": "keys"
+    },
+    "headers": {
+      "content-type": "application/json"
+    }
+  }
+}

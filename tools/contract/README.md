@@ -27,6 +27,15 @@ record behaviour we observed on the oracle that the spec does not state. Every c
 checks the global response headers. Feature ids cite parity-matrix rows (`OSV-…`) or
 out-of-scope rows (`OOS-…`).
 
+## Offline personal corpus
+
+[`corpus/manifest.json`](corpus/manifest.json) maps the accepted personal-route source
+rows to synthetic request/response examples or explicit source gaps. See
+[`corpus/README.md`](corpus/README.md) for provenance, comparison modes, exclusions and
+the integration successor boundary. `src/corpus.ts` and `test/*corpus.test.ts` validate
+integrity in the existing required Actions unit job. They do not contact an endpoint,
+start Workers, certify compliance, or enroll absent routes as passing cases.
+
 ## Pending cases (`pending.json`)
 
 A case OSV does not pass yet. The PR check expects it to fail and **fails if it passes**, so

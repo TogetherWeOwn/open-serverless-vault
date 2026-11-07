@@ -1,0 +1,3632 @@
+{
+  "schemaVersion": 1,
+  "mode": "offline-only",
+  "sources": [
+    {
+      "id": "R2",
+      "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+      "section": "Accepted API compatibility specification v0; baseline 1.37.4 @ 7c188967e7a467b19b2757bc3326f9cf3ccae327"
+    },
+    {
+      "id": "R3",
+      "revision": "312bb813-38a4-4e73-8b81-b6bf07ab517c",
+      "section": "2; 4.1 BCS-1; 5.3 tier-0"
+    },
+    {
+      "id": "personal-vault-spec",
+      "revision": "f0921413-e7eb-40f7-ae1d-7c64085d8627",
+      "section": "1.1; AC-3/8/11; PV-16"
+    }
+  ],
+  "clients": [
+    {
+      "id": "CHR",
+      "version": "2026.10.1"
+    },
+    {
+      "id": "LNX",
+      "version": "2026.10.2"
+    },
+    {
+      "id": "CLI",
+      "version": "2026.10.1"
+    }
+  ],
+  "rows": [
+    {
+      "id": "R2-A2-01",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.2",
+        "row": "1"
+      },
+      "method": "POST",
+      "path": "/identity/connect/token",
+      "features": ["OSV-AUTH-004", "OSV-AUTH-005", "OSV-AUTH-006"],
+      "auth": "none / refresh / user-apikey / org-apikey / send-access (by `grant_type`); Per grant (A.3)",
+      "deny": "400 E1; 400 `TwoFactorChallenge`; 400 `{\"error\":\"invalid_grant\"}` (refresh); 400/404 `SendAccessError`; 429",
+      "fieldClasses": {
+        "request": "server-verified secrets: password, refresh_token, client_secret, twoFactorToken; metadata: grant_type, scope, client and device fields. R2 A.6.",
+        "response": "server-issued credentials: access_token, refresh_token, TwoFactorToken; wrapped keys: Key, PrivateKey, AccountKeys, UserDecryptionOptions; metadata: KDF, scope, expiry, policy and challenge provider maps. R2 A.6."
+      },
+      "fixtureIds": [
+        "F-A-02-offline",
+        "F-A-03-offline",
+        "F-A-04-offline",
+        "F-A-07-invalid-offline",
+        "F-A-passkey-unsupported-offline"
+      ],
+      "gap": null
+    },
+    {
+      "id": "R2-A2-02",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.2",
+        "row": "2"
+      },
+      "method": "POST",
+      "path": "/identity/accounts/prelogin",
+      "features": ["OSV-AUTH-003", "OSV-CRYPTO-001"],
+      "auth": "none; —",
+      "deny": "429; 400 on bad JSON",
+      "fieldClasses": {
+        "request": "metadata only; JSON `{email}`",
+        "response": "metadata only; `PreloginResponse` (camelCase)"
+      },
+      "fixtureIds": ["prelogin-alias-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-A2-03",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.2",
+        "row": "3"
+      },
+      "method": "POST",
+      "path": "/identity/accounts/prelogin/password",
+      "features": ["OSV-AUTH-003", "OSV-CRYPTO-001"],
+      "auth": "none; —",
+      "deny": "429",
+      "fieldClasses": {
+        "request": "metadata only; JSON `{email}`",
+        "response": "metadata only; `PreloginResponse` (camelCase)"
+      },
+      "fixtureIds": ["prelogin-current-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-A2-04",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.2",
+        "row": "4"
+      },
+      "method": "POST",
+      "path": "/identity/accounts/register/send-verification-email",
+      "features": ["OSV-AUTH-001", "OSV-AUTH-002"],
+      "auth": "none; Signups allowed for the email domain, or an invitation exists and mail is disabled",
+      "deny": "400 E1 \"Registration not allowed or user already exists\"; 429",
+      "fieldClasses": {
+        "request": "metadata only; JSON `{email, name?}` (`receiveMarketingEmails`, `openOrgInvite` ignored)",
+        "response": "metadata only; 204 empty (mail mode); or a 200 token as JSON string (`Accept: application/json`) or text/plain"
+      },
+      "fixtureIds": ["F-A-13-start-offline", "F-A-14-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-A2-05",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.2",
+        "row": "5"
+      },
+      "method": "POST",
+      "path": "/identity/accounts/register/finish",
+      "features": ["OSV-AUTH-001", "OSV-AUTH-002", "OSV-CRYPTO-004"],
+      "auth": "none (token in body); A valid one of: `emailVerificationToken`; EA invite (`acceptEmergencyAccessId` + `acceptEmergencyAccessInviteToken`); org invite (`organizationUserId` + `orgInviteToken`)",
+      "deny": "422 E1 \"Unexpected RegisterData format\" (KDF/salt mismatch); 400 E1 (bad/mismatched token, name >50, hints disabled, user exists, signups closed); 429",
+      "fieldClasses": {
+        "request": "server-verified secret: emailVerificationToken and authentication hash; wrapped-user-key: masterKeyWrappedUserKey; wrapped-private-key: encryptedPrivateKey; public key: publicKey; metadata: email/salt/KDF. R2 A.6.",
+        "response": "metadata only; `{\"object\":\"registerFinish\"}`"
+      },
+      "fixtureIds": ["F-A-13-finish-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-A5-20",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.5",
+        "row": "20"
+      },
+      "method": "GET",
+      "path": "/api/settings/domains",
+      "features": ["OSV-VAULT-022"],
+      "auth": "access; —",
+      "deny": "401",
+      "fieldClasses": {
+        "request": "metadata only; (Bitwarden `excluded` query **ignored**)",
+        "response": "metadata only; `DomainsResponse` (camelCase, `object:\"domains\"`)"
+      },
+      "fixtureIds": ["R2-A5-20-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-A5-21",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.5",
+        "row": "21"
+      },
+      "method": "POST",
+      "path": "/api/settings/domains",
+      "features": ["OSV-VAULT-022"],
+      "auth": "access; —",
+      "deny": "400 bad JSON",
+      "fieldClasses": {
+        "request": "metadata only; `UpdateDomainsRequest`",
+        "response": "metadata only; **`{}`** (Bitwarden returns DomainsResponse)"
+      },
+      "fixtureIds": ["R2-A5-21-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-A5-22",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.5",
+        "row": "22"
+      },
+      "method": "PUT",
+      "path": "/api/settings/domains",
+      "features": ["OSV-VAULT-022"],
+      "auth": "access; —",
+      "deny": "same",
+      "fieldClasses": {
+        "request": "metadata only; `UpdateDomainsRequest`",
+        "response": "metadata only; `{}`"
+      },
+      "fixtureIds": ["R2-A5-22-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-01",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "1"
+      },
+      "method": "GET",
+      "path": "/api/accounts/profile",
+      "features": ["OSV-AUTH-015"],
+      "auth": "access; self",
+      "deny": "E7",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; none",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; Profile (camel, object \"profile\")"
+      },
+      "fixtureIds": ["R2-B1-01-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-02",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "2"
+      },
+      "method": "PUT",
+      "path": "/api/accounts/profile",
+      "features": ["OSV-AUTH-015"],
+      "auth": "access; self",
+      "deny": "400 \"The field Name must be a string with a maximum length of 50.\"",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; `name` (string; max 50 bytes); `culture` ignored",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; Profile"
+      },
+      "fixtureIds": ["R2-B1-02-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-03",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "3"
+      },
+      "method": "POST",
+      "path": "/api/accounts/profile",
+      "features": ["OSV-AUTH-015"],
+      "auth": "access; self",
+      "deny": "same",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; same as PUT",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; Profile"
+      },
+      "fixtureIds": ["R2-B1-03-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-04",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "4"
+      },
+      "method": "PUT",
+      "path": "/api/accounts/avatar",
+      "features": ["OSV-AUTH-015"],
+      "auth": "access; self",
+      "deny": "400 \"The field AvatarColor must be a HTML/Hex color code with a length of 7 characters\"",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; `avatarColor` (string or null; must be exactly 7 chars when present)",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; Profile"
+      },
+      "fixtureIds": ["R2-B1-04-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-05",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "5"
+      },
+      "method": "GET",
+      "path": "/api/users/{id}/public-key",
+      "features": ["OSV-CRYPTO-005"],
+      "auth": "access; any authenticated user (no relationship check)",
+      "deny": "404 E1 \"User doesn't exist\" or \"User has no public_key\"",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; path id",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; `{userId, publicKey, object:\"userKey\"}`"
+      },
+      "fixtureIds": ["R2-B1-05-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-06",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "6"
+      },
+      "method": "GET",
+      "path": "/api/accounts/keys",
+      "features": ["OSV-CRYPTO-004"],
+      "auth": "access; self",
+      "deny": "**404** E1 \"User has no key pair\" when the private or public key is missing (the SDK reads 404 as \"no key pair yet\")",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; none",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; Keys (object \"keys\")"
+      },
+      "fixtureIds": ["R2-B1-06-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-07",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "7"
+      },
+      "method": "POST",
+      "path": "/api/accounts/keys",
+      "features": ["OSV-CRYPTO-004"],
+      "auth": "access; self; only when no keypair exists",
+      "deny": "400 \"User has existing keypair\" (new in 1.37.4)",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; `encryptedPrivateKey`, `publicKey` (strings)",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; `{privateKey, publicKey, object:\"keys\"}`"
+      },
+      "fixtureIds": ["R2-B1-07-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-08",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "8"
+      },
+      "method": "POST",
+      "path": "/api/accounts/password",
+      "features": ["OSV-AUTH-009"],
+      "auth": "access; self",
+      "deny": "400 \"Invalid password\"; \"KDF settings must be equal for authentication and unlock\"; \"Invalid master password salt\"; \"Invalid request!\"; password-hint-disabled message",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; PasswordChange model",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; empty 200"
+      },
+      "fixtureIds": ["R2-B1-08-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-10",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "10"
+      },
+      "method": "POST",
+      "path": "/api/accounts/kdf",
+      "features": ["OSV-CRYPTO-010"],
+      "auth": "access; self",
+      "deny": "400 \"Invalid password\", KDF-equality, salt, KDF-bounds errors",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; ChangeKdf model",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; empty 200"
+      },
+      "fixtureIds": ["R2-B1-10-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-11",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "11"
+      },
+      "method": "POST",
+      "path": "/api/accounts/key-management/rotate-user-account-keys",
+      "features": ["OSV-CRYPTO-008"],
+      "auth": "access; self",
+      "deny": "400 \"Invalid password\"; \"Changing the kdf variant or email is not supported during key rotation\"; \"Changing the asymmetric keypair is not possible during key rotation\"; \"All existing {ciphers, folders, emergency access keys, reset password keys, sends} must be included in the rotation\"; \"{Folder, Cipher, Send} doesn't exist\"; cipher validation errors",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; RotateKeys model",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; empty 200"
+      },
+      "fixtureIds": [],
+      "gap": "R2 F-B-10 gives a missing-owned-cipher error, but a complete valid rotation exchange depends on all prior owned records and accountUnlockData/accountKeys. No full fixture sequence or cryptographically valid synthetic keys is supplied. Baseline partial-write behavior also differs from the atomic product requirement; successor must resolve this deliberately."
+    },
+    {
+      "id": "R2-B1-12",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "12"
+      },
+      "method": "POST",
+      "path": "/api/accounts/key-management/user-key-id",
+      "features": ["OSV-CRYPTO-009"],
+      "auth": "access; self; only when no key id is stored",
+      "deny": "**422** E1 \"Unexpected data\" when a key id already exists",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; `userKeyId` (string; format not validated by VW)",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; empty 200"
+      },
+      "fixtureIds": ["R2-B1-12-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-13",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "13"
+      },
+      "method": "POST",
+      "path": "/api/accounts/security-stamp",
+      "features": ["OSV-AUTH-008"],
+      "auth": "access; self",
+      "deny": "400 \"Invalid password\" / \"No validation provided\" / OTP errors",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; PasswordOrOtpData (consume)",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; empty 200"
+      },
+      "fixtureIds": ["R2-B1-13-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-14",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "14"
+      },
+      "method": "POST",
+      "path": "/api/accounts/email-token",
+      "features": ["OSV-AUTH-010"],
+      "auth": "access; self; config email change allowed",
+      "deny": "400 \"Email change is not allowed.\"; \"Invalid password\"; \"Email already in use\" (also mails the existing or invited address); \"Email domain not allowed\"",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; `masterPasswordHash`, `newEmail`",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; empty 200"
+      },
+      "fixtureIds": ["R2-B1-14-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-15",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "15"
+      },
+      "method": "POST",
+      "path": "/api/accounts/email",
+      "features": ["OSV-AUTH-010"],
+      "auth": "access; self; config email change allowed",
+      "deny": "400 \"Invalid password\"; \"Email already in use\"; \"Email change mismatch\"; \"No email change pending\"; \"Token mismatch\" (checked only when mail is enabled)",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; ChangeEmail model",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; empty 200"
+      },
+      "fixtureIds": ["R2-B1-15-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-16",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "16"
+      },
+      "method": "POST",
+      "path": "/api/accounts/verify-email",
+      "features": ["OSV-AUTH-011"],
+      "auth": "access; self",
+      "deny": "400 \"Cannot verify email address\" when mail is off",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; none",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; empty 200"
+      },
+      "fixtureIds": ["R2-B1-16-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-17",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "17"
+      },
+      "method": "POST",
+      "path": "/api/accounts/verify-email-token",
+      "features": ["OSV-AUTH-011"],
+      "auth": "none; the token's subject must equal `userId`",
+      "deny": "400 \"User doesn't exist\"; \"Invalid claim\"",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; `userId`, `token` (signed JWT)",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; empty 200"
+      },
+      "fixtureIds": ["R2-B1-17-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-18",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "18"
+      },
+      "method": "POST",
+      "path": "/api/accounts/delete-recover",
+      "features": ["OSV-AUTH-012"],
+      "auth": "none (rate-limited per IP); none",
+      "deny": "400 \"Please contact the administrator to delete your account\" when mail is off; 429",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; `email`",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; empty 200 (same response for an unknown email)"
+      },
+      "fixtureIds": ["R2-B1-18-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-19",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "19"
+      },
+      "method": "POST",
+      "path": "/api/accounts/delete-recover-token",
+      "features": ["OSV-AUTH-012"],
+      "auth": "none; the token's subject must equal `userId`",
+      "deny": "400 \"Invalid claim\"; \"User doesn't exist\"; \"Can't delete last owner\"",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; `userId`, `token`",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; empty 200"
+      },
+      "fixtureIds": ["R2-B1-19-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-20",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "20"
+      },
+      "method": "DELETE",
+      "path": "/api/accounts",
+      "features": ["OSV-AUTH-012"],
+      "auth": "access; self",
+      "deny": "400 verification errors; \"Can't delete last owner\" (the user is a confirmed sole Owner of any org)",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; PasswordOrOtpData (consume)",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; empty 200"
+      },
+      "fixtureIds": ["R2-B1-20-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-21",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "21"
+      },
+      "method": "POST",
+      "path": "/api/accounts/delete",
+      "features": ["OSV-AUTH-012"],
+      "auth": "access; self",
+      "deny": "same",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; same as DELETE",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; empty 200"
+      },
+      "fixtureIds": ["R2-B1-21-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-22",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "22"
+      },
+      "method": "GET",
+      "path": "/api/accounts/revision-date",
+      "features": ["OSV-VAULT-021"],
+      "auth": "access; self",
+      "deny": "E7",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; none",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; bare JSON number (epoch ms of the user's revision)"
+      },
+      "fixtureIds": ["revision-date-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-23",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "23"
+      },
+      "method": "POST",
+      "path": "/api/accounts/password-hint",
+      "features": ["OSV-AUTH-013"],
+      "auth": "none (rate-limited per IP); none",
+      "deny": "400 \"This server is not configured to provide password hints.\" (hints disabled, or mail off and show-hint off); mail off and show-hint on: 400 whose **message is the hint** (\"Your password hint is: …\") or \"Sorry, you have no password hint...\"; 429",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; `email`",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; empty 200"
+      },
+      "fixtureIds": ["R2-B1-23-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-24",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "24"
+      },
+      "method": "POST",
+      "path": "/api/accounts/verify-password",
+      "features": ["OSV-AUTH-014"],
+      "auth": "access; self",
+      "deny": "400 \"Invalid password\"",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; `masterPasswordHash` only (no `otp`)",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; MasterPasswordPolicy (camel fields, but discriminator key **`Object`** PascalCase = \"masterPasswordPolicy\"; `{}` plus `Object` when no policy)"
+      },
+      "fixtureIds": ["R2-B1-24-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-25",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "25"
+      },
+      "method": "POST",
+      "path": "/api/accounts/api-key",
+      "features": ["OSV-AUTH-006"],
+      "auth": "access; self",
+      "deny": "400 verification errors",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; PasswordOrOtpData (consume)",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; `{apiKey, revisionDate, object:\"apiKey\"}`"
+      },
+      "fixtureIds": ["R2-B1-25-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-26",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "26"
+      },
+      "method": "POST",
+      "path": "/api/accounts/rotate-api-key",
+      "features": ["OSV-AUTH-006"],
+      "auth": "access; self",
+      "deny": "same",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; PasswordOrOtpData (consume)",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; same shape"
+      },
+      "fixtureIds": ["R2-B1-26-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B1-29",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1",
+        "row": "29"
+      },
+      "method": "GET",
+      "path": "/api/tasks",
+      "features": ["OSV-VAULT-027"],
+      "auth": "**none** (`ClientHeaders` only); none",
+      "deny": "none",
+      "fieldClasses": {
+        "request": "metadata only; none",
+        "response": "metadata only; `{data:[], object:\"list\"}` (no `continuationToken`)"
+      },
+      "fixtureIds": ["security-tasks-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B2-01",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.2",
+        "row": "1"
+      },
+      "method": "GET",
+      "path": "/api/devices/knowndevice",
+      "features": ["OSV-AUTH-007"],
+      "auth": "none; none",
+      "deny": "400 (guard; plain Rocket error, not E1) when a header is missing or fails to decode",
+      "fieldClasses": {
+        "request": "metadata only; headers `X-Request-Email` (base64url of the email; trailing `=` padding tolerated) and `X-Device-Identifier`",
+        "response": "metadata only; bare JSON boolean"
+      },
+      "fixtureIds": ["R2-B2-01-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B2-02",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.2",
+        "row": "2"
+      },
+      "method": "GET",
+      "path": "/api/devices",
+      "features": ["OSV-AUTH-007"],
+      "auth": "access; self",
+      "deny": "E7",
+      "fieldClasses": {
+        "request": "metadata only; none",
+        "response": "metadata only; list envelope of DeviceWithPending"
+      },
+      "fixtureIds": ["R2-B2-02-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B2-03",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.2",
+        "row": "3"
+      },
+      "method": "GET",
+      "path": "/api/devices/identifier/{id}",
+      "features": ["OSV-AUTH-007"],
+      "auth": "access; own device",
+      "deny": "**400** E1 \"No device found\"",
+      "fieldClasses": {
+        "request": "metadata only; path identifier",
+        "response": "metadata only; Device"
+      },
+      "fixtureIds": ["R2-B2-03-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B3-01",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.3",
+        "row": "1"
+      },
+      "method": "POST",
+      "path": "/api/auth-requests",
+      "features": ["OSV-AUTH-016"],
+      "auth": "none (rate-limited per IP); an existing device with `deviceIdentifier` must belong to the user and have the same type as the `device-type` header",
+      "deny": "400 \"AuthRequest doesn't exist\" for an unknown user **or** a device mismatch (the same message for both); 429",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; `email`, `deviceIdentifier`, `publicKey`, `accessCode`; `type` ignored",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; AuthRequest (pending; key, hash and responseDate null; requestApproved false)"
+      },
+      "fixtureIds": ["R2-B3-01-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B3-02",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.3",
+        "row": "2"
+      },
+      "method": "GET",
+      "path": "/api/auth-requests/{id}",
+      "features": ["OSV-AUTH-016"],
+      "auth": "access; the request belongs to the caller",
+      "deny": "400 \"AuthRequest doesn't exist\"",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; path id",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; AuthRequest"
+      },
+      "fixtureIds": ["R2-B3-02-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B3-03",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.3",
+        "row": "3"
+      },
+      "method": "PUT",
+      "path": "/api/auth-requests/{id}",
+      "features": ["OSV-AUTH-016"],
+      "auth": "access; belongs to the caller; `deviceIdentifier` must equal the **calling** device; the request must not already be answered",
+      "deny": "400 \"AuthRequest doesn't exist\" (not found, or device mismatch); \"An authentication request with the same device already exists\" (already answered)",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; `deviceIdentifier`, `key`, `masterPasswordHash` (nullable), `requestApproved` (bool)",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; AuthRequest, with `responseDate` = now. A **denial still returns 200** with the pre-delete data"
+      },
+      "fixtureIds": ["R2-B3-03-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B3-04",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.3",
+        "row": "4"
+      },
+      "method": "GET",
+      "path": "/api/auth-requests/{id}/response?code={code}",
+      "features": ["OSV-AUTH-016"],
+      "auth": "none (rate-limited per IP); `device-type` header and caller IP must equal those recorded, and the access code must match",
+      "deny": "400 \"AuthRequest doesn't exist\" (unknown, or device, IP or code mismatch); 429",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; path id; query `code`",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; AuthRequest"
+      },
+      "fixtureIds": ["R2-B3-04-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B3-05",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.3",
+        "row": "5"
+      },
+      "method": "GET",
+      "path": "/api/auth-requests",
+      "features": ["OSV-AUTH-016"],
+      "auth": "access; self",
+      "deny": "E7",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; none",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; list envelope of pending AuthRequests (`requestApproved` null)"
+      },
+      "fixtureIds": ["R2-B3-05-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B3-06",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.3",
+        "row": "6"
+      },
+      "method": "GET",
+      "path": "/api/auth-requests/pending",
+      "features": ["OSV-AUTH-016"],
+      "auth": "access; self",
+      "deny": "E7",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; none",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; list envelope of the caller's unanswered requests"
+      },
+      "fixtureIds": ["R2-B3-06-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C1-01",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.1",
+        "row": "1"
+      },
+      "method": "GET",
+      "path": "/api/sync",
+      "features": ["OSV-VAULT-020"],
+      "auth": "access; own data; ciphers per B-1 sync-visible",
+      "deny": "E7",
+      "fieldClasses": {
+        "request": "metadata: excludeDomains query and Bitwarden-Client-Version header; access credential is synthetic placeholder only.",
+        "response": "opaque EncStrings: cipher/folder content, wrapped account keys; metadata: profile, lists, userKeyId, KDF, salt and discriminators. R2 C-M1/C-M5/C-M6."
+      },
+      "fixtureIds": ["F-C-01-offline", "F-C-02-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C1-02",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.1",
+        "row": "2"
+      },
+      "method": "GET",
+      "path": "/api/ciphers",
+      "features": ["OSV-VAULT-024"],
+      "auth": "access; B-1 sync-visible",
+      "deny": "E7",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C1-02-model-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C1-03",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.1",
+        "row": "3"
+      },
+      "method": "GET",
+      "path": "/api/ciphers/{id}",
+      "features": ["OSV-VAULT-024"],
+      "auth": "access; B-1 readable",
+      "deny": "400 \"Cipher doesn't exist\" / \"Cipher is not owned by user\" (BW: 404)",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C1-03-model-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C1-04",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.1",
+        "row": "4"
+      },
+      "method": "GET",
+      "path": "/api/ciphers/{id}/details",
+      "features": ["OSV-VAULT-024"],
+      "auth": "access; same as GET {id}",
+      "deny": "as above",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C1-04-model-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C1-05",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.1",
+        "row": "5"
+      },
+      "method": "GET",
+      "path": "/api/ciphers/{id}/admin",
+      "features": ["OSV-VAULT-024"],
+      "auth": "access; same as GET {id} (no admin path; there is a TODO in the source)",
+      "deny": "as above",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C1-05-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C2-01",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.2",
+        "row": "1"
+      },
+      "method": "POST",
+      "path": "/api/ciphers",
+      "features": ["OSV-VAULT-009"],
+      "auth": "access; own user; B-2",
+      "deny": "**422** \"Invalid user cipher\" when `encryptedFor` is not the caller; **422** \"Invalid key cipher\" when `encryptedByKeyId` and the user key id are both set and differ (checked even for org ciphers; BW skips org ciphers and uses 400); B-2 errors",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C2-01-model-offline", "F-C-05-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C2-04",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.2",
+        "row": "4"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/{id}",
+      "features": ["OSV-VAULT-009"],
+      "auth": "access; B-1 writable; B-2",
+      "deny": "400 \"Cipher doesn't exist\" / \"Cipher is not write accessible\"; B-2 stale / org-mismatch; `encryptedFor` **not compared** (it must still be present to deserialize)",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C2-04-model-offline", "F-C-06-stale-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C2-05",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.2",
+        "row": "5"
+      },
+      "method": "POST",
+      "path": "/api/ciphers/{id}",
+      "features": ["OSV-VAULT-009"],
+      "auth": "access; = PUT",
+      "deny": "= PUT",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C2-05-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C2-06",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.2",
+        "row": "6"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/{id}/admin",
+      "features": ["OSV-VAULT-009"],
+      "auth": "access; = PUT {id} (no admin path)",
+      "deny": "= PUT",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C2-06-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C2-07",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.2",
+        "row": "7"
+      },
+      "method": "POST",
+      "path": "/api/ciphers/{id}/admin",
+      "features": ["OSV-VAULT-009"],
+      "auth": "access; = PUT {id}",
+      "deny": "= PUT",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C2-07-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C2-08",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.2",
+        "row": "8"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/{id}/partial",
+      "features": ["OSV-VAULT-010"],
+      "auth": "access; B-1 readable (read-only items allowed)",
+      "deny": "400 \"Cipher does not exist\"; \"Invalid folder\"",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C2-08-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C2-09",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.2",
+        "row": "9"
+      },
+      "method": "POST",
+      "path": "/api/ciphers/{id}/partial",
+      "features": ["OSV-VAULT-010"],
+      "auth": "access; = PUT",
+      "deny": "= PUT",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C2-09-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-01",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "1"
+      },
+      "method": "DELETE",
+      "path": "/api/ciphers/{id}",
+      "features": ["OSV-VAULT-012"],
+      "auth": "access; B-1 writable",
+      "deny": "400 \"Cipher doesn't exist\" / \"Cipher can't be deleted by user\"",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-01-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-02",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "2"
+      },
+      "method": "DELETE",
+      "path": "/api/ciphers/{id}/admin",
+      "features": ["OSV-VAULT-012"],
+      "auth": "access; = DELETE {id}",
+      "deny": "=",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-02-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-03",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "3"
+      },
+      "method": "POST",
+      "path": "/api/ciphers/{id}/delete",
+      "features": ["OSV-VAULT-012"],
+      "auth": "access; = DELETE {id} (hard)",
+      "deny": "=",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-03-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-04",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "4"
+      },
+      "method": "POST",
+      "path": "/api/ciphers/{id}/delete-admin",
+      "features": ["OSV-VAULT-012"],
+      "auth": "access; = DELETE {id} (hard)",
+      "deny": "=",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-04-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-05",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "5"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/{id}/delete",
+      "features": ["OSV-VAULT-011"],
+      "auth": "access; B-1 writable",
+      "deny": "as DELETE",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-05-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-06",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "6"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/{id}/delete-admin",
+      "features": ["OSV-VAULT-011"],
+      "auth": "access; = PUT {id}/delete",
+      "deny": "=",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-06-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-07",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "7"
+      },
+      "method": "DELETE",
+      "path": "/api/ciphers",
+      "features": ["OSV-VAULT-012"],
+      "auth": "access; B-1 writable, checked per id",
+      "deny": "the first failing id aborts; earlier deletions persist",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-07-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-08",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "8"
+      },
+      "method": "DELETE",
+      "path": "/api/ciphers/admin",
+      "features": ["OSV-VAULT-012"],
+      "auth": "access; = DELETE /ciphers",
+      "deny": "=",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-08-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-09",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "9"
+      },
+      "method": "POST",
+      "path": "/api/ciphers/delete",
+      "features": ["OSV-VAULT-012"],
+      "auth": "access; = DELETE /ciphers (hard)",
+      "deny": "=",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-09-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-10",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "10"
+      },
+      "method": "POST",
+      "path": "/api/ciphers/delete-admin",
+      "features": ["OSV-VAULT-012"],
+      "auth": "access; = (hard)",
+      "deny": "=",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-10-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-11",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "11"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/delete",
+      "features": ["OSV-VAULT-011"],
+      "auth": "access; per id writable",
+      "deny": "first failure aborts",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-11-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-12",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "12"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/delete-admin",
+      "features": ["OSV-VAULT-011"],
+      "auth": "access; = PUT /ciphers/delete",
+      "deny": "=",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-12-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-13",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "13"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/{id}/restore",
+      "features": ["OSV-VAULT-011"],
+      "auth": "access; B-1 writable",
+      "deny": "400 \"Cipher doesn't exist\" / \"Cipher can't be restored by user\"",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-13-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-14",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "14"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/{id}/restore-admin",
+      "features": ["OSV-VAULT-011"],
+      "auth": "access; = restore",
+      "deny": "=",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-14-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-15",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "15"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/restore",
+      "features": ["OSV-VAULT-011"],
+      "auth": "access; per id writable",
+      "deny": "first failure aborts",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-15-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-16",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "16"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/restore-admin",
+      "features": ["OSV-VAULT-011"],
+      "auth": "access; = restore bulk",
+      "deny": "=",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-16-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-17",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "17"
+      },
+      "method": "POST",
+      "path": "/api/ciphers/move",
+      "features": ["OSV-VAULT-015"],
+      "auth": "access; the folder must be the caller's; ids filtered to the ciphers the caller can see (B-1, including admin visibility)",
+      "deny": "\"Invalid folder\"; **400 \"Not all ciphers are moved! n of the selected m were moved.\" after the accessible ones have been moved**",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-17-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-18",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "18"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/move",
+      "features": ["OSV-VAULT-015"],
+      "auth": "access; = POST",
+      "deny": "=",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-18-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-19",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "19"
+      },
+      "method": "POST",
+      "path": "/api/ciphers/purge",
+      "features": ["OSV-VAULT-012"],
+      "auth": "access; own account; verified secret",
+      "deny": "400 \"Invalid password\" / \"No validation provided\" / OTP errors (BW waits 2 s and refuses accounts claimed by an org; VW does neither)",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-19-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-21",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "21"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/{id}/archive",
+      "features": ["OSV-VAULT-014"],
+      "auth": "access; **B-1 readable** (read-only members can archive)",
+      "deny": "400 \"Cipher doesn't exist\" / \"Cipher is not accessible for the current user\"",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-21-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-22",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "22"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/archive",
+      "features": ["OSV-VAULT-014"],
+      "auth": "access; per id readable",
+      "deny": "first failure aborts (BW returns 400 only when *none* were archived; 500 cap on cloud)",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-22-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-23",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "23"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/{id}/unarchive",
+      "features": ["OSV-VAULT-014"],
+      "auth": "access; readable",
+      "deny": "as archive",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-23-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C4-24",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4",
+        "row": "24"
+      },
+      "method": "PUT",
+      "path": "/api/ciphers/unarchive",
+      "features": ["OSV-VAULT-014"],
+      "auth": "access; per id readable",
+      "deny": "first failure aborts",
+      "fieldClasses": {
+        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
+        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+      },
+      "fixtureIds": ["R2-C4-24-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C7-01",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.7",
+        "row": "1"
+      },
+      "method": "GET",
+      "path": "/api/folders",
+      "features": ["OSV-VAULT-008"],
+      "auth": "access; own folders",
+      "deny": "E7",
+      "fieldClasses": {
+        "request": "opaque EncString: name; metadata: path id (optional request id ignored). R2 C.7.",
+        "response": "opaque EncString: name; metadata: id, revisionDate, object=folder. R2 C-M6."
+      },
+      "fixtureIds": ["R2-C7-01-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C7-02",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.7",
+        "row": "2"
+      },
+      "method": "GET",
+      "path": "/api/folders/{id}",
+      "features": ["OSV-VAULT-008"],
+      "auth": "access; owner",
+      "deny": "400 \"Invalid folder\" (BW: 404)",
+      "fieldClasses": {
+        "request": "opaque EncString: name; metadata: path id (optional request id ignored). R2 C.7.",
+        "response": "opaque EncString: name; metadata: id, revisionDate, object=folder. R2 C-M6."
+      },
+      "fixtureIds": ["R2-C7-02-offline", "folder-owner-denial-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C7-03",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.7",
+        "row": "3"
+      },
+      "method": "POST",
+      "path": "/api/folders",
+      "features": ["OSV-VAULT-008"],
+      "auth": "access; own",
+      "deny": "none at the handler (BW requires `name` as an EncString of at most 1000 chars)",
+      "fieldClasses": {
+        "request": "opaque EncString: name; metadata: path id (optional request id ignored). R2 C.7.",
+        "response": "opaque EncString: name; metadata: id, revisionDate, object=folder. R2 C-M6."
+      },
+      "fixtureIds": ["R2-C7-03-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C7-04",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.7",
+        "row": "4"
+      },
+      "method": "PUT",
+      "path": "/api/folders/{id}",
+      "features": ["OSV-VAULT-008"],
+      "auth": "access; owner",
+      "deny": "\"Invalid folder\"",
+      "fieldClasses": {
+        "request": "opaque EncString: name; metadata: path id (optional request id ignored). R2 C.7.",
+        "response": "opaque EncString: name; metadata: id, revisionDate, object=folder. R2 C-M6."
+      },
+      "fixtureIds": ["R2-C7-04-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C7-05",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.7",
+        "row": "5"
+      },
+      "method": "POST",
+      "path": "/api/folders/{id}",
+      "features": ["OSV-VAULT-008"],
+      "auth": "access; = PUT",
+      "deny": "=",
+      "fieldClasses": {
+        "request": "opaque EncString: name; metadata: path id (optional request id ignored). R2 C.7.",
+        "response": "opaque EncString: name; metadata: id, revisionDate, object=folder. R2 C-M6."
+      },
+      "fixtureIds": ["R2-C7-05-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C7-06",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.7",
+        "row": "6"
+      },
+      "method": "DELETE",
+      "path": "/api/folders/{id}",
+      "features": ["OSV-VAULT-008"],
+      "auth": "access; owner",
+      "deny": "\"Invalid folder\"",
+      "fieldClasses": {
+        "request": "opaque EncString: name; metadata: path id (optional request id ignored). R2 C.7.",
+        "response": "opaque EncString: name; metadata: id, revisionDate, object=folder. R2 C-M6."
+      },
+      "fixtureIds": ["R2-C7-06-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C7-07",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.7",
+        "row": "7"
+      },
+      "method": "POST",
+      "path": "/api/folders/{id}/delete",
+      "features": ["OSV-VAULT-008"],
+      "auth": "access; = DELETE",
+      "deny": "=",
+      "fieldClasses": {
+        "request": "opaque EncString: name; metadata: path id (optional request id ignored). R2 C.7.",
+        "response": "opaque EncString: name; metadata: id, revisionDate, object=folder. R2 C-M6."
+      },
+      "fixtureIds": ["R2-C7-07-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-01",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "1"
+      },
+      "method": "POST",
+      "path": "/identity/accounts/register",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": [],
+      "gap": "R2 A.9 OQ-A-03 does not establish the unknown /identity response body or content type; no identity HTML/JSON response bytes invented."
+    },
+    {
+      "id": "R2-H1-02",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "2"
+      },
+      "method": "POST",
+      "path": "/api/accounts/prelogin",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. route/method metadata only; no credential needed for absence",
+        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-02-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-03",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "3"
+      },
+      "method": "POST",
+      "path": "/api/sends/access/{accessId}",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-03-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-04",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "4"
+      },
+      "method": "POST",
+      "path": "/api/sends/{id}/access/file/{fileId}",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-04-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-05",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "5"
+      },
+      "method": "POST",
+      "path": "/api/sends/file",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-05-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-06",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "6"
+      },
+      "method": "POST",
+      "path": "/api/two-factor/disable",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-06-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-07",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "7"
+      },
+      "method": "POST",
+      "path": "/api/organizations/{orgId}",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-07-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-08",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "8"
+      },
+      "method": "POST",
+      "path": "/api/organizations/{orgId}/delete",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-08-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-09",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "9"
+      },
+      "method": "POST",
+      "path": "/api/organizations/{orgId}/collections/{id}",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-09-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-10",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "10"
+      },
+      "method": "POST",
+      "path": "/api/organizations/{orgId}/collections/{id}/delete",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-10-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-11",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "11"
+      },
+      "method": "POST",
+      "path": "/api/organizations/{orgId}/groups/{id}",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-11-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-12",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "12"
+      },
+      "method": "POST",
+      "path": "/api/organizations/{orgId}/groups/{id}/delete",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-12-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-13",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "13"
+      },
+      "method": "POST",
+      "path": "/api/organizations/{orgId}/groups/{id}/delete-user/{memberId}",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-13-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-14",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "14"
+      },
+      "method": "POST",
+      "path": "/api/organizations/{orgId}/users/{memberId}",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-14-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-15",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "15"
+      },
+      "method": "PUT",
+      "path": "/api/organizations/{orgId}/groups/{id}/users",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-15-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-16",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "16"
+      },
+      "method": "PUT",
+      "path": "/api/organizations/{orgId}/policies/{type}/vnext",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-16-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-17",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "17"
+      },
+      "method": "PUT",
+      "path": "/api/organizations/{orgId}/users/{memberId}/reset-password",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-17-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-H1-18",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "H.1",
+        "row": "18"
+      },
+      "method": "GET",
+      "path": "/api/organizations/{orgId}/billing/metadata",
+      "features": [],
+      "auth": "none: route absent; do not implement replacement here",
+      "deny": "unknown route; /api 404 E4. Identity catcher bytes unverified (OQ-A-03).",
+      "fieldClasses": {
+        "request": "route/method metadata only; no credential needed for absence",
+        "response": "E4 error.code/reason/description metadata, or unresolved identity catcher"
+      },
+      "fixtureIds": ["R2-H1-18-absent-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-A10-passkey-options",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.10",
+        "row": "passkey assertion-options"
+      },
+      "method": "GET",
+      "path": "/identity/accounts/webauthn/assertion-options",
+      "features": ["OSV-AUTH-023"],
+      "auth": "none; absent route",
+      "deny": "404, catcher body unverified",
+      "fieldClasses": {
+        "request": "metadata only",
+        "response": "identity catcher shape unverified"
+      },
+      "fixtureIds": [],
+      "gap": "R2 A.9 OQ-A-03 leaves identity 404 content type/body unverified; A.10 establishes absence only."
+    },
+    {
+      "id": "R2-A5-18",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.5",
+        "row": "18"
+      },
+      "method": "GET",
+      "path": "/api/webauthn",
+      "features": ["OSV-AUTH-023"],
+      "auth": "access",
+      "deny": "401 E7",
+      "fieldClasses": {
+        "request": "access credential placeholder; no body",
+        "response": "list discriminator/data/continuationToken metadata"
+      },
+      "fixtureIds": ["R2-A5-18-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B-negative-device-delete",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B absent routes: device deactivate/delete",
+        "row": "absent-route"
+      },
+      "method": "DELETE",
+      "path": "/api/devices/{id}",
+      "features": ["OSV-AUTH-007"],
+      "auth": "none: route absent",
+      "deny": "404 E4",
+      "fieldClasses": {
+        "request": "route/method metadata; no credential",
+        "response": "E4 code/reason/description metadata"
+      },
+      "fixtureIds": ["R2-B-negative-device-delete-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B-negative-device-deactivate",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B absent routes: device deactivate/delete",
+        "row": "absent-route"
+      },
+      "method": "POST",
+      "path": "/api/devices/{id}/deactivate",
+      "features": ["OSV-AUTH-007"],
+      "auth": "none: route absent",
+      "deny": "404 E4",
+      "fieldClasses": {
+        "request": "route/method metadata; no credential",
+        "response": "E4 code/reason/description metadata"
+      },
+      "fixtureIds": ["R2-B-negative-device-deactivate-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B-negative-verify-devices-put",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B absent routes: verify-devices/OTP",
+        "row": "absent-route"
+      },
+      "method": "PUT",
+      "path": "/api/accounts/verify-devices",
+      "features": ["OSV-AUTH-024"],
+      "auth": "none: route absent",
+      "deny": "404 E4",
+      "fieldClasses": {
+        "request": "route/method metadata; no credential",
+        "response": "E4 code/reason/description metadata"
+      },
+      "fixtureIds": ["R2-B-negative-verify-devices-put-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B-negative-verify-devices-post",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B absent routes: verify-devices/OTP",
+        "row": "absent-route"
+      },
+      "method": "POST",
+      "path": "/api/accounts/verify-devices",
+      "features": ["OSV-AUTH-024"],
+      "auth": "none: route absent",
+      "deny": "404 E4",
+      "fieldClasses": {
+        "request": "route/method metadata; no credential",
+        "response": "E4 code/reason/description metadata"
+      },
+      "fixtureIds": ["R2-B-negative-verify-devices-post-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-B-negative-resend-otp",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B absent routes: verify-devices/OTP",
+        "row": "absent-route"
+      },
+      "method": "POST",
+      "path": "/api/accounts/resend-new-device-otp",
+      "features": ["OSV-AUTH-024"],
+      "auth": "none: route absent",
+      "deny": "404 E4",
+      "fieldClasses": {
+        "request": "route/method metadata; no credential",
+        "response": "E4 code/reason/description metadata"
+      },
+      "fixtureIds": ["R2-B-negative-resend-otp-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-C-negative-folders-bulk",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C client-called missing routes: folders bulk",
+        "row": "absent-route"
+      },
+      "method": "DELETE",
+      "path": "/api/folders",
+      "features": ["OSV-VAULT-008"],
+      "auth": "none: route absent",
+      "deny": "404 E4",
+      "fieldClasses": {
+        "request": "route/method metadata; no credential",
+        "response": "E4 code/reason/description metadata"
+      },
+      "fixtureIds": ["R2-C-negative-folders-bulk-example-offline"],
+      "gap": null
+    },
+    {
+      "id": "R2-guard-body",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E7 / OQ-X-03",
+        "row": "unresolved-scenario"
+      },
+      "method": "GET",
+      "path": "/api/sync",
+      "features": ["OSV-VAULT-020"],
+      "auth": "none or invalid/missing access as scenario specifies",
+      "deny": "known status, body unresolved",
+      "fieldClasses": {
+        "request": "synthetic principal/credential metadata",
+        "response": "source gap: response bytes not established"
+      },
+      "fixtureIds": [],
+      "gap": "R2 0.4 E7 explicitly marks the access-guard 401 body as UNVERIFIED (OQ-X-03). Status is known; no body/content-type bytes may be fabricated."
+    },
+    {
+      "id": "R2-prelogin-decoy",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.6 / A.8 F-A-12",
+        "row": "unresolved-scenario"
+      },
+      "method": "POST",
+      "path": "/identity/accounts/prelogin/password",
+      "features": ["OSV-AUTH-003"],
+      "auth": "none or invalid/missing access as scenario specifies",
+      "deny": "known status, body unresolved",
+      "fieldClasses": {
+        "request": "synthetic principal/credential metadata",
+        "response": "source gap: response bytes not established"
+      },
+      "fixtureIds": [],
+      "gap": "R2 describes six HMAC-selected presets but does not list them or pin selection for a synthetic unknown email. Decoy response bytes and stability are unresolved, not supplied as a guessed preset."
+    },
+    {
+      "id": "R2-B4-04",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.4",
+        "row": "4"
+      },
+      "method": "GET",
+      "path": "/api/two-factor/get-device-verification-settings",
+      "features": ["OSV-AUTH-024"],
+      "auth": "access; self",
+      "deny": "E7 guard 401, body unverified in accepted R2",
+      "fieldClasses": {
+        "request": "access credential placeholder, no body",
+        "response": "metadata: disabled booleans and deviceVerificationSettings discriminator"
+      },
+      "fixtureIds": ["R2-B4-04-offline"],
+      "gap": null
+    }
+  ],
+  "fixtures": [
+    {
+      "id": "F-A-02-offline",
+      "file": "fixtures/F-A-02-offline.json",
+      "sha256": "f4c071f94accab3ee6f05490362971363f4123d77d56267976a9dda545ba6401",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; A.8 F-A-02"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "F-A-03-offline",
+      "file": "fixtures/F-A-03-offline.json",
+      "sha256": "41d510e3ab4bf6585db0297a51a39a8ab5d0f7ea8c5e8cf2304a4b59cbb16390",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; A.8 F-A-03"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "F-A-04-offline",
+      "file": "fixtures/F-A-04-offline.json",
+      "sha256": "f8eae15c513206553063d8080c44c4a8d94c71036fa398aed0b201b947ecfd3d",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.6 TwoFactorChallenge; A.8 F-A-04"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "F-A-07-invalid-offline",
+      "file": "fixtures/F-A-07-invalid-offline.json",
+      "sha256": "c37e983a03d52f0c9324b5ab48399479ee43229797e6e5810bc366699b808bb3",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.3.2; A.8 F-A-07"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "F-A-passkey-unsupported-offline",
+      "file": "fixtures/F-A-passkey-unsupported-offline.json",
+      "sha256": "3a0bc5cde68ebc39d5c5061a398dc707b719724dbb81125c1b74eef0efde13be",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; A.3.8"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "prelogin-current-offline",
+      "file": "fixtures/prelogin-current-offline.json",
+      "sha256": "14f168db2b053fa79bb5be4285e538d62563822ee92990110dd37cfadbe3a468",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.2; A.6 PreloginResponse"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "prelogin-alias-offline",
+      "file": "fixtures/prelogin-alias-offline.json",
+      "sha256": "e42b4951ddd96973d5bc34ec3006dffd734cf129a1b371bda0630e3d8c8ef145",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.2; A.6 PreloginResponse"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "F-A-13-start-offline",
+      "file": "fixtures/F-A-13-start-offline.json",
+      "sha256": "5fb4b959477d9d5f7bdcd234aa4291161a664dfb2fd23ab4f83395b28849613d",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.8 F-A-13"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "F-A-14-offline",
+      "file": "fixtures/F-A-14-offline.json",
+      "sha256": "8543840b095cc845ec90d460d065abd8c7f7ca701024518d1b2825860d643cf5",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.8 F-A-14"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "F-A-13-finish-offline",
+      "file": "fixtures/F-A-13-finish-offline.json",
+      "sha256": "082b7e7778e74bbf9d45f42c2b819b7b2e92a4ecc1c02c1e7555b7009754ce49",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.6 RegisterFinishRequest; A.8 F-A-13"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "F-C-01-offline",
+      "file": "fixtures/F-C-01-offline.json",
+      "sha256": "d1db2b15c2eb8c69e33705ec8aab938679e18b860338fac7eebf475c35db2619",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.1; C-M1/C-M5/C-M6; F-C-01"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "F-C-02-offline",
+      "file": "fixtures/F-C-02-offline.json",
+      "sha256": "7c57a4038f83575b5941cacec2568e59a135bfc33c3d65d15514d0b0782233e9",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C-M5; F-C-02"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C1-02-model-offline",
+      "file": "fixtures/R2-C1-02-model-offline.json",
+      "sha256": "c34f2ed4423766bbb07dba5464d0805e694cbc5e42c57b8fc7563ea89f541c5f",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C-M1/C-M2; F-C-01/F-C-04"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C1-03-model-offline",
+      "file": "fixtures/R2-C1-03-model-offline.json",
+      "sha256": "6393cb7492d5ad4102d69b7842fccf47dc8d88e3811502de55651154050f4c97",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C-M1/C-M2; F-C-01/F-C-04"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C1-04-model-offline",
+      "file": "fixtures/R2-C1-04-model-offline.json",
+      "sha256": "54c4ba2bf88d1e49527ce046bedbf0a2376021b4581ea7262ce75c108b2ad963",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C-M1/C-M2; F-C-01/F-C-04"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C2-01-model-offline",
+      "file": "fixtures/R2-C2-01-model-offline.json",
+      "sha256": "ff56bb8b67a4d756b3bf6a2824116b01bab9f68ab7a7cb629c3849494332b937",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C-M1/C-M2; F-C-01/F-C-04"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C2-04-model-offline",
+      "file": "fixtures/R2-C2-04-model-offline.json",
+      "sha256": "c1a8c7329498ee63f1bfce36b1648221b4f4ad37a8c00e5e127de7439df52be9",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C-M1/C-M2; F-C-01/F-C-04"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "F-C-05-offline",
+      "file": "fixtures/F-C-05-offline.json",
+      "sha256": "2fcb56ba53d475d4f2aeaca2f971eb51383796e598595718c911b43b958ee5db",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; F-C-05"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "F-C-06-stale-offline",
+      "file": "fixtures/F-C-06-stale-offline.json",
+      "sha256": "1f53096817006cb3ddd4dc0c7b10637c6017d20c1e6393d4ca8616c7265a5165",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; F-C-06"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C7-01-offline",
+      "file": "fixtures/R2-C7-01-offline.json",
+      "sha256": "6c23e4cb81bca014e0d32a678c43d9f3a130e072f56702f1b45c37cefbe29307",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.7"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C7-02-offline",
+      "file": "fixtures/R2-C7-02-offline.json",
+      "sha256": "524368676b158c99e6ab493a30e00f55f132568af545e43093dc657a29469174",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.7"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "folder-owner-denial-offline",
+      "file": "fixtures/folder-owner-denial-offline.json",
+      "sha256": "f4598ecbf343e8457556fcc3e0b5ec84737e383e2cb9bad8ee5b8373a92a767f",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; C.7"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C7-03-offline",
+      "file": "fixtures/R2-C7-03-offline.json",
+      "sha256": "7328783eb75c35d585a15cca6247ffe372e38a60a42124ec6085a6428162627e",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.7"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C7-04-offline",
+      "file": "fixtures/R2-C7-04-offline.json",
+      "sha256": "adfe1c027311c38be550aed67a8f9fe2f40602c3907450522af699d616faca2d",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.7"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C7-05-offline",
+      "file": "fixtures/R2-C7-05-offline.json",
+      "sha256": "debedca13a0cab1ae38f5090bf1e05afd9839916fb467a7b4d86cf61b0c95897",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.7"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C7-06-offline",
+      "file": "fixtures/R2-C7-06-offline.json",
+      "sha256": "31bb2a14813b4d4031bb98d1ccea53b43df399e047e034e19760f4cc8e77a678",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.7"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C7-07-offline",
+      "file": "fixtures/R2-C7-07-offline.json",
+      "sha256": "d8043426daf0e49d873f8efda3a88d449a3d237096e927560c8225736b70eefe",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.7"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "security-tasks-offline",
+      "file": "fixtures/security-tasks-offline.json",
+      "sha256": "09c736427ead027548fbd76a8b91c3d330a1b4887b32b46223883f301278f359",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1 /api/tasks"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "revision-date-offline",
+      "file": "fixtures/revision-date-offline.json",
+      "sha256": "1523f0726c231b0cd0d1a7117df5a123704605276653355b4e565135f47a0294",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.5; B.1 revision-date"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-02-absent-offline",
+      "file": "fixtures/R2-H1-02-absent-offline.json",
+      "sha256": "09a141bd15269617d41539d6d3f39d8a5f2bf9d6f4a4e3a4afa0f8ac04829b9b",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-03-absent-offline",
+      "file": "fixtures/R2-H1-03-absent-offline.json",
+      "sha256": "ac072e9aa9303a420ac972944e5fab774f65b300856dd87043289c51b0259b02",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-04-absent-offline",
+      "file": "fixtures/R2-H1-04-absent-offline.json",
+      "sha256": "eb15abf45109e3fb54b69253b3e14db919923fcce70c7ec3c8e91932557ae880",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-05-absent-offline",
+      "file": "fixtures/R2-H1-05-absent-offline.json",
+      "sha256": "1d17f7af513436dd26b10b0ae16853676555a6c5c3e32e867f7f0c0f8f013415",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-06-absent-offline",
+      "file": "fixtures/R2-H1-06-absent-offline.json",
+      "sha256": "7c5ef9d610bc7c7006a94e7418f671e732932151cf20fa106ebd7eb603b4097e",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-07-absent-offline",
+      "file": "fixtures/R2-H1-07-absent-offline.json",
+      "sha256": "b3d69ec9d9a5f50a6e268c1091cb92f4a78e947a68a4b9562abefb10d06cea01",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-08-absent-offline",
+      "file": "fixtures/R2-H1-08-absent-offline.json",
+      "sha256": "2aaa1d75039586f121271fbe52ab3ddb4a16722a5c4bb125fa69444c922d583e",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-09-absent-offline",
+      "file": "fixtures/R2-H1-09-absent-offline.json",
+      "sha256": "22b66aaf60aa1a214932314a639781f5f8d22876e380d8c113114a24f278edfd",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-10-absent-offline",
+      "file": "fixtures/R2-H1-10-absent-offline.json",
+      "sha256": "f6ebe13e6de4069ea3c866a886ed1068a93db3f3d4726a9e534a47f1ce1570e9",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-11-absent-offline",
+      "file": "fixtures/R2-H1-11-absent-offline.json",
+      "sha256": "759d69100e4ecd59aeb49cd8acbdf1f08d6a01d476bf4f60caad270be6e6c0f9",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-12-absent-offline",
+      "file": "fixtures/R2-H1-12-absent-offline.json",
+      "sha256": "191c98f99225e5a1efaaf1c75e2cd58664ab6d336a60c2d09991ce04578b2763",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-13-absent-offline",
+      "file": "fixtures/R2-H1-13-absent-offline.json",
+      "sha256": "f79fed84c438a7cf9e0cdfed3aba5d4bd4a5e623b82b5a0bddc3fcc10693840e",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-14-absent-offline",
+      "file": "fixtures/R2-H1-14-absent-offline.json",
+      "sha256": "85718860e08c1d6c6cc3bdaede37c38c0bd5ba806706d362219c8f9c3bc28058",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-15-absent-offline",
+      "file": "fixtures/R2-H1-15-absent-offline.json",
+      "sha256": "ff35ad9b928716f4adfe4ca716ac0cf06c9623df51cbf24d943eb9af7c60cf4a",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-16-absent-offline",
+      "file": "fixtures/R2-H1-16-absent-offline.json",
+      "sha256": "ae3e7232d5e09ae58376bef893e25e3d6b4fdb9417dc89c966e90282eb094aea",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-17-absent-offline",
+      "file": "fixtures/R2-H1-17-absent-offline.json",
+      "sha256": "9e7169703cc85775eed6ec934d776f910cd4f8ed12f986fac2ad537bbbaa27d5",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-H1-18-absent-offline",
+      "file": "fixtures/R2-H1-18-absent-offline.json",
+      "sha256": "326aa4000b2048185d1480f0d1542711a87fb5780dbc5d36fe824529eb8b00c4",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; H.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-A5-20-example-offline",
+      "file": "fixtures/R2-A5-20-example-offline.json",
+      "sha256": "e049d1412c43fa732206174136a47ce420c4a545b78845e6045ad7093dbdd97e",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.6 DomainsResponse; A.8 F-A-17"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-A5-21-example-offline",
+      "file": "fixtures/R2-A5-21-example-offline.json",
+      "sha256": "d852c662b3441bead25917762b0b998e504ad88ab11c5dfa4d0393037c81b7b3",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.8 F-A-17"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-A5-22-example-offline",
+      "file": "fixtures/R2-A5-22-example-offline.json",
+      "sha256": "efc76e7570f7965af53a42e0926b82184d7c021b11d8585b9ecba401990f7fb9",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.8 F-A-17"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-01-example-offline",
+      "file": "fixtures/R2-B1-01-example-offline.json",
+      "sha256": "c62f68cb6e0421e3026aff2df448d070698e5ce96c89d7a450689e4ff8fd1ebd",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B Models Profile; F-B-01/F-B-03"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-02-example-offline",
+      "file": "fixtures/R2-B1-02-example-offline.json",
+      "sha256": "64edd0d18ecb431a3f58fcc0902d107697fc3e4e85ce3d21f90959658e4d70b7",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B Models Profile; F-B-01/F-B-03"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-03-example-offline",
+      "file": "fixtures/R2-B1-03-example-offline.json",
+      "sha256": "7825a3725241f0543478e08cf5055f8cb8210a9326481d40a3552131712932f5",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B Models Profile; F-B-01/F-B-03"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-04-example-offline",
+      "file": "fixtures/R2-B1-04-example-offline.json",
+      "sha256": "4cf4513308ac7b0be70e9a06a4c5f16cbd7444fca197b111e11579cb5e7dcef8",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B Models Profile; F-B-01/F-B-03"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-05-example-offline",
+      "file": "fixtures/R2-B1-05-example-offline.json",
+      "sha256": "2dfd57a6a910cde52b23cd9c3ed816b21ad0b9459dec9476044f55aa4858410e",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1; F-B-06"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-06-example-offline",
+      "file": "fixtures/R2-B1-06-example-offline.json",
+      "sha256": "18d772eb33f82e0f8d4715e7641b7d60a1aa43aaa944c95394f19ef436c90c83",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.1; F-B-04"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-07-example-offline",
+      "file": "fixtures/R2-B1-07-example-offline.json",
+      "sha256": "779489439e3adadaed053145aea8784206643b1f8c5fd21a8762fbaf8673db42",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B Models Keys; F-B-04"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-08-example-offline",
+      "file": "fixtures/R2-B1-08-example-offline.json",
+      "sha256": "6ab456d94ef6e7d3f880116221af2c8a998cf3f759c4be005b68c43d449cae46",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B Models PasswordChange; F-B-08"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-10-example-offline",
+      "file": "fixtures/R2-B1-10-example-offline.json",
+      "sha256": "3a3b873aa1dce1b6922a9b1d0919d3e212ec06030b7e9ac2603cb7eaef44c20d",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B Models ChangeKdf; B.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-12-example-offline",
+      "file": "fixtures/R2-B1-12-example-offline.json",
+      "sha256": "49a4f73f7e4b6baa7ee5e1c38706f91e026caf4f0788baed0a18abeb79173e19",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.1; F-B-05"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-13-example-offline",
+      "file": "fixtures/R2-B1-13-example-offline.json",
+      "sha256": "b1a6b44a72d6adf3b6459aa06157a71373134d0afa6bc32ddb53fa883b5d9284",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; F-B-12"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-14-example-offline",
+      "file": "fixtures/R2-B1-14-example-offline.json",
+      "sha256": "c690d5226e72b77dbdf4a2cc033fcbd84ec8ccd33a4d158c9723b75d72ac6a86",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-15-example-offline",
+      "file": "fixtures/R2-B1-15-example-offline.json",
+      "sha256": "4dc48d60ef957e76af61e8fc91ed33bd9be3adf8a68c61e6f982ea32acffe777",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-16-example-offline",
+      "file": "fixtures/R2-B1-16-example-offline.json",
+      "sha256": "3177f0155044d7d08d4a67eea06427c131ce61614424ff6f651b1d68e9b58f5f",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.1 mail-disabled"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-17-example-offline",
+      "file": "fixtures/R2-B1-17-example-offline.json",
+      "sha256": "042dd7ed308d5d1ab30189cbddc582a16290aeae713dffd7c76f453c2d6f4f5e",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-18-example-offline",
+      "file": "fixtures/R2-B1-18-example-offline.json",
+      "sha256": "33f10d80217fdbe2c19fb7d9a20cdcd507c2ad7cc943a0c52caac36b79b329aa",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.1 mail-disabled"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-19-example-offline",
+      "file": "fixtures/R2-B1-19-example-offline.json",
+      "sha256": "a6f8327cda0fadfc80665e5605b311f9b4a5a9bbeff531c00633a4e95b8c6029",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-20-example-offline",
+      "file": "fixtures/R2-B1-20-example-offline.json",
+      "sha256": "447de17df458a85d41d191e5329490179297375dc1ff0e7fb3503e5911e1122f",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.1 verification errors"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-21-example-offline",
+      "file": "fixtures/R2-B1-21-example-offline.json",
+      "sha256": "a159f1d68ab9dde692bac96c6f1c8c2e1dcca3d497290c0fd4bb57c1e19a1612",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.1 verification errors"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-23-example-offline",
+      "file": "fixtures/R2-B1-23-example-offline.json",
+      "sha256": "7dba213d82d4b1e58c88c365d553e71ce9a31832c81f13747bbc8a678524089f",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.1 hints-disabled"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-24-example-offline",
+      "file": "fixtures/R2-B1-24-example-offline.json",
+      "sha256": "1ae8835c07c653d3407f016c0e798ba733f9849dd1aee51d9d54fffe056170af",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "F-B-19 no-policy"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-25-example-offline",
+      "file": "fixtures/R2-B1-25-example-offline.json",
+      "sha256": "fca537fe93f9ab898f26c6f819a79f4a241c184f17c93be26d99de77ad848f40",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1; F-B-20"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B1-26-example-offline",
+      "file": "fixtures/R2-B1-26-example-offline.json",
+      "sha256": "4be7acaaf064739e7da17c8785cb04f4a8c4fec0c5fca1c7fe43d35b8214d85f",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.1; F-B-20"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B2-01-example-offline",
+      "file": "fixtures/R2-B2-01-example-offline.json",
+      "sha256": "3c96389836f177ee95db2f759bcbf94826978022507ebc25330db1654b0dab1b",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.2 known-device; synthetic unknown identifier"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B2-02-example-offline",
+      "file": "fixtures/R2-B2-02-example-offline.json",
+      "sha256": "e190398f5cef63a7dc19454afa7e36dbbbded3aef887a8a3367811f5c029fd7a",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.3; B.2 DeviceWithPending list; synthetic empty state"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B2-03-example-offline",
+      "file": "fixtures/R2-B2-03-example-offline.json",
+      "sha256": "73c1a65cfde60ae150848c8a29e1a2dcf91e226698c32c5a2c6d4b8ee854cbbc",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.2"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B3-01-example-offline",
+      "file": "fixtures/R2-B3-01-example-offline.json",
+      "sha256": "1e99c887069f07eaaef48a371fafeb5a6ece6718e3b02c3795eda61be4c96f5a",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.3 not-found or mismatched-request"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B3-02-example-offline",
+      "file": "fixtures/R2-B3-02-example-offline.json",
+      "sha256": "cbcdb10bcabbc446bee286dd067b48e1b6d497656eac2ff98554432201e19fc9",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.3 not-found or mismatched-request"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B3-03-example-offline",
+      "file": "fixtures/R2-B3-03-example-offline.json",
+      "sha256": "43a4ab16ce43a275c7c6594b64c4ca81fd51e5ff99a79fa08e595f559e7560e3",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.3 not-found or mismatched-request"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B3-04-example-offline",
+      "file": "fixtures/R2-B3-04-example-offline.json",
+      "sha256": "417a9ac0c6da3cea373cb0df1cf977346cdfc92f37f9dae802eea65c15aa6461",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E1; B.3 not-found or mismatched-request"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B3-05-example-offline",
+      "file": "fixtures/R2-B3-05-example-offline.json",
+      "sha256": "82309e99f833fe16e625d395b6dcb9ee8a639c6b7133d038dda372c03b29a303",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.3; B.3 empty pending list"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B3-06-example-offline",
+      "file": "fixtures/R2-B3-06-example-offline.json",
+      "sha256": "a356e6c51943d71a1d9554636d2a3070cad5e21eae216027f3efe397615af141",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.3; B.3 empty pending list"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C1-05-example-offline",
+      "file": "fixtures/R2-C1-05-example-offline.json",
+      "sha256": "16f9b8165e441afa31c688131e9094f3fa0b8a5cbeab55a93e3e45e427af49e0",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.1 personal admin alias; C-M1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C2-05-example-offline",
+      "file": "fixtures/R2-C2-05-example-offline.json",
+      "sha256": "4355e4f18b1131d78de5e862c7a835d86d251aa1873b58bfe17293ae1f50555a",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.2 personal alias; C-M1/C-M2"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C2-06-example-offline",
+      "file": "fixtures/R2-C2-06-example-offline.json",
+      "sha256": "2ef38f25f8edc0d99829a544c157726ffcf71962c8c0216e2c6e49e4d7846e07",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.2 personal alias; C-M1/C-M2"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C2-07-example-offline",
+      "file": "fixtures/R2-C2-07-example-offline.json",
+      "sha256": "14c57600518d7c08550d424586d2be2f14a31102bc6fbcdb43c36458a69b496d",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.2 personal alias; C-M1/C-M2"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C2-08-example-offline",
+      "file": "fixtures/R2-C2-08-example-offline.json",
+      "sha256": "aa1211daebf12286cd3d77824cdfb9611573073960236990a070331639d5d7d4",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.2 personal alias; C-M1/C-M2"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C2-09-example-offline",
+      "file": "fixtures/R2-C2-09-example-offline.json",
+      "sha256": "dfc310f690c6f02c6b7a2c8f925c30cc1c110992f0324e7d98d1b190424e401e",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.2 personal alias; C-M1/C-M2"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-01-example-offline",
+      "file": "fixtures/R2-C4-01-example-offline.json",
+      "sha256": "915d19c700ea1f15642c56e71d82843f0dc0b82b87c739a9e7115f081dc6f1a0",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-02-example-offline",
+      "file": "fixtures/R2-C4-02-example-offline.json",
+      "sha256": "171cc8a1b31893326f11415a429b92f1ea9a316d534dddc5b22e1824a112ec13",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-03-example-offline",
+      "file": "fixtures/R2-C4-03-example-offline.json",
+      "sha256": "9773a5bc0d96a166220a5d3e1b1aec00124890b18a22da5fd3b95b53fec0fa9b",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-04-example-offline",
+      "file": "fixtures/R2-C4-04-example-offline.json",
+      "sha256": "adb30db1ce7ae9ee1b61561fddb412052485c612a223dd96778a17e235abc2da",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-05-example-offline",
+      "file": "fixtures/R2-C4-05-example-offline.json",
+      "sha256": "01895fb4b4f060f35b32908219e69d5f86671eb78a5902336ee701764c3c7bf6",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-06-example-offline",
+      "file": "fixtures/R2-C4-06-example-offline.json",
+      "sha256": "7987c8c00f97545baf667a66bf3b89f78b1e1af29fab9453c9aea3e6e9b4f7f6",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-07-example-offline",
+      "file": "fixtures/R2-C4-07-example-offline.json",
+      "sha256": "2867dc58d1d793d5fec1344bd9eddd7d4197727ce08c265158bf5a19d12fcf5a",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-08-example-offline",
+      "file": "fixtures/R2-C4-08-example-offline.json",
+      "sha256": "1133711e1eee3ae301592367e0f0de86ee3ff3ac36748327eee9cf1e06893b08",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-09-example-offline",
+      "file": "fixtures/R2-C4-09-example-offline.json",
+      "sha256": "dd70940b21849599ccae37d0ca9953846e76e333a8ab4139695ca0e3559164b3",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-10-example-offline",
+      "file": "fixtures/R2-C4-10-example-offline.json",
+      "sha256": "f8143ed8cb1d33d3cf8f777cc89852c2f7b1f76ed5b2821dbdad839d11de358b",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-11-example-offline",
+      "file": "fixtures/R2-C4-11-example-offline.json",
+      "sha256": "ba54da3138277d2f08fda488809a43ab2583e0d32d0d2efc83b5123622def29e",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-12-example-offline",
+      "file": "fixtures/R2-C4-12-example-offline.json",
+      "sha256": "b4890c20d6619cf9d8575e06b19020ee9bbdc77d1bcae60b0a584ef90e0a1c9b",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-13-example-offline",
+      "file": "fixtures/R2-C4-13-example-offline.json",
+      "sha256": "03a51fbee01ef87eb80ac5755587cc086bd2c7a5fd98a2088c2edf1b10aaf68e",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4; C-M1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-14-example-offline",
+      "file": "fixtures/R2-C4-14-example-offline.json",
+      "sha256": "77e11fc1e2346e9ac697d0eb3f9828494715e531926dde2c7d43ff391930820f",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4; C-M1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-15-example-offline",
+      "file": "fixtures/R2-C4-15-example-offline.json",
+      "sha256": "a6d54051e8a52ec23d40e36f3bf36d37bfb6688aa77fed45a552f03b897afb4c",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4; C-M1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-16-example-offline",
+      "file": "fixtures/R2-C4-16-example-offline.json",
+      "sha256": "46b3a3840704cfb800866e0cb80e7bacf51840eb8485f8444a1061abe7b231d7",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4; C-M1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-17-example-offline",
+      "file": "fixtures/R2-C4-17-example-offline.json",
+      "sha256": "81ee2b226beb09cd41960cd6948ef2713f55fdd40b97e5979571c42658c49e82",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-18-example-offline",
+      "file": "fixtures/R2-C4-18-example-offline.json",
+      "sha256": "7b8c4fb35df1653a4a0c55ddcb79f2ea6b60e2498b1eddde8787cfb4c7d8df85",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-19-example-offline",
+      "file": "fixtures/R2-C4-19-example-offline.json",
+      "sha256": "3f26af6956dd3fe6d7327f82365889cf6b3362a7d57a35da9dd9a1376cfff644",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4 personal-only success"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-21-example-offline",
+      "file": "fixtures/R2-C4-21-example-offline.json",
+      "sha256": "d2600f884212499c06314af2dc6e015e4fdd0da159b665c2171bb0291755b1d9",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4; C-M1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-22-example-offline",
+      "file": "fixtures/R2-C4-22-example-offline.json",
+      "sha256": "3fb4b21a603d1622acbd65966ce0da909354479fbaa46624e4eb709f18bfdd78",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4; C-M1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-23-example-offline",
+      "file": "fixtures/R2-C4-23-example-offline.json",
+      "sha256": "b8f967c2e90a8b1419b07fcdd450b39396d296e28747e46ca18fa492ba784f9a",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4; C-M1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C4-24-example-offline",
+      "file": "fixtures/R2-C4-24-example-offline.json",
+      "sha256": "624b063181f4922bea74957102ddb92ee920c2174c9aa3d5a56ef6af6215d2b1",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "C.4; C-M1"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-A5-18-example-offline",
+      "file": "fixtures/R2-A5-18-example-offline.json",
+      "sha256": "cb9a988a09d879f4638ca97023e94a5d5382cec6c51822cf0853d8a97da5281c",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.5; A.8 F-A-16"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B-negative-device-delete-example-offline",
+      "file": "fixtures/R2-B-negative-device-delete-example-offline.json",
+      "sha256": "7debdbed2e4f6581b3dea3a4711c34805067c8b58a533789042faf292e5e4057",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; B absent routes: device deactivate/delete"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B-negative-device-deactivate-example-offline",
+      "file": "fixtures/R2-B-negative-device-deactivate-example-offline.json",
+      "sha256": "51b0932da28c0d2feff09211e16e6e61c7aca48cf252b01a8dd4497126959d8f",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; B absent routes: device deactivate/delete"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B-negative-verify-devices-put-example-offline",
+      "file": "fixtures/R2-B-negative-verify-devices-put-example-offline.json",
+      "sha256": "fec7c1162dce07eb622b21716bbfbd47f079944e6e4a990391885481428c3d4a",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; B absent routes: verify-devices/OTP"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B-negative-verify-devices-post-example-offline",
+      "file": "fixtures/R2-B-negative-verify-devices-post-example-offline.json",
+      "sha256": "c1bc87a52483aaeb2b98bb1bbb17897c50f24bd22335ca47ff5ddb90ba0411cf",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; B absent routes: verify-devices/OTP"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B-negative-resend-otp-example-offline",
+      "file": "fixtures/R2-B-negative-resend-otp-example-offline.json",
+      "sha256": "e56be1e134a4d26a7a8bce56a2a9925ba1b82f69c4e982967e1fcfe00bcecd36",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; B absent routes: verify-devices/OTP"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-C-negative-folders-bulk-example-offline",
+      "file": "fixtures/R2-C-negative-folders-bulk-example-offline.json",
+      "sha256": "0a782843c2a7abd55620a36c0b31716d0805a81b9d87d11c5b5579677b4ec067",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "0.4 E4; C client-called missing routes: folders bulk"
+      },
+      "synthetic": true
+    },
+    {
+      "id": "R2-B4-04-offline",
+      "file": "fixtures/R2-B4-04-offline.json",
+      "sha256": "a28e34b05eef1e7f61cf2a957415b8f419a465e3fb37562b6c0bf6be33bc54be",
+      "source": {
+        "id": "R2",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "B.4"
+      },
+      "synthetic": true
+    }
+  ],
+  "limitations": [
+    "No endpoint compliance, integration, differential, timing, equal-cost, cryptographic validity or client verification is established. No parity statuses change.",
+    "Projection fixtures constrain only named fields, never a complete response. Profile _status enum semantics, full serialized sync bytes and the global equivalent-domains data list remain unresolved. Type/field information is available in R2 B Models and C-M5; it is not a live capture.",
+    "Unknown-email decoy selection/stability requires future endpoint evidence; supplied prelogin example is a known PBKDF2 account at 600000, not a decoy.",
+    "Placeholders are not registration keys, password hashes, JWTs, real credentials or EncString vectors; no server verifier/grant implementation.",
+    "R2 guard E7 and unknown identity catcher bytes remain unresolved. All rows with gap != null require source clarification or successor evidence.",
+    "Source table aliases retain separate row IDs. Personal behavior only; org, attachment, import, SSO and MFA enrollment implementations remain out of scope. Removed-route negatives include all H.1 rows."
+  ],
+  "successor": "PV-16 integration/differential successor reuses these row IDs, fixture IDs and source revisions in tools/contract/src/cases; adds state setup via seed and request adaptation, named checks and compare/typeOnly normalization. Keep routes pending until actually served; resolve source gaps and record exact-head Actions plus CHR/LNX/CLI client evidence before any matrix promotion. Never register offline corpus fixtures as passing endpoint cases."
+}

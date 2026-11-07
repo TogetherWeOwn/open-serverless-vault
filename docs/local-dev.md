@@ -46,10 +46,16 @@ generate a new `.dev.vars` the same way.
 
 ## Point an official app at it
 
-In an official Bitwarden® app, choose the self-hosted server option and enter
-`http://localhost:8787`. The app loads the server configuration and reaches the sign-in
-step. Accounts and login are not built yet, so it stops there. The browser extension and
-some desktop builds need HTTPS; the client lab (below) shows how it serves TLS locally.
+The [client setup preparation and honest limits](client-setup.md) guide records the
+source-derived CHR/LNX/CLI settings and separates offline preparation from future tested
+instructions. It is the shared home for planned registration controls and limits, not a
+working login recipe. Accounts, login and sync are not built, and the required 600,000-
+iteration verifier/M1 exit remain blocked.
+
+An authorised synthetic first-contact lab can point a disposable client at its supplied
+base URL; reaching the sign-in step proves no authentication. The browser extension and
+some desktop builds need HTTPS; the existing client lab (below) supplies local TLS. Do
+not disable certificate validation or change a personal client's server as a docs check.
 
 ## Tests and checks
 

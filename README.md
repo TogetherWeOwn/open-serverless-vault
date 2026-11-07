@@ -1,13 +1,16 @@
 # Open Serverless Vault
 
-An independent, open-source password-manager server that runs on Cloudflare Workers and is
-compatible with the official Bitwarden® apps. It is written from scratch: no code from any
-other server implementation.
+An independent, open-source password-manager server being built for Cloudflare Workers,
+with official Bitwarden® app compatibility as a goal, not a verified capability. It is
+written from scratch: no code from any other server implementation.
 
 > **Status: early development. Do not store real passwords here yet.** The server answers
 > the routes an official app calls when you add a self-hosted server URL, and it has a
-> first-run admin setup. Accounts, login and sync are not built yet. The parity matrix
-> (`parity/MATRIX.md`) shows what works today.
+> first-run admin setup. Accounts, login and sync are not built yet. The required 600,000-
+> iteration verifier and M1 exit remain blocked; M2 has not passed. The
+> [client setup preparation and honest limits](docs/client-setup.md) guide distinguishes
+> source contracts from working features. The [parity matrix](parity/MATRIX.md) records
+> feature status.
 
 ## Deploy
 
@@ -42,8 +45,9 @@ such as `OSV-D106` with the fix (`docs/troubleshooting.md`).
 
 At the end you get your Worker URL and a one-time **admin setup code**, shown once on your
 terminal. Open `/admin/setup` on your Worker URL, enter the code and choose an admin
-passphrase. The setup page then closes for good, and new sign-ups stay off until you turn
-them on.
+passphrase. The setup page then closes for good. The sign-up configuration defaults to
+closed; registration itself and its admin open/close runbook are not implemented yet
+(see [registration preparation](docs/client-setup.md#admin-registration-runbook-current-state-and-intended-behaviour)).
 
 Before your first remote deploy, create the two rate-limit namespaces described in
 `docs/troubleshooting.md` and pass their IDs as above. A remote run stops with `OSV-D202`
@@ -83,12 +87,14 @@ Cloudflare billing page for your account; this table is a guide, not a quote.
 
 ## What runs where
 
-One Cloudflare Worker serves the API, the admin pages and (in a later release) our own
-web vault. D1 holds every record. A private R2 bucket holds file attachments and backups.
-Durable Objects carry live notifications to connected apps. A Queue, Workflows and a daily
-Cron trigger run background jobs. The server stores only what the apps encrypt on your
-devices: it never holds the keys that decrypt your vault. The architecture decisions are
-in `docs/adr/`.
+The foundation uses one Cloudflare Worker for first-contact API routes, admin pages and a
+placeholder web shell, with D1 for records. The intended architecture adds our own web
+vault, a private R2 bucket for attachments/backups, Durable Objects for notifications, and
+Queue/Workflow/Cron background processing. Those bindings do not mean their planned
+features are built: M2 specifies polling, not live push. The intended vault stores only
+client-encrypted data and never holds vault decryption keys. The architecture decisions
+are in `docs/adr/`; the [honest limits](docs/client-setup.md#honest-limits-of-the-planned-personal-vault)
+explain what must not be promised.
 
 ## Documentation
 
@@ -97,6 +103,7 @@ in `docs/adr/`.
 | `docs/deploy.md`             | Deploy paths, API token permissions, secrets, rollback           |
 | `docs/troubleshooting.md`    | Every `OSV-Dnnn` code and its fix; restore and rotation runbooks |
 | `docs/local-dev.md`          | Running and testing the server locally                           |
+| [Client setup preparation](docs/client-setup.md) | Source-derived client URLs, planned registration controls and honest limits |
 | `docs/adr/`                  | Architecture decision records                                    |
 | `docs/ci.md`                 | The required CI checks                                           |
 | `docs/third-party-assets.md` | Register of third-party assets and their licences                |

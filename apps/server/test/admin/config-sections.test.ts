@@ -439,7 +439,7 @@ describe("closed inputs and safe errors", () => {
         setFlags(before.revision, Array(10).fill(FLAG)),
       ),
     ).toMatchObject({ ok: false, status: 413 });
-    for (const token of ["", "0", `${before.revision}=`, "c1." + "A".repeat(510)]) {
+    for (const token of ["", "0", `${before.revision}=`, `c1.${"A".repeat(510)}`]) {
       expect(
         await resetAdminSection(e, context, FLAGS_SECTION, { expectedRevision: token }),
       ).toMatchObject({ ok: false, status: 400 });

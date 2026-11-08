@@ -191,7 +191,11 @@ export async function readAdminSection(
 }
 
 type ValidatedEdits = { ok: true; edits: SettingEdit[] } | { ok: false; result: AdminConfigResult };
-function validateEdits(resolver: AdminConfigResolver, section: string, raw: unknown): ValidatedEdits {
+function validateEdits(
+  resolver: AdminConfigResolver,
+  section: string,
+  raw: unknown,
+): ValidatedEdits {
   if (!Array.isArray(raw) || raw.length === 0)
     return { ok: false, result: failure(400, "bad_request") };
   if (raw.length > 32) return { ok: false, result: failure(413, "operation_limit") };
@@ -219,7 +223,9 @@ function validateEdits(resolver: AdminConfigResolver, section: string, raw: unkn
       if (edit.value.length > resolver.allowedFlags.length)
         return { ok: false, result: failure(413, "operation_limit") };
       if (
-        edit.value.some((flag) => typeof flag !== "string" || !resolver.allowedFlags.includes(flag)) ||
+        edit.value.some(
+          (flag) => typeof flag !== "string" || !resolver.allowedFlags.includes(flag),
+        ) ||
         new Set(edit.value).size !== edit.value.length
       )
         return { ok: false, result: failure(422, "invalid_value") };

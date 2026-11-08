@@ -1,4 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Contract IDs trace source-only policy prerequisites against synthetic facts.
+ * No route, lifecycle, wire-response or live-reference parity is qualified here.
+ * Shared SQL/bind/equivalence fixtures exercise OSV-ORG-011 / OSV-ORG-013;
+ * the stale-fact guard also exercises OSV-ORG-008. Deny shapes remain provisional.
+ */
 import { describe, expect, it } from "vitest";
 import {
   compileOrgPredicate,
@@ -87,6 +93,7 @@ async function sqlTruth(
 }
 
 describe("offline org predicates (not live-reference qualification)", () => {
+  // OSV-ORG-011 / OSV-ORG-012: direct/group grants and the groups-enabled switch.
   it("computes collection triples, direct precedence and group unions", () => {
     const base = fixture();
     expect(effectiveOrgTriple("u", TARGET, base, OPTIONS)).toEqual({
@@ -146,6 +153,7 @@ describe("offline org predicates (not live-reference qualification)", () => {
     expect(effectiveOrgTriple("u", TARGET, union, { groupsEnabled: false })).toBeNull();
   });
 
+  // OSV-ORG-011 / OSV-VAULT-028: provisional overlap rule, not a live-answer verdict.
   it("combines reached collections and distinguishes edit from password visibility", () => {
     const base = fixture();
     const facts = {
@@ -183,6 +191,7 @@ describe("offline org predicates (not live-reference qualification)", () => {
     expect(testOrgPredicate("u", "collection_editable", COLLECTION, facts, OPTIONS)).toBe(false);
   });
 
+  // OSV-ORG-006 / OSV-ORG-010 / OSV-ORG-011: role and manage-bit prerequisites.
   it("GHSA-h4hq / GHSA-jjxg: User manage is not collection management", () => {
     const facts = replaceRow(fixture(), "collection_groups", {
       read_only: 1,
@@ -195,6 +204,7 @@ describe("offline org predicates (not live-reference qualification)", () => {
     expect(testOrgPredicate("u", "can_manage_collection", COLLECTION, manager, OPTIONS)).toBe(true);
   });
 
+  // OSV-ORG-009 / OSV-ORG-014 / OSV-VAULT-020: distinct offline role predicates.
   it("GHSA-937x / GHSA-rqf8 / GHSA-h265: Owner, admin and full predicates stay distinct", () => {
     const admin = replaceRow(fixture(), "memberships", { type: 1 });
     const noGrants = { ...admin, group_members: [] };
@@ -224,6 +234,7 @@ describe("offline org predicates (not live-reference qualification)", () => {
     ).toEqual({ outcome: "deny", kind: "not_found" });
   });
 
+  // OSV-ORG-008: non-confirmed state denies even with retained grants.
   it("GHSA-69q9 / GHSA-64mc: state dominates every role and retained grant", async () => {
     for (const status of [-1, 0, 1]) {
       const facts = replaceRow(fixture(), "memberships", { status, type: 0, access_all: 1 });
@@ -237,6 +248,7 @@ describe("offline org predicates (not live-reference qualification)", () => {
     }
   });
 
+  // OSV-ORG-011 / OSV-ORG-012 / OSV-ORG-013: relation-level organization isolation.
   it("GHSA-xwf8 / GHSA-569v / GHSA-g65h: every relation carries its own org scope", async () => {
     for (const table of [
       "groups",
@@ -271,6 +283,7 @@ describe("offline org predicates (not live-reference qualification)", () => {
     for (const predicate of ORG_PREDICATES) await sqlTruth(db, predicate, direct);
   });
 
+  // OSV-ORG-009 / OSV-ORG-013: conflicting and foreign resource scopes.
   it("GHSA-j4h8 / GHSA-jq2g: contradictory and foreign request scopes never allow", () => {
     expect(decideOrg(USER, "cipher.read", TARGET, fixture(), OPTIONS, ["o", "o2"])).toEqual({
       outcome: "deny",
@@ -288,6 +301,7 @@ describe("offline org predicates (not live-reference qualification)", () => {
     );
   });
 
+  // OSV-ORG-010 / OSV-ORG-011 / OSV-ORG-013: permission prerequisites, no mutations.
   it("GHSA-7ccc / GHSA-455c / GHSA-w9f8 / GHSA-r32r: read, write, link and bulk use single decisions", () => {
     const facts = replaceRow(fixture(), "collection_groups", { read_only: 1 });
     expect(decideOrg(USER, "cipher.read", TARGET, facts, OPTIONS).outcome).toBe("allow");

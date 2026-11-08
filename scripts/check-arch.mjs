@@ -469,33 +469,38 @@ const DECRYPT_PATTERNS = [/decrypt|decipher|unwrapkey|_open\b/i];
 
 const violations = [];
 
-function stripComments(src) {
-  // Scanner that preserves string literals verbatim and strips // and /* */
-  // comments, so prose mentions of banned tokens are never violations.
-  // (String contents ARE scanned: quoted member access like
-  // subtle["decrypt"] and key-usage lists like ["decrypt"] are code paths
-  // for the no-decrypt-path rule.)
+function stripComments(file, src) {
+  // Preserve literal tokens, not whole template expressions: ${...} contains
+  // code whose comments must be stripped, including in nested templates.
+  // The existing TypeScript parser distinguishes literal text from expressions
+  // and regexes, so comment-like text inside those literals stays scanned.
+  const source = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, scriptKindFor(file));
+  const literals = new Map();
+  function visit(node) {
+    if (
+      ts.isStringLiteralLike(node) ||
+      node.kind === ts.SyntaxKind.TemplateHead ||
+      node.kind === ts.SyntaxKind.TemplateMiddle ||
+      node.kind === ts.SyntaxKind.TemplateTail ||
+      node.kind === ts.SyntaxKind.RegularExpressionLiteral
+    ) {
+      literals.set(node.getStart(source), node.end);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+
   let out = "";
   let i = 0;
   const n = src.length;
   while (i < n) {
-    const c = src[i];
-    if (c === "'" || c === '"' || c === "`") {
-      const quote = c;
-      out += c;
-      i++;
-      while (i < n) {
-        out += src[i];
-        if (src[i] === "\\") {
-          out += src[i + 1] ?? "";
-          i += 2;
-          continue;
-        }
-        i++;
-        if (src[i - 1] === quote) break;
-      }
+    const end = literals.get(i);
+    if (end !== undefined) {
+      out += src.slice(i, end);
+      i = end;
       continue;
     }
+    const c = src[i];
     if (c === "/" && src[i + 1] === "/") {
       while (i < n && src[i] !== "\n") i++;
       continue;
@@ -605,7 +610,7 @@ function main() {
     // 2-6. Grep rules (comments stripped; string contents kept, so quoted
     // member access like env["DB"] and key-usage lists like ["decrypt"]
     // are still matched).
-    const lines = stripComments(text).split("\n");
+    const lines = stripComments(file, text).split("\n");
     lines.forEach((line, i) => {
       for (const rule of GREP_RULES) {
         if (rule.where(file) && rule.pattern.test(line)) {

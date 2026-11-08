@@ -3,6 +3,13 @@
  * Offline org policy matrix: 26 synthetic actors x every ORG_ACTIONS entry x
  * groups on/off x direct/group grant source. Offline fixtures only; this is
  * not a live-reference pass. Expectations are hand-coded in ./actors.
+ * Contract IDs below trace source-only policy prerequisites, not implemented
+ * routes, lifecycle operations, wire responses or completed parity features.
+ * Matrix action families: org.read/update -> OSV-ORG-001; org.vault.purge ->
+ * OSV-ORG-014; org.export -> OSV-IMPEX-003; org.vault.list and cipher.* ->
+ * OSV-ORG-013; collection.* -> OSV-ORG-010 / OSV-ORG-011; cipher.sync ->
+ * OSV-VAULT-020. All families exercise OSV-ORG-006 roles, OSV-ORG-008 state,
+ * OSV-ORG-009 isolation and OSV-ORG-011 / OSV-ORG-012 direct/group grants.
  */
 import { describe, expect, it } from "vitest";
 import { compileOrgPredicate, decideOrg, ORG_ACTIONS, type OrgAction } from "../../src/policy/org";
@@ -214,6 +221,7 @@ describe("named regressions (offline)", () => {
   const options = { groupsEnabled: true };
   const by = actorNamed;
 
+  // OSV-VAULT-020 / OSV-ORG-011: offline sync visibility versus point-read permission.
   it("owner and admin without any grant are denied cipher.sync but may read the cipher", () => {
     for (const n of ["Owner", "Admin"]) {
       expect(
@@ -224,6 +232,7 @@ describe("named regressions (offline)", () => {
       ).toBe("allow");
     }
   });
+  // OSV-ORG-006 / OSV-ORG-010 / OSV-ORG-011: offline role/collection-management flags.
   it("custom role with one flag does not manage collections; with all three it does", () => {
     expect(
       decideOrg(
@@ -244,6 +253,7 @@ describe("named regressions (offline)", () => {
       ).outcome,
     ).toBe("allow");
   });
+  // OSV-ORG-011 / OSV-ORG-013: offline write-bit prerequisite only.
   it("read-only member cannot write the cipher but a hide-passwords member can", () => {
     expect(
       decideOrg(by("UserReadOnly").principal, "cipher.update", targetFor("cipher"), facts, options)

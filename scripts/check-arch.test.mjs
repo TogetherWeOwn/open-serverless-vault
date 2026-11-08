@@ -672,3 +672,45 @@ test("org-access table names in comments and longer identifiers stay green", () 
     [`${SRC_PREFIX}services/x.ts`]: `// reads organization_users via policy\n/* offline_groups too */\nexport const offline_groups_cache = 1;\n`,
   });
 });
+
+test("org-access comments inside nested template expressions stay green", () => {
+  expectPass("org-access-template-comments", {
+    [`${SRC_PREFIX}services/x.ts`]: [
+      "export const n = `${/* offline_memberships */ 1}`;",
+      "export const nested = `${{ value: `${1 /* organization_users */}` }.value}`;",
+      "export const line = `${1 // offline_collection_groups",
+      "}`;",
+    ].join("\n"),
+  });
+});
+
+test("org-access strings and SQL around template expressions still fail", () => {
+  for (const [name, code] of [
+    ["head", "export const q = `SELECT * FROM offline_memberships WHERE id = ${1}`;"],
+    ["middle", "export const q = `${1} JOIN organization_users ON id = ${2}`;"],
+    ["tail", "export const q = `${1} FROM offline_collection_groups`;"],
+    ["expression", 'export const q = `${/* harmless */ "offline_memberships"}`;'],
+    ["nested", "export const q = `${`SELECT * FROM offline_memberships`}`;"],
+    ["escaped", "export const q = `\\${offline_memberships}`;"],
+    ["raw-comment", "export const q = `/* offline_memberships */ ${1}`;"],
+  ]) {
+    expectFail(
+      `org-access-template-${name}`,
+      { [`${SRC_PREFIX}services/x.ts`]: code },
+      /services\/x\.ts:1: \[no-direct-org-access-sql\]/,
+    );
+  }
+});
+
+test("template expression comments preserve violation line numbers", () => {
+  expectFail(
+    "org-access-template-lines",
+    {
+      [`${SRC_PREFIX}services/x.ts`]: [
+        "export const q = `${/* organization_users",
+        "offline_groups */ 1} JOIN offline_memberships`;",
+      ].join("\n"),
+    },
+    /services\/x\.ts:2: \[no-direct-org-access-sql\]/,
+  );
+});

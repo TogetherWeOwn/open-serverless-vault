@@ -490,7 +490,9 @@ describe("typed settings sources and save/reset", () => {
       expect(reset.auditCount).toBe(1);
       expect(reset.revision).not.toBe(saved.revision);
       expect(reset.settings).toEqual(before.settings);
-      expect([...(await readAdminConfigState(env)).overrides]).toEqual([["SIGNUPS_ALLOWED", "yes"]]);
+      expect([...(await readAdminConfigState(env)).overrides]).toEqual([
+        ["SIGNUPS_ALLOWED", "yes"],
+      ]);
       const effective = resolveConfigCandidate(env, (await readAdminConfigState(env)).overrides);
       expect(effective.config.signupsAllowed).toBe(false);
       expect(effective.sources.SIGNUPS_ALLOWED).toBe("deploy");
@@ -815,7 +817,7 @@ describe("atomic rollback and unchanged admission refusals", () => {
             (now + (expiry === "absolute" ? 1000 : 60_000)) * 1000,
           )
           .run();
-        const lifetimes = await getTestDb()
+        const { results: lifetimes } = await getTestDb()
           .prepare("SELECT idle_expires_at,absolute_expires_at FROM admin_sessions;")
           .all();
         const before = await section();
@@ -835,11 +837,10 @@ describe("atomic rollback and unchanged admission refusals", () => {
         expect(await readAdminConfigState(e)).toEqual(state);
         expect((await section()).revision).toBe(before.revision);
         expect(await countAudits()).toBe(0);
-        expect(
-          await getTestDb()
-            .prepare("SELECT idle_expires_at,absolute_expires_at FROM admin_sessions;")
-            .all(),
-        ).toEqual(lifetimes);
+        const { results: currentLifetimes } = await getTestDb()
+          .prepare("SELECT idle_expires_at,absolute_expires_at FROM admin_sessions;")
+          .all();
+        expect(currentLifetimes).toEqual(lifetimes);
       },
     );
   });
@@ -1016,15 +1017,14 @@ describe("atomic rollback and unchanged admission refusals", () => {
   });
 
   it("GET is read-only and expired/revoked sessions cannot read or write", async () => {
-    const rows = await getTestDb()
+    const { results: rows } = await getTestDb()
       .prepare("SELECT idle_expires_at,absolute_expires_at FROM admin_sessions;")
       .all();
     expect((await call()).status).toBe(200);
-    expect(
-      await getTestDb()
-        .prepare("SELECT idle_expires_at,absolute_expires_at FROM admin_sessions;")
-        .all(),
-    ).toEqual(rows);
+    const { results: currentRows } = await getTestDb()
+      .prepare("SELECT idle_expires_at,absolute_expires_at FROM admin_sessions;")
+      .all();
+    expect(currentRows).toEqual(rows);
     expect(await countAudits()).toBe(0);
     await getTestDb()
       .prepare("UPDATE admin_sessions SET idle_expires_at = ?1;")

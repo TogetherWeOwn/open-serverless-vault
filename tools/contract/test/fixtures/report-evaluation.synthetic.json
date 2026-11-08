@@ -1,0 +1,339 @@
+{
+  "notice": "Synthetic only. Scores are deterministic stubs, not real zxcvbn vectors. Resolver facts are a finite injected map, not a PSL algorithm or actual directory.",
+  "scores": { "same-synthetic-password": 0, "unique-synthetic-password": 3, " ": 1 },
+  "resolver": {
+    "example.com": "example.com",
+    "login.example.com": "example.com",
+    "example.co.uk": "example.co.uk",
+    "accounts.example.co.uk": "example.co.uk",
+    "attacker.test": "attacker.test",
+    "example.com.attacker.test": "attacker.test",
+    "notexample.com": "notexample.com",
+    "co.uk": null,
+    "xn--bcher-kva.example": "xn--bcher-kva.example"
+  },
+  "input": {
+    "kind": "oc5-synthetic-v1",
+    "subjectId": "user-a",
+    "directory": { "domains": ["example.com", "example.co.uk"] },
+    "items": [
+      {
+        "id": "a",
+        "name": "a",
+        "ownerSubjectId": "user-a",
+        "organizationId": null,
+        "shared": false,
+        "trash": false,
+        "archived": false,
+        "data": {
+          "state": "decrypted",
+          "type": "login",
+          "password": "same-synthetic-password",
+          "uris": ["HTTP://Login.Example.COM:80/p?x=1"],
+          "authenticator": "not-stored"
+        }
+      },
+      {
+        "id": "b",
+        "name": "b",
+        "ownerSubjectId": "user-a",
+        "organizationId": null,
+        "shared": false,
+        "trash": false,
+        "archived": false,
+        "data": {
+          "state": "decrypted",
+          "type": "login",
+          "password": "same-synthetic-password",
+          "uris": ["https://accounts.example.co.uk"],
+          "authenticator": "stored"
+        }
+      },
+      {
+        "id": "c",
+        "name": "c",
+        "ownerSubjectId": "user-a",
+        "organizationId": null,
+        "shared": false,
+        "trash": false,
+        "archived": false,
+        "data": {
+          "state": "decrypted",
+          "type": "login",
+          "password": "unique-synthetic-password",
+          "uris": ["https://example.com.attacker.test"],
+          "authenticator": "not-stored"
+        }
+      },
+      {
+        "id": "d",
+        "name": "d",
+        "ownerSubjectId": "user-a",
+        "organizationId": null,
+        "shared": false,
+        "trash": false,
+        "archived": false,
+        "data": {
+          "state": "decrypted",
+          "type": "login",
+          "password": "",
+          "uris": ["https://example.com"],
+          "authenticator": "not-stored"
+        }
+      },
+      {
+        "id": "e",
+        "name": "e",
+        "ownerSubjectId": "user-a",
+        "organizationId": null,
+        "shared": false,
+        "trash": false,
+        "archived": false,
+        "data": {
+          "state": "decrypted",
+          "type": "login",
+          "password": null,
+          "uris": [],
+          "authenticator": "not-stored"
+        }
+      },
+      {
+        "id": "f",
+        "name": "f",
+        "ownerSubjectId": "user-a",
+        "organizationId": null,
+        "shared": false,
+        "trash": false,
+        "archived": false,
+        "data": {
+          "state": "decrypted",
+          "type": "login",
+          "password": " ",
+          "uris": ["https://notexample.com"],
+          "authenticator": "not-stored"
+        }
+      },
+      {
+        "id": "g",
+        "name": "g",
+        "ownerSubjectId": "user-a",
+        "organizationId": null,
+        "shared": true,
+        "trash": false,
+        "archived": false,
+        "data": {
+          "state": "decrypted",
+          "type": "login",
+          "password": "same-synthetic-password",
+          "uris": ["http://example.com"],
+          "authenticator": "not-stored"
+        }
+      },
+      {
+        "id": "h",
+        "name": "h",
+        "ownerSubjectId": "user-a",
+        "organizationId": "org-a",
+        "shared": false,
+        "trash": false,
+        "archived": false,
+        "data": {
+          "state": "decrypted",
+          "type": "login",
+          "password": "same-synthetic-password",
+          "uris": ["http://example.com"],
+          "authenticator": "not-stored"
+        }
+      },
+      {
+        "id": "i",
+        "name": "i",
+        "ownerSubjectId": "user-a",
+        "organizationId": null,
+        "shared": false,
+        "trash": true,
+        "archived": false,
+        "data": {
+          "state": "decrypted",
+          "type": "login",
+          "password": "same-synthetic-password",
+          "uris": ["http://example.com"],
+          "authenticator": "not-stored"
+        }
+      },
+      {
+        "id": "j",
+        "name": "j",
+        "ownerSubjectId": "user-a",
+        "organizationId": null,
+        "shared": false,
+        "trash": false,
+        "archived": false,
+        "data": { "state": "unavailable" }
+      },
+      {
+        "id": "k",
+        "name": "k",
+        "ownerSubjectId": "user-a",
+        "organizationId": null,
+        "shared": false,
+        "trash": false,
+        "archived": false,
+        "data": {
+          "state": "decrypted",
+          "type": "other",
+          "password": null,
+          "uris": ["http://127.0.0.1"],
+          "authenticator": "not-stored"
+        }
+      },
+      {
+        "id": "l",
+        "name": "l",
+        "ownerSubjectId": "user-a",
+        "organizationId": null,
+        "shared": false,
+        "trash": false,
+        "archived": true,
+        "data": {
+          "state": "decrypted",
+          "type": "login",
+          "password": "same-synthetic-password",
+          "uris": ["https://example.com"],
+          "authenticator": "not-stored"
+        }
+      }
+    ]
+  },
+  "expected": {
+    "ok": true,
+    "contract": "oc5-synthetic-v1",
+    "excluded": [
+      { "id": "g", "reason": "shared" },
+      { "id": "h", "reason": "organization" },
+      { "id": "i", "reason": "trash" }
+    ],
+    "reused": {
+      "status": "evaluated",
+      "items": [
+        { "id": "a", "state": "checked", "reason": null },
+        { "id": "b", "state": "checked", "reason": null },
+        { "id": "c", "state": "checked", "reason": null },
+        { "id": "d", "state": "not-applicable", "reason": "empty-password" },
+        { "id": "e", "state": "not-applicable", "reason": "no-password" },
+        { "id": "f", "state": "checked", "reason": null },
+        { "id": "j", "state": "could-not-check", "reason": "data-unavailable" },
+        { "id": "k", "state": "not-applicable", "reason": "not-login" },
+        { "id": "l", "state": "checked", "reason": null }
+      ],
+      "findings": [{ "itemIds": ["a", "b", "l"] }]
+    },
+    "weak": {
+      "status": "evaluated",
+      "items": [
+        { "id": "a", "state": "checked", "reason": null },
+        { "id": "b", "state": "checked", "reason": null },
+        { "id": "c", "state": "checked", "reason": null },
+        { "id": "d", "state": "checked", "reason": null },
+        { "id": "e", "state": "not-applicable", "reason": "no-password" },
+        { "id": "f", "state": "checked", "reason": null },
+        { "id": "j", "state": "could-not-check", "reason": "data-unavailable" },
+        { "id": "k", "state": "not-applicable", "reason": "not-login" },
+        { "id": "l", "state": "checked", "reason": null }
+      ],
+      "findings": [
+        { "id": "a", "category": "s0_too_guessable" },
+        { "id": "b", "category": "s0_too_guessable" },
+        { "id": "d", "category": "empty_password" },
+        { "id": "f", "category": "s1_very_guessable" },
+        { "id": "l", "category": "s0_too_guessable" }
+      ]
+    },
+    "unsecured": {
+      "status": "evaluated",
+      "items": [
+        { "id": "a", "state": "checked", "reason": null },
+        { "id": "b", "state": "checked", "reason": null },
+        { "id": "c", "state": "checked", "reason": null },
+        { "id": "d", "state": "checked", "reason": null },
+        { "id": "e", "state": "not-applicable", "reason": "no-website" },
+        { "id": "f", "state": "checked", "reason": null },
+        { "id": "j", "state": "could-not-check", "reason": "data-unavailable" },
+        { "id": "k", "state": "checked", "reason": null },
+        { "id": "l", "state": "checked", "reason": null }
+      ],
+      "findings": [{ "id": "a", "uriIndices": [0] }, { "id": "k", "uriIndices": [0] }]
+    },
+    "inactive2FA": {
+      "status": "evaluated",
+      "items": [
+        { "id": "a", "state": "checked", "reason": null },
+        { "id": "b", "state": "checked", "reason": null },
+        { "id": "c", "state": "checked", "reason": null },
+        { "id": "d", "state": "checked", "reason": null },
+        { "id": "e", "state": "not-applicable", "reason": "no-website" },
+        { "id": "f", "state": "checked", "reason": null },
+        { "id": "j", "state": "could-not-check", "reason": "data-unavailable" },
+        { "id": "k", "state": "not-applicable", "reason": "not-login" },
+        { "id": "l", "state": "checked", "reason": null }
+      ],
+      "findings": [
+        { "id": "a", "domains": ["example.com"] },
+        { "id": "d", "domains": ["example.com"] },
+        { "id": "l", "domains": ["example.com"] }
+      ]
+    }
+  },
+  "invalidUris": [
+    "example.com",
+    "//example.com",
+    "http:example.com",
+    "http:/example.com",
+    "http%3A%2F%2Fexample.com",
+    "",
+    " https://example.com",
+    "http://example.com/a b",
+    "http://example.com/\t",
+    "http://example.com/\u007f",
+    "http://example.com\\path",
+    "https://user@example.com",
+    "http://%61@example.com",
+    "https://example.com:99999",
+    "http://a..example.com",
+    "https://-bad.example.com",
+    "http://example.com.."
+  ],
+  "invalidDirectoryDomains": [
+    ["example.com", "example.com"],
+    ["https://example.com"],
+    ["*.example.com"],
+    ["Example.com"],
+    ["example.com."],
+    ["127.0.0.1"],
+    ["localhost"],
+    ["co.uk"],
+    ["unknown.test"]
+  ],
+  "invalidInputs": [
+    null,
+    false,
+    1,
+    "oc5-synthetic-v1",
+    [],
+    {},
+    {
+      "kind": "oc5-synthetic-v1",
+      "subjectId": "user-a",
+      "items": [],
+      "directory": null,
+      "extra": true
+    }
+  ],
+  "scoreCategories": [
+    "s0_too_guessable",
+    "s1_very_guessable",
+    "s2_somewhat_guessable",
+    "s3_safely_unguessable",
+    "s4_very_unguessable"
+  ]
+}

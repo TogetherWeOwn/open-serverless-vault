@@ -185,6 +185,58 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Observe runner-supplied compiler files without execution or admission
+        env:
+          QUAL_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 -I - "$RUNNER_TEMP/compiler-observation.json" <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          import sys
+
+          def identity(path):
+              if not path.is_file():
+                  return {"path": str(path), "status": "ABSENT"}
+              with path.open("rb") as source:
+                  digest = hashlib.file_digest(source, "sha256").hexdigest()
+              return {"path": str(path), "bytes": path.stat().st_size, "sha256": digest}
+
+          observation = {
+              "schema": 1,
+              "head": os.environ["QUAL_HEAD_SHA"],
+              "platform": {key: os.environ.get(key) for key in (
+                  "ImageOS", "ImageVersion", "RUNNER_OS", "RUNNER_ARCH",
+                  "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_WORKFLOW_REF",
+              )},
+              "compilerAuthentication": "NOT_ESTABLISHED",
+              "verifierExecution": "NOT_ADMITTED",
+              "referenceExecution": "NOT_ADMITTED",
+              "claim": "Inert file identities only; runner metadata and hashes are not distribution authentication.",
+          }
+          driver = shutil.which("go")
+          if driver is None:
+              observation["compiler"] = {"status": "ABSENT"}
+          else:
+              driver = Path(driver).resolve()
+              root = driver.parent.parent
+              observation["compiler"] = {"driver": identity(driver)}
+              if root.is_relative_to("/opt/hostedtoolcache/go") or root == Path("/usr/local/go"):
+                  version = root / "VERSION"
+                  observation["compiler"]["versionFile"] = identity(version)
+                  if version.is_file() and version.stat().st_size <= 4096:
+                      observation["compiler"]["declaredVersion"] = version.read_text()
+                  observation["compiler"]["tools"] = [
+                      identity(root / "pkg/tool/linux_amd64" / name)
+                      for name in ("compile", "link")
+                  ]
+              else:
+                  observation["compiler"]["status"] = "UNRECOGNIZED_LOCATION"
+          Path(sys.argv[1]).write_text(json.dumps(observation, indent=2) + "\n")
+          print(json.dumps(observation, indent=2))
+          PY
       - uses: ./.github/actions/setup
       - run: node --test "scripts/test/*.test.mjs" # the guards verify themselves
       - run: node scripts/check-supply-chain.mjs # pins, pnpm/Renovate policy
@@ -227,6 +279,7 @@ jobs:
             ${{ runner.temp }}/qualification-inputs
             ${{ runner.temp }}/qualification-results
             ${{ runner.temp }}/qualification-transcript.txt
+            ${{ runner.temp }}/compiler-observation.json
           if-no-files-found: error
           retention-days: 90
 

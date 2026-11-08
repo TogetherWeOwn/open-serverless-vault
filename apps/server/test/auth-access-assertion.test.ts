@@ -30,7 +30,7 @@ let validToken: string;
 let validBundle: string;
 
 async function signingKey(kid: string, modulusLength = 2048): Promise<SigningKey> {
-  const pair = await crypto.subtle.generateKey(
+  const pair = (await crypto.subtle.generateKey(
     {
       name: "RSASSA-PKCS1-v1_5",
       modulusLength,
@@ -39,8 +39,8 @@ async function signingKey(kid: string, modulusLength = 2048): Promise<SigningKey
     },
     false,
     ["sign", "verify"],
-  );
-  const publicJwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+  )) as CryptoKeyPair;
+  const publicJwk = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as JsonWebKey;
   return {
     privateKey: pair.privateKey,
     jwk: {

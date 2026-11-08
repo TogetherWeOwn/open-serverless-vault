@@ -18,9 +18,7 @@ describe("org scenario fixtures (integrity only, not live acceptance)", () => {
     "unknown-revision",
   ])("reject a revision not approved for its document: %s", (revision) => {
     const org11 = structuredClone(ORG_11);
-    const source = org11.rows
-      .flatMap((r) => r.source)
-      .find((r) => r.doc === "org-crypto-review");
+    const source = org11.rows.flatMap((r) => r.source).find((r) => r.doc === "org-crypto-review");
     if (!source) throw new Error("no crypto review source");
     source.revision = revision;
     expect(checkOrgScenarios(org11)).toContain(

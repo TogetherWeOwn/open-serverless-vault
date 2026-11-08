@@ -615,3 +615,58 @@ test("bare package imports stay external", () => {
     [`${SRC_PREFIX}http/a.ts`]: `import { Hono } from "hono";\nconst app = new Hono();\nconsole.log(app);\n`,
   });
 });
+
+// Org-access boundary: grant relations are named only in policy/ and db/.
+const ORG_ACCESS_TABLES = [
+  "offline_memberships",
+  "offline_groups",
+  "offline_group_members",
+  "offline_collection_users",
+  "offline_collection_groups",
+  "organization_users",
+  "groups_users",
+  "collections_users",
+  "collections_groups",
+];
+
+test("org-access tables are allowed in policy/ and db/", () => {
+  const sql = ORG_ACCESS_TABLES.map((t) => `"SELECT 1 FROM ${t}"`).join(",\n  ");
+  expectPass("org-access-allowed", {
+    [`${SRC_PREFIX}policy/org.ts`]: `export const q = [\n  ${sql},\n];\n`,
+    [`${SRC_PREFIX}db/read.ts`]: `export const q = [\n  ${sql},\n];\n`,
+  });
+});
+
+for (const table of ORG_ACCESS_TABLES) {
+  test(`org-access table ${table} is denied outside policy/ and db/`, () => {
+    expectFail(
+      `org-access-services-${table}`,
+      { [`${SRC_PREFIX}services/x.ts`]: `export const q = "select 1 from ${table} where a = ?";\n` },
+      /\[no-direct-org-access-sql\]/,
+    );
+    expectFail(
+      `org-access-http-${table}`,
+      { [`${SRC_PREFIX}http/x.ts`]: `export const q = \`SELECT 1 FROM ${table}\`;\n` },
+      /\[no-direct-org-access-sql\]/,
+    );
+  });
+}
+
+test("org-access tables are denied in mixed-case SQL", () => {
+  expectFail(
+    "org-access-mixed-case",
+    { [`${SRC_PREFIX}services/x.ts`]: `export const q = "SeLeCt * FrOm Organization_Users";\n` },
+    /services\/x\.ts:1: \[no-direct-org-access-sql\]/,
+  );
+  expectFail(
+    "org-access-mixed-case-offline",
+    { [`${SRC_PREFIX}http/x.ts`]: `export const q = "JOIN OFFLINE_Collection_Groups g";\n` },
+    /\[no-direct-org-access-sql\]/,
+  );
+});
+
+test("org-access table names in comments and longer identifiers stay green", () => {
+  expectPass("org-access-comments", {
+    [`${SRC_PREFIX}services/x.ts`]: `// reads organization_users via policy\n/* offline_groups too */\nexport const offline_groups_cache = 1;\n`,
+  });
+});

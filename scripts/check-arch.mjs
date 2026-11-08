@@ -59,6 +59,12 @@
  *     exact 1-based source line with a non-empty justification; anything
  *     unlisted, unjustified, unpinned, or on a different line fails, so a
  *     later decrypt call in an excepted file is still caught.
+ *  8. Org-access boundary: org membership, group membership and collection
+ *     user/group grant relations (`organization_users`, `groups_users`,
+ *     `collections_users`, `collections_groups` and the `offline_*` fact
+ *     tables) are named only in `src/policy/` and `src/db/`, matched
+ *     case-insensitively in code and string/template text (comments are
+ *     ignored). Other modules go through `policy/` (rule no-direct-org-access-sql).
  *
  * Usage: `node scripts/check-arch.mjs` (exit 0 = clean, 1 = violations).
  * `CHECK_ARCH_ROOT` overrides the repo root (used by the self-test
@@ -369,6 +375,23 @@ function isEnvDecl(f) {
 }
 const ENV_DECL_LINE_RE = /^\s*(DB|BLOBS)\s*:\s*[A-Za-z_$][\w$]*(<[^>]*>)?\s*;?\s*$/;
 
+// Relations that grant organization access: org membership, group
+// membership and collection user/group grants (conventional names plus the
+// offline fact tables). Whole-identifier, case-insensitive match, so mixed
+// case SQL (`FrOm Organization_Users`) and quoted names are caught.
+const ORG_ACCESS_TABLES = [
+  "offline_memberships",
+  "offline_groups",
+  "offline_group_members",
+  "offline_collection_users",
+  "offline_collection_groups",
+  "organization_users",
+  "groups_users",
+  "collections_users",
+  "collections_groups",
+];
+const ORG_ACCESS_TABLE_RE = new RegExp(`\\b(?:${ORG_ACCESS_TABLES.join("|")})\\b`, "i");
+
 // Grep rules: { id, where(files), pattern, message, allowlistedBy? }
 const GREP_RULES = [
   {
@@ -409,6 +432,16 @@ const GREP_RULES = [
     pattern: /\benv\s*\.|KVNamespace|\bcaches\b|\bjwt\b|\.\s*claims\b|getClaim/i,
     message:
       "policy/ must stay pure: no env access, no KV/caches, no JWT-claim reads (A1 §1.3 policy/ row)",
+  },
+  {
+    id: "no-direct-org-access-sql",
+    where: (f) => {
+      const m = moduleOf(f);
+      return m !== "policy" && m !== "db";
+    },
+    pattern: ORG_ACCESS_TABLE_RE,
+    message:
+      "org membership, group membership and collection user/group grant relations may only be read from src/policy/ and src/db/: other modules must ask policy/ for the decision. The table name is matched case-insensitively anywhere in code or string text (SQL in string or template literals included); comments are ignored",
   },
   {
     id: "env-runtime-export",

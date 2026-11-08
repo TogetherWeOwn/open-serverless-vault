@@ -80,7 +80,9 @@ beforeEach(async () => {
   await createSession(env(), sessionHash, NOW - 100, NOW + 100, NOW + 1000, null);
 });
 
+// OSV-ADMIN-005: storage-only config writer coverage, not runtime editor delivery.
 describe("guarded admin config store", () => {
+  // OSV-CONFIG-002: the stored flag vocabulary matches the shipped loader.
   it("keeps the initial public vocabulary aligned with the shipped loader", () => {
     expect(ADMIN_FEATURE_FLAGS).toEqual(FEATURE_FLAG_ALLOW_LIST);
     expect(ADMIN_FORCED_FEATURE_FLAG).toBe(FORCED_FEATURE_FLAG);
@@ -226,6 +228,7 @@ describe("guarded admin config store", () => {
     });
   });
 
+  // OSV-ADMIN-005, OSV-CONFIG-002: explicit flag overrides retain canonical storage.
   it("distinguishes an explicit empty flag list from absence and persists canonical lists", async () => {
     const flags: PublicChange = {
       v: 1,
@@ -477,6 +480,7 @@ describe("legacy-compatible public audit normaliser", () => {
     expect(await readAdminAuditRows(env())).toHaveLength(1);
   });
 
+  // OSV-ADMIN-005, OSV-CONFIG-002: flag projections reject unsupported stored values.
   it("does not admit forced/unknown/duplicate flags or secret-shaped extra properties", () => {
     const flags = (override: string[]): unknown => ({
       v: 1,

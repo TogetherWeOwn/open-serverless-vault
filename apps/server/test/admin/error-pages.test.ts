@@ -422,6 +422,22 @@ describe("fixed factory report", () => {
       },
     ]),
   ];
+  function expectFailedReport(
+    report: Awaited<ReturnType<typeof buildErrorPageCheck>>,
+    failedRows: number[],
+    issues: CheckIssue[],
+  ): void {
+    const expected: Awaited<ReturnType<typeof buildErrorPageCheck>> = JSON.parse(PASS_REPORT);
+    expected.result = "needs_a_look";
+    expected.checks.forEach((check, index) => {
+      if (failedRows.includes(index)) {
+        check.result = "needs_a_look";
+        check.issues = issues;
+      }
+    });
+    expect(JSON.stringify(report)).toBe(JSON.stringify(expected));
+  }
+
   for (const row of [0, 1, 2]) {
     for (const [name, issue, change] of mismatches) {
       it(`row ${row}: ${name} fails only its category and preserves the other fixed rows`, async () => {
@@ -430,14 +446,7 @@ describe("fixed factory report", () => {
         expect(response.status).toBe(200);
         expectOuter(response);
         const report = (await response.json()) as Awaited<ReturnType<typeof buildErrorPageCheck>>;
-        expect(report.result).toBe("needs_a_look");
-        expect(report.checks).toHaveLength(3);
-        expect(report.checks.map((r) => r.issues)).toEqual(
-          [0, 1, 2].map((i) => (i === row ? [issue] : [])),
-        );
-        expect(report.checks.map((r) => r.result)).toEqual(
-          [0, 1, 2].map((i) => (i === row ? "needs_a_look" : "pass")),
-        );
+        expectFailedReport(report, [row], [issue]);
         expect(spies.missing).toHaveBeenCalledTimes(2);
         expect(spies.internal).toHaveBeenCalledTimes(1);
       });
@@ -467,10 +476,7 @@ describe("fixed factory report", () => {
           );
         });
         const report = await buildErrorPageCheck();
-        expect(report.result).toBe("needs_a_look");
-        expect(report.checks.map((r) => r.issues)).toEqual(
-          [0, 1, 2].map((i) => (i === row ? ["check_failed"] : [])),
-        );
+        expectFailedReport(report, [row], ["check_failed"]);
         assertNoMarkers(JSON.stringify(report));
       });
     }
@@ -491,8 +497,11 @@ describe("fixed factory report", () => {
     spies.missing.mockImplementation(make);
     spies.internal.mockImplementation(make);
     const report = await buildErrorPageCheck();
-    expect(report.result).toBe("needs_a_look");
-    expect(report.checks).toHaveLength(3);
+    expectFailedReport(
+      report,
+      [0, 1, 2],
+      ["status", "content_type", "cache", "security_headers", "body", "unexpected_headers"],
+    );
     for (const row of report.checks) {
       expect(row.result).toBe("needs_a_look");
       expect(row.issues).toEqual([

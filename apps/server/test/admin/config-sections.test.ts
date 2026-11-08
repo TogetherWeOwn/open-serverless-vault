@@ -3,6 +3,7 @@
  * Synthetic sessions bypass password verification, not request/commit guards. */
 import { createExecutionContext } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createConfigWriteAuthorization } from "../../src/auth/admin-config-flows";
 import { issueSession, serializeSessionCookie } from "../../src/auth/admin-session";
 import { createSession } from "../../src/db/admin";
 import { readAdminAuditRows } from "../../src/db/admin-audit";
@@ -31,8 +32,24 @@ import {
 import { applyMigrations, emptyDatabase, getTestDb, MIGRATION_FILES } from "../migrations/harness";
 
 const readAdminSection = readSection.bind(null, ADMIN_CONFIG_RESOLVER);
-const saveAdminSection = saveSection.bind(null, ADMIN_CONFIG_RESOLVER);
-const resetAdminSection = resetSection.bind(null, ADMIN_CONFIG_RESOLVER);
+function saveAdminSection(env: Env, context: AdminWriteContext, section: string, input: unknown) {
+  return saveSection(
+    ADMIN_CONFIG_RESOLVER,
+    env,
+    createConfigWriteAuthorization(context),
+    section,
+    input,
+  );
+}
+function resetAdminSection(env: Env, context: AdminWriteContext, section: string, input: unknown) {
+  return resetSection(
+    ADMIN_CONFIG_RESOLVER,
+    env,
+    createConfigWriteAuthorization(context),
+    section,
+    input,
+  );
+}
 
 const ORIGIN = "https://vault.example";
 const FLAGS = "EXPERIMENTAL_CLIENT_FEATURE_FLAGS";
@@ -431,6 +448,74 @@ describe("typed settings sources and save/reset", () => {
     });
   });
 
+  it.each(["", "/vault"])(
+    "isolates integrations from a shadowed invalid boolean at %s",
+    async (prefix) => {
+      await put("SIGNUPS_ALLOWED", "yes");
+      const env = { ...e, DOMAIN: `${ORIGIN}${prefix}`, SIGNUPS_ALLOWED: "false" };
+      expect((await loadServerConfig(env, env.DB)).signupsAllowed).toBe(false);
+      const read = await call("GET", FLAGS_SECTION, undefined, { env });
+      expect(read.status).toBe(200);
+      const before = (await read.json()) as Receipt;
+      expect(before.revision).toMatch(/^c1\./);
+      expect(before.settings).toEqual([
+        {
+          key: FLAGS,
+          source: "default",
+          effective: [FORCED_FEATURE_FLAG],
+          overridePresent: false,
+          savedOverride: null,
+        },
+      ]);
+      expect(
+        (await call("PUT", FLAGS_SECTION, setFlags(before.revision, ["legacy-flag"]), { env }))
+          .status,
+      ).toBe(422);
+      expect(await countAudits()).toBe(0);
+      const savedResponse = await call("PUT", FLAGS_SECTION, setFlags(before.revision), { env });
+      expect(savedResponse.status).toBe(200);
+      const saved = (await savedResponse.json()) as Receipt;
+      expect(saved.auditCount).toBe(1);
+      expect(saved.revision).not.toBe(before.revision);
+      expect(saved.settings[0]).toMatchObject({ source: "admin", savedOverride: [FLAG] });
+      expect((await readAdminConfigState(env)).overrides.get("SIGNUPS_ALLOWED")).toBe("yes");
+      const resetResponse = await call(
+        "POST",
+        FLAGS_SECTION,
+        { expectedRevision: saved.revision },
+        { env, reset: true },
+      );
+      expect(resetResponse.status).toBe(200);
+      const reset = (await resetResponse.json()) as Receipt;
+      expect(reset.auditCount).toBe(1);
+      expect(reset.revision).not.toBe(saved.revision);
+      expect(reset.settings).toEqual(before.settings);
+      expect([...(await readAdminConfigState(env)).overrides]).toEqual([["SIGNUPS_ALLOWED", "yes"]]);
+      const effective = resolveConfigCandidate(env, (await readAdminConfigState(env)).overrides);
+      expect(effective.config.signupsAllowed).toBe(false);
+      expect(effective.sources.SIGNUPS_ALLOWED).toBe("deploy");
+      const audits = await readAdminAuditRows(env);
+      expect(audits).toHaveLength(2);
+      expect(audits.every((row) => row.change?.key === FLAGS)).toBe(true);
+      expect(audits.map((row) => row.event).sort()).toEqual(["config_reset", "config_set"]);
+      expect(JSON.stringify({ before, saved, reset, audits })).not.toContain("yes");
+    },
+  );
+
+  it("still rejects an invalid winning boolean in whole-effective-config validation", async () => {
+    const before = await section();
+    await put("SIGNUPS_ALLOWED", "yes");
+    expect((await call("GET")).status).toBe(503);
+    expect((await call("PUT", FLAGS_SECTION, setFlags(before.revision))).status).toBe(422);
+    expect(
+      (await call("POST", FLAGS_SECTION, { expectedRevision: before.revision }, { reset: true }))
+        .status,
+    ).toBe(422);
+    expect([...(await readAdminConfigState(e)).overrides]).toEqual([["SIGNUPS_ALLOWED", "yes"]]);
+    expect((await readAdminConfigState(e)).storedRevision).toBe("0");
+    expect(await countAudits()).toBe(0);
+  });
+
   it("strictly validates a replacement candidate after tolerantly reading legacy flags", async () => {
     await put(FLAGS, "legacy-flag");
     const before = await section();
@@ -679,7 +764,157 @@ function beforeBatch(action: () => Promise<unknown>): Env {
   };
 }
 
+/** Advance runtime time only after the awaited preparatory state read, not in the batch. */
+function afterStateRead(action: () => void): Env {
+  let first = true;
+  const db = getTestDb();
+  return {
+    ...e,
+    DB: new Proxy(db, {
+      get(target, property) {
+        if (property === "prepare")
+          return (sql: string) => {
+            const statement = target.prepare(sql);
+            if (!sql.includes("FROM admin_config_state s LEFT JOIN config_overrides"))
+              return statement;
+            return new Proxy(statement, {
+              get(prepared, member) {
+                if (member === "all")
+                  return async () => {
+                    const result = await prepared.all();
+                    if (first) {
+                      first = false;
+                      action();
+                    }
+                    return result;
+                  };
+                const value = Reflect.get(prepared, member);
+                return typeof value === "function" ? value.bind(prepared) : value;
+              },
+            });
+          };
+        const member = Reflect.get(target, property);
+        return typeof member === "function" ? member.bind(target) : member;
+      },
+    }),
+  };
+}
+
 describe("atomic rollback and unchanged admission refusals", () => {
+  describe.each(["idle", "absolute"])("natural %s expiry during preparation", (expiry) => {
+    it.each(["save", "reset", "noop-save", "noop-reset"])(
+      "aborts %s without changing config, audit, revision or expiry columns",
+      async (operation) => {
+        const now = context.nowUs / 1000;
+        const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+        if (operation === "reset") await put(FLAGS, FLAG);
+        await getTestDb()
+          .prepare("UPDATE admin_sessions SET idle_expires_at = ?1, absolute_expires_at = ?2;")
+          .bind(
+            (now + (expiry === "idle" ? 1000 : 60_000)) * 1000,
+            (now + (expiry === "absolute" ? 1000 : 60_000)) * 1000,
+          )
+          .run();
+        const lifetimes = await getTestDb()
+          .prepare("SELECT idle_expires_at,absolute_expires_at FROM admin_sessions;")
+          .all();
+        const before = await section();
+        const state = await readAdminConfigState(e);
+        const advance = vi.fn(() => clock.mockReturnValue(now + 2000));
+        const env = afterStateRead(advance);
+        const reset = operation.endsWith("reset");
+        const input = reset
+          ? { expectedRevision: before.revision }
+          : operation === "noop-save"
+            ? { expectedRevision: before.revision, edits: [{ key: FLAGS, op: "remove" }] }
+            : setFlags(before.revision);
+        const response = await call(reset ? "POST" : "PUT", FLAGS_SECTION, input, { env, reset });
+        expect(advance).toHaveBeenCalledTimes(1);
+        expect(response.status).toBe(401);
+        expect(await response.json()).toEqual({ error: "unauthorized" });
+        expect(await readAdminConfigState(e)).toEqual(state);
+        expect((await section()).revision).toBe(before.revision);
+        expect(await countAudits()).toBe(0);
+        expect(
+          await getTestDb()
+            .prepare("SELECT idle_expires_at,absolute_expires_at FROM admin_sessions;")
+            .all(),
+        ).toEqual(lifetimes);
+      },
+    );
+  });
+
+  it.each(["save", "reset"])("rejects %s at exact unchanged expiry", async (mode) => {
+    const now = context.nowUs / 1000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const before = await section();
+    const state = await readAdminConfigState(e);
+    const env = afterStateRead(() => clock.mockReturnValue(now + 60_000));
+    const reset = mode === "reset";
+    const response = await call(
+      reset ? "POST" : "PUT",
+      FLAGS_SECTION,
+      reset ? { expectedRevision: before.revision } : setFlags(before.revision),
+      { env, reset },
+    );
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unauthorized" });
+    expect(await readAdminConfigState(e)).toEqual(state);
+    expect(await countAudits()).toBe(0);
+  });
+
+  it("captures trusted time without sharing mutable admitted identity", () => {
+    const expected = new Uint8Array(context.sessionIdHash);
+    const authorization = createConfigWriteAuthorization(context);
+    context.sessionIdHash.fill(0);
+    context.ipPrefix = "192.0.2.0/24";
+    authorization.admissionContext.sessionIdHash.fill(1);
+    const now = context.nowUs / 1000 + 2000;
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    const captured = authorization.captureCommitContext();
+    expect(captured).toEqual({ sessionIdHash: expected, ipPrefix: null, nowUs: now * 1000 });
+    captured.sessionIdHash.fill(2);
+    expect(authorization.captureCommitContext().sessionIdHash).toEqual(expected);
+    expect(Object.isFrozen(authorization)).toBe(true);
+    expect(Object.isFrozen(authorization.admissionContext)).toBe(true);
+  });
+
+  it.each(["throw", "invalid"])("fails closed on %s commit-context capture", async (failure) => {
+    const before = await section();
+    const authorization = createConfigWriteAuthorization(context);
+    const result = await saveSection(
+      ADMIN_CONFIG_RESOLVER,
+      e,
+      {
+        ...authorization,
+        captureCommitContext: () => {
+          if (failure === "throw") throw new Error("synthetic-clock-failure");
+          return { ...authorization.captureCommitContext(), nowUs: Number.NaN };
+        },
+      },
+      FLAGS_SECTION,
+      setFlags(before.revision),
+    );
+    expect(result).toEqual({ ok: false, status: 503, body: { error: "store_unavailable" } });
+    expect((await readAdminConfigState(e)).storedRevision).toBe("0");
+    expect((await readAdminConfigState(e)).overrides.size).toBe(0);
+    expect(await countAudits()).toBe(0);
+  });
+
+  it("commits with the fresh runtime timestamp when preparation ends before expiry", async () => {
+    const now = context.nowUs / 1000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const before = await section();
+    const env = afterStateRead(() => clock.mockReturnValue(now + 2000));
+    const response = await call("PUT", FLAGS_SECTION, setFlags(before.revision), { env });
+    expect(response.status).toBe(200);
+    const receipt = (await response.json()) as Receipt;
+    expect(receipt.auditCount).toBe(1);
+    expect((await readAdminAuditRows(e))[0]).toMatchObject({
+      timestampUtc: new Date(now + 2000).toISOString().replace("Z", "000Z"),
+    });
+  });
+
   it.each(["revoked", "idle", "absolute", "recovering"])(
     "rechecks %s between admission and commit",
     async (state) => {

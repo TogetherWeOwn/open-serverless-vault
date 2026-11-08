@@ -208,7 +208,7 @@ function checkCsrf(c: Ctx, session: LiveSession): boolean {
 }
 
 /** Reuse the existing session/Origin/CSRF admission for typed admin producers.
- * The caller takes a fresh commit time after its bounded body read. */
+ * The auth adapter supplies fresh commit time after asynchronous preparation. */
 export async function admitAdminConfigRequest(
   c: Ctx,
   env: Env,

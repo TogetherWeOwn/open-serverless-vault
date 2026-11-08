@@ -38,14 +38,14 @@ export function adminConfigHandlers(
     async (c) => {
       const admitted = await admitConfigSection(c, c.env, site(c.env), mode !== "read");
       if (admitted instanceof Response) return admitted;
-      const { context, section, input } = admitted;
+      const { context, authorization, section, input } = admitted;
       const result =
         mode === "read"
           ? await readAdminSection(ADMIN_CONFIG_RESOLVER, c.env, section, context.nowUs)
           : await (mode === "save" ? saveAdminSection : resetAdminSection)(
               ADMIN_CONFIG_RESOLVER,
               c.env,
-              context,
+              authorization,
               section,
               input,
             );

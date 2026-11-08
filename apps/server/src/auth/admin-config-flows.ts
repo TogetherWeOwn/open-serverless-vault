@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** Separate admin admission and bounded JSON decoding, without SQL or new proofs. */
 import type { Env } from "../env";
-import type { AdminWriteContext } from "../services/admin-config";
+import type { AdminConfigWriteAuthorization, AdminWriteContext } from "../services/admin-config";
 import { type AdminSite, admitAdminConfigRequest } from "./admin-flows";
 import { adminHeaders } from "./admin-guard";
 
@@ -50,12 +50,36 @@ async function readBody(request: Request): Promise<{ value: unknown } | { status
   }
 }
 
+/** Keep the admitted identity private; every capture owns fresh session bytes. */
+export function createConfigWriteAuthorization(
+  context: AdminWriteContext,
+): AdminConfigWriteAuthorization {
+  const sessionIdHash = new Uint8Array(context.sessionIdHash);
+  const ipPrefix = context.ipPrefix;
+  return Object.freeze({
+    admissionContext: Object.freeze({ ...context, sessionIdHash: new Uint8Array(sessionIdHash) }),
+    captureCommitContext: () => ({
+      sessionIdHash: new Uint8Array(sessionIdHash),
+      ipPrefix,
+      nowUs: Date.now() * 1000,
+    }),
+  });
+}
+
 export async function admitConfigSection(
   c: Ctx,
   env: Env,
   site: AdminSite | null,
   write: boolean,
-): Promise<Response | { context: AdminWriteContext; section: string; input: unknown }> {
+): Promise<
+  | Response
+  | {
+      context: AdminWriteContext;
+      authorization: AdminConfigWriteAuthorization;
+      section: string;
+      input: unknown;
+    }
+> {
   try {
     const admission = await admitAdminConfigRequest(c, env, site, write);
     if (!admission.ok) return admission.response;
@@ -66,14 +90,16 @@ export async function admitConfigSection(
         return json(c, { error: body.status === 413 ? "body_limit" : "bad_request" }, body.status);
       input = body.value;
     }
+    const context: AdminWriteContext = {
+      sessionIdHash: admission.sessionIdHash,
+      nowUs: Date.now() * 1000,
+      ipPrefix: admission.ipPrefix,
+    };
     return {
       section: c.req.param("section"),
       input,
-      context: {
-        sessionIdHash: admission.sessionIdHash,
-        nowUs: Date.now() * 1000,
-        ipPrefix: admission.ipPrefix,
-      },
+      context,
+      authorization: createConfigWriteAuthorization(context),
     };
   } catch {
     return json(c, { error: "store_unavailable" }, 503);

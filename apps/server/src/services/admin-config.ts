@@ -29,6 +29,12 @@ import type { resolveConfigCandidate, ServerConfig, VAR_NAMES } from "./config";
 
 export type { AdminWriteContext } from "../db/admin-foundation-types";
 
+/** Auth retains identity and supplies trusted time only at batch submission. */
+export interface AdminConfigWriteAuthorization {
+  readonly admissionContext: Readonly<AdminWriteContext>;
+  readonly captureCommitContext: () => AdminWriteContext;
+}
+
 /** HTTP composes the config-owned parser and cache without a cross-service edge. */
 export interface AdminConfigResolver {
   readonly variableNames: typeof VAR_NAMES;
@@ -144,14 +150,15 @@ function project(
 ): AdminSection {
   const resolved = resolver.resolveCandidate(env, state.overrides, strictFlags);
   // Reads and resets match startup filtering; only save candidates are strict.
-  // Parse saved public values even when shadowed, without exposing legacy flags
-  // or interpreting unowned rows as editable settings.
+  // Parse only this section's saved values, even when shadowed. The real
+  // environment above still validates the whole effective configuration.
+  const keys = sectionKeys(section);
   const saved = resolver.resolveCandidate(
     { DOMAIN: resolved.config.domain } as Env,
-    new Map([...state.overrides].filter(([key]) => isSettingKey(key))),
+    new Map([...state.overrides].filter(([key]) => isSettingKey(key) && keys.includes(key))),
     strictFlags,
   ).config;
-  const settings = sectionKeys(section).map((key): SettingProjection => {
+  const settings = keys.map((key): SettingProjection => {
     const overridePresent = state.overrides.has(key);
     const savedOverride = !overridePresent
       ? null
@@ -242,26 +249,26 @@ function validateEdits(
 export async function saveAdminSection(
   resolver: AdminConfigResolver,
   env: Env,
-  context: AdminWriteContext,
+  authorization: AdminConfigWriteAuthorization,
   section: string,
   input: unknown,
 ): Promise<AdminConfigResult> {
-  return writeSection(resolver, env, context, section, input, "save");
+  return writeSection(resolver, env, authorization, section, input, "save");
 }
 export async function resetAdminSection(
   resolver: AdminConfigResolver,
   env: Env,
-  context: AdminWriteContext,
+  authorization: AdminConfigWriteAuthorization,
   section: string,
   input: unknown,
 ): Promise<AdminConfigResult> {
-  return writeSection(resolver, env, context, section, input, "reset");
+  return writeSection(resolver, env, authorization, section, input, "reset");
 }
 
 async function writeSection(
   resolver: AdminConfigResolver,
   env: Env,
-  context: AdminWriteContext,
+  authorization: AdminConfigWriteAuthorization,
   section: string,
   input: unknown,
   mode: "save" | "reset",
@@ -336,6 +343,7 @@ async function writeSection(
         } as PublicChange,
       };
     });
+    const context = authorization.captureCommitContext();
     const result = await runAdminConfigCommit(
       env,
       buildAdminConfigCommit({ context, state, section: section as SectionId, mode, changes }),

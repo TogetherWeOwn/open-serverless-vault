@@ -3,6 +3,8 @@
  * Compile-time contracts for the offline mail value classes. This file is type-checked
  * (tsconfig includes `test`) but never executed: every `@ts-expect-error` below must keep
  * failing to compile, otherwise tsc reports the directive as unused. Synthetic data only.
+ * OSV-EMAIL-002: parameter/value contracts for the offline catalogue subset.
+ * OSV-EMAIL-003: inert transport type prerequisite only, not runtime no-mail behavior.
  */
 import { createMailer, type MailRequest, type RenderedMail } from "../src/mail/mailer";
 import { createLogTransport, type MailMessage } from "../src/mail/transports";

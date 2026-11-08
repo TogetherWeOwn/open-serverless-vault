@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { CATALOGUE } from "../src/mail/catalogue";
 
+// OSV-EMAIL-002: original copy provenance subset, not full catalogue/override parity.
 // Independently derived from the original email template catalogue v1.0 §5,
 // not from catalogue.ts: SHA-256 of JSON.stringify([subject, body, reason]).
 // EM-01 uses §5's expressly permitted configured validForMinutes substitution.

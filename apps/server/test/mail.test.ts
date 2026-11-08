@@ -2,6 +2,8 @@
 /**
  * Synthetic contract tests for the offline mail catalogue, value classes, renderer and the
  * inert transports. Everything here is synthetic: no real address, token or vault data.
+ * OSV-EMAIL-002: offline catalogue rendering/validation subset, not full catalogue parity.
+ * OSV-EMAIL-003: inert transport prerequisite only, not runtime no-mail behavior.
  *
  * The per-template schema keys, kinds, subjects, footer reasons and ordered sentence
  * markers are written out below independently of `src/mail/catalogue.ts`, so a drifted
@@ -654,9 +656,20 @@ describe("render: hint line breaks", () => {
 });
 
 describe("render: invite subject fallback and header safety", () => {
-  it("uses the static fallback subject when the inviter name is empty", () => {
-    const mail = message(go(build("EM-05", { inviterDisplayName: mailValue("displayName", "") })));
-    expect(mail.subject).toBe("You've been invited to Example Vault");
+  it("uses the catalogue's subject-only fallback when the inviter name is empty", () => {
+    // Catalogue §5 EM-05 prescribes an empty-name subject fallback, not new body copy.
+    const empty = message(go(build("EM-05", { inviterDisplayName: mailValue("displayName", "") })));
+    expect(empty.subject).toBe("You've been invited to Example Vault");
+    expect(norm(empty.text)).toContain(
+      `Hello invitee@example.com, invited you to ${NAME} (${HOST}), a vault`,
+    );
+    expect(empty.html).toContain(
+      `<p> invited you to ${NAME} (${HOST}), a vault for your passwords`,
+    );
+    const separators = message(
+      go(build("EM-05", { inviterDisplayName: mailValue("displayName", "\r\n") })),
+    );
+    expect(separators).toStrictEqual(empty);
   });
 
   it("falls back to the host when no server name is configured", () => {
@@ -669,6 +682,37 @@ describe("render: invite subject fallback and header safety", () => {
     );
     // a configured-name mismatch is refused
     expect(go(build("EM-05"), bare)).toStrictEqual(INVALID);
+  });
+
+  it("uses the host consistently when the configured server name normalizes to empty", () => {
+    const bare = createMailer({ domain: DOMAIN });
+    for (const payload of [
+      "",
+      "\r\n",
+      String.fromCharCode(8232, 8233),
+      String.fromCharCode(13, 10, 8232, 8233),
+    ]) {
+      const value = mailValue("displayName", payload);
+      const named = createMailer({ domain: DOMAIN, serverName: value });
+      for (const id of ["EM-05", "EM-14", "EM-16"]) {
+        const canonical = message(
+          go(build(id, { serverName: mailValue("displayName", HOST) }), bare),
+        );
+        const mail = message(go(build(id, { serverName: value }), named));
+        expect(mail, `${id}: ${JSON.stringify(payload)}`).toStrictEqual(canonical);
+        expect(mail.fromName).toBe(HOST);
+        expect(norm(mail.text)).toContain(`Sent by ${HOST} (${HOST}) because`);
+        expect(htmlText(mail.html)).toContain(`Sent by ${HOST} (${HOST}) because`);
+        expect(go(build(id, { serverName: mailValue("displayName", HOST) }), named)).toStrictEqual({
+          ok: true,
+          message: canonical,
+        });
+        expect(go(build(id), named)).toStrictEqual(INVALID);
+        expect(go(build(id, { serverName: value }))).toStrictEqual(INVALID);
+      }
+      const notice = message(go(build("EM-06"), named));
+      expect(notice).toStrictEqual(message(go(build("EM-06"), bare)));
+    }
   });
 
   const BREAKS = [

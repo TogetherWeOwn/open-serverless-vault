@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// OSV-EMAIL-002: offline catalogue source-boundary guards, not full catalogue parity.
+// OSV-EMAIL-003: guards against activating inert prerequisites, not runtime no-mail coverage.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";

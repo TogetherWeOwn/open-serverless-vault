@@ -124,7 +124,7 @@ export function createMailer(context: MailerContext): Mailer {
     if (context.replyMonitored !== undefined && typeof context.replyMonitored !== "boolean") {
       throw new Error();
     }
-    serverName = header(context.serverName?.value || domain.host);
+    serverName = header(context.serverName?.value ?? "") || domain.host;
     monitored = context.replyMonitored ?? false;
   } catch {
     throw new Error("invalid-mail-input");
@@ -152,9 +152,11 @@ export function createMailer(context: MailerContext): Mailer {
           if (!typedValue(value, kind)) return { ok: false, code: "invalid-mail-input" };
           if (kind === "host" && value.value !== domain.host)
             return { ok: false, code: "invalid-mail-input" };
-          if (name === "serverName" && header(String(value.value)) !== serverName)
-            return { ok: false, code: "invalid-mail-input" };
-          if (kind === "url") {
+          if (name === "serverName") {
+            if ((header(String(value.value)) || domain.host) !== serverName)
+              return { ok: false, code: "invalid-mail-input" };
+            values[name] = serverName;
+          } else if (kind === "url") {
             const url = new URL(String(value.value));
             const prefix = `${domain.pathname.replace(/\/$/, "")}/`;
             if (url.origin !== domain.origin || !url.pathname.startsWith(prefix)) {

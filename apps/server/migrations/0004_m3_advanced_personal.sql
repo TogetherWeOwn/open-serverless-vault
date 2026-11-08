@@ -6,9 +6,19 @@
 -- are reused, not duplicated. ADR-002 section 2.2, ADR-006 section 6.3 and
 -- the accepted advanced-personal crypto minute sections 4.4, 4.5 and 4.8.
 --
--- Incomplete draft: provider-row identity/AEAD columns await reconciliation
--- of the landed composite twofactor PK with the minute's immutable UUID AAD.
--- Do not merge this source migration until that subset and its tests land.
+-- Provider identity follows the reviewed M2 compatibility minute: preserve
+-- the composite PK; add the unique AAD row UUID without rewriting old rows.
+-- NULL-id legacy harness rows cannot carry secret_aead and verify nothing.
+-- Future writers generate a fresh immutable UUID per enrolment, preserve it
+-- on KEK rotation/backup, and never use data (public metadata) as a secret.
+-- last_used remains the type-0 TOTP step count, never a timestamp.
+ALTER TABLE twofactor ADD COLUMN id TEXT NULL
+  CHECK (id IS NULL OR length(id) = 36);
+CREATE UNIQUE INDEX twofactor_id ON twofactor (id);
+ALTER TABLE twofactor ADD COLUMN secret_aead TEXT NULL
+  CHECK (secret_aead IS NULL OR (type IN (0, 2, 8) AND id IS NOT NULL));
+ALTER TABLE twofactor ADD COLUMN recovery_code_hash BLOB NULL
+  CHECK (recovery_code_hash IS NULL OR (type = 8 AND length(recovery_code_hash) = 32));
 
 -- Attachment reservations: size is the completed actual byte count; the
 -- reservation retains declared_size independently. Upload tolerance and caps

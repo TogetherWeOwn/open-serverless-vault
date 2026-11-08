@@ -80,12 +80,24 @@ the default fixture for every version contains no `twofactor` rows, the MT-2
 R-1 test pins both halves, and the secret-inventory lint (`R-1`) fails CI if
 anything under `apps/server/src` references the seeder or `test/migrations`.
 
-## What 0004 contains (incomplete draft)
+## What 0004 contains
 
 `0004_m3_advanced_personal.sql` prepares source schema only. It does not
 activate an endpoint, apply a live migration, implement crypto or establish
-milestone/auth readiness. It is not merge-ready until the provider-row identity
-and AEAD subset is reconciled with the landed M2 composite primary key.
+milestone/auth readiness.
+
+- `twofactor` retains its composite PK and gains a nullable unique UUID `id`,
+  `secret_aead` (types 0/2/8 only, non-null id required) and a 32-byte
+  `recovery_code_hash` (type 8 only). No row or legacy data is backfilled.
+  Existing NULL-id harness rows are inert: no secret_aead, no verification or
+  fallback to `data`. That retained column is now non-secret provider metadata;
+  `last_used` is the type-0 TOTP step count, not a timestamp.
+- Future MFA writers must pair `kek_kid` with `secret_aead`, reject missing or
+  non-canonical ids and mismatched kids, and generate an immutable fresh UUID
+  on enrolment/replacement. KEK rotation and backups preserve the id. Enrolment
+  writes both recovery halves together; no runtime writer is added here.
+  No-backfill compatibility depends on the harness-only R-1 boundary and no
+  release of 0003 without 0004; if either changes, stop for Engineering review.
 
 - `attachments`: opaque filename/key, independent declared and actual byte
   counts, pending/available state, ciphertext integrity hash and cleanup deadline.
@@ -115,7 +127,7 @@ pre-release fail-closed activation, and `releases.json` remains unchanged.
 
 ### Upgrade and rollback
 
-0004 adds tables, indexes and one nullable column; it removes/renames no M2
+0004 adds tables, indexes and nullable columns; it removes/renames no M2
 field and rewrites no existing row or secret. MT-2 and MT-3 exercise old fixtures
 through the chain, while MT-6 continues probing the old guards on the expanded
 schema. Source regen uses an ephemeral in-memory SQLite database only; Actions

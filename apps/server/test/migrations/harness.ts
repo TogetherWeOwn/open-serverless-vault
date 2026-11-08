@@ -308,7 +308,14 @@ export function rowKey(table: string, row: Record<string, unknown>): string {
   }
   if (table === "twofactor") return `${cellKey(row.user_id)}|${cellKey(row.type)}`;
   if (table === "admin_state") return "singleton";
-  const id = row.id ?? row.challenge_id ?? row.token_hash ?? row.state_hash ?? row.kid ?? row.key ?? row.user_id;
+  const id =
+    row.id ??
+    row.challenge_id ??
+    row.token_hash ??
+    row.state_hash ??
+    row.kid ??
+    row.key ??
+    row.user_id;
   return cellKey(id);
 }
 

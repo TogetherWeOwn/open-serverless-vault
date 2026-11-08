@@ -149,7 +149,8 @@ export const ENCRYPTED_COLUMNS: string[] = [
   "auth_requests.access_code_hash",
   "auth_requests.enc_key",
   "auth_requests.master_password_hash",
-  "twofactor.data",
+  "twofactor.secret_aead",
+  "twofactor.recovery_code_hash",
   "success_markers.key",
   "mail_outbox.token_hash",
   // Migration 0004: opaque file/Send metadata and session comparison state.
@@ -185,7 +186,8 @@ export const CRYPTO_MIGRATION_ALLOWLIST: string[] = [];
  *   secret material. Its `value` column is admin-editable settings, never
  *   secrets in clear by the same section.
  */
-export const ENCRYPTED_COLUMN_EXCLUSIONS: string[] = ["config_overrides.key"];
+// twofactor.data is public provider metadata under the M2 compatibility minute.
+export const ENCRYPTED_COLUMN_EXCLUSIONS: string[] = ["config_overrides.key", "twofactor.data"];
 
 const T = (minutes: number): number => FIXTURE_BASE_US + minutes * 60_000_000;
 
@@ -576,38 +578,197 @@ export function generateFixtureTables(version: string): FixtureTable[] {
   tables.push(
     {
       name: "attachments",
-      columns: ["id", "cipher_id", "file_name", "akey", "declared_size", "size", "status", "r2_key", "content_sha256", "pending_expires_at", "created_at"],
+      columns: [
+        "id",
+        "cipher_id",
+        "file_name",
+        "akey",
+        "declared_size",
+        "size",
+        "status",
+        "r2_key",
+        "content_sha256",
+        "pending_expires_at",
+        "created_at",
+      ],
       rows: [
-        [attachment1, cipher1, opaqueText(rand, "enc"), opaqueText(rand, "enckey"), 128, 128, "available", `att/${cipher1}/${attachment1}`, rawBytes(rand, 32), T(30), T(12)],
-        [attachment2, cipher1, opaqueText(rand, "enc"), opaqueText(rand, "enckey"), 256, null, "pending", `att/${cipher1}/${attachment2}`, null, T(30), T(12)],
+        [
+          attachment1,
+          cipher1,
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enckey"),
+          128,
+          128,
+          "available",
+          `att/${cipher1}/${attachment1}`,
+          rawBytes(rand, 32),
+          T(30),
+          T(12),
+        ],
+        [
+          attachment2,
+          cipher1,
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enckey"),
+          256,
+          null,
+          "pending",
+          `att/${cipher1}/${attachment2}`,
+          null,
+          T(30),
+          T(12),
+        ],
       ],
     },
     {
       name: "sends",
-      columns: ["id", "user_id", "type", "name", "notes", "data", "akey", "password_hash", "password_salt", "password_iter", "max_access_count", "access_count", "deletion_at", "expiration_at", "created_at", "updated_at"],
-      rows: [[send1, user1, 0, opaqueText(rand, "enc"), opaqueText(rand, "enc"), opaqueText(rand, "enc"), opaqueText(rand, "enckey"), rawBytes(rand, 32), rawBytes(rand, 64), 100000, 5, 2, T(1440), T(720), T(12), T(12)]],
+      columns: [
+        "id",
+        "user_id",
+        "type",
+        "name",
+        "notes",
+        "data",
+        "akey",
+        "password_hash",
+        "password_salt",
+        "password_iter",
+        "max_access_count",
+        "access_count",
+        "deletion_at",
+        "expiration_at",
+        "created_at",
+        "updated_at",
+      ],
+      rows: [
+        [
+          send1,
+          user1,
+          0,
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enckey"),
+          rawBytes(rand, 32),
+          rawBytes(rand, 64),
+          100000,
+          5,
+          2,
+          T(1440),
+          T(720),
+          T(12),
+          T(12),
+        ],
+      ],
     },
     {
       name: "sends",
-      columns: ["id", "user_id", "type", "name", "data", "akey", "file_id", "declared_file_size", "file_size", "file_status", "r2_key", "content_sha256", "pending_expires_at", "deletion_at", "created_at", "updated_at"],
-      rows: [[send2, user1, 1, opaqueText(rand, "enc"), opaqueText(rand, "enc"), opaqueText(rand, "enckey"), sendFile, 512, 512, "available", `send/${send2}/${sendFile}`, rawBytes(rand, 32), T(30), T(1440), T(12), T(12)]],
+      columns: [
+        "id",
+        "user_id",
+        "type",
+        "name",
+        "data",
+        "akey",
+        "file_id",
+        "declared_file_size",
+        "file_size",
+        "file_status",
+        "r2_key",
+        "content_sha256",
+        "pending_expires_at",
+        "deletion_at",
+        "created_at",
+        "updated_at",
+      ],
+      rows: [
+        [
+          send2,
+          user1,
+          1,
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enckey"),
+          sendFile,
+          512,
+          512,
+          "available",
+          `send/${send2}/${sendFile}`,
+          rawBytes(rand, 32),
+          T(30),
+          T(1440),
+          T(12),
+          T(12),
+        ],
+      ],
     },
     {
       name: "short_code_challenges",
-      columns: ["challenge_id", "purpose", "user_id", "subject", "code_hash", "kid", "attempts", "created_at", "expires_at", "consumed_at", "invalidated_at"],
+      columns: [
+        "challenge_id",
+        "purpose",
+        "user_id",
+        "subject",
+        "code_hash",
+        "kid",
+        "attempts",
+        "created_at",
+        "expires_at",
+        "consumed_at",
+        "invalidated_at",
+      ],
       rows: [
-        [uuidLike(rand, 19), "email-2fa-login:v1", user1, null, rawBytes(rand, 32), wrapKid, 0, T(10), T(20), null, null],
-        [uuidLike(rand, 20), "email-2fa-enrol:v1", user1, "fixture-mfa@example.test", rawBytes(rand, 32), wrapKid, 1, T(10), T(20), null, T(11)],
+        [
+          uuidLike(rand, 19),
+          "email-2fa-login:v1",
+          user1,
+          null,
+          rawBytes(rand, 32),
+          wrapKid,
+          0,
+          T(10),
+          T(20),
+          null,
+          null,
+        ],
+        [
+          uuidLike(rand, 20),
+          "email-2fa-enrol:v1",
+          user1,
+          "fixture-mfa@example.test",
+          rawBytes(rand, 32),
+          wrapKid,
+          1,
+          T(10),
+          T(20),
+          null,
+          T(11),
+        ],
       ],
     },
     {
       name: "webauthn_challenges",
-      columns: ["challenge_id", "user_id", "kind", "challenge", "library_state", "expires_at", "consumed_at"],
+      columns: [
+        "challenge_id",
+        "user_id",
+        "kind",
+        "challenge",
+        "library_state",
+        "expires_at",
+        "consumed_at",
+      ],
       rows: [[uuidLike(rand, 21), user1, "register", hexBytes(rand, 32), null, T(15), null]],
     },
     {
       name: "duo_states",
-      columns: ["state_hash", "nonce_hash", "user_id", "device_identifier", "expires_at", "consumed_at"],
+      columns: [
+        "state_hash",
+        "nonce_hash",
+        "user_id",
+        "device_identifier",
+        "expires_at",
+        "consumed_at",
+      ],
       rows: [[rawBytes(rand, 32), rawBytes(rand, 32), user1, deviceId, T(15), null]],
     },
     {
@@ -618,7 +779,14 @@ export function generateFixtureTables(version: string): FixtureTable[] {
     {
       name: "delayed_object_deletions",
       columns: ["r2_key", "trash_key", "delete_after", "created_at"],
-      rows: [["att/fixture-deleted/fixture-object", "trash/att/fixture-deleted/fixture-object", T(30 * 1440), T(10)]],
+      rows: [
+        [
+          "att/fixture-deleted/fixture-object",
+          "trash/att/fixture-deleted/fixture-object",
+          T(30 * 1440),
+          T(10),
+        ],
+      ],
     },
   );
   // R-1: even v0004 leaves provider rows to the harness-only MFA seeder.
@@ -693,10 +861,31 @@ export async function seedTwoFactorForTest(
   type = 0,
 ): Promise<void> {
   const rand = prng(FIXTURE_SEED ^ 0x2fa);
+  const columns = await db.prepare("PRAGMA table_info(twofactor);").all<{ name: string }>();
+  if (!columns.results.some((c) => c.name === "secret_aead")) {
+    // Frozen M2 harness representation; migration must preserve it untouched.
+    await db
+      .prepare(
+        "INSERT INTO twofactor (user_id, type, enabled, data, kek_kid, last_used, updated_at) VALUES (?1, ?2, 1, ?3, ?4, NULL, ?5);",
+      )
+      .bind(userId, type, opaqueText(rand, "mfa"), hexBytes(rand, 8), FIXTURE_BASE_US)
+      .run();
+    return;
+  }
+  const protectsSecret = [0, 2, 8].includes(type);
   await db
     .prepare(
-      "INSERT INTO twofactor (user_id, type, enabled, data, kek_kid, last_used, updated_at) VALUES (?1, ?2, 1, ?3, ?4, NULL, ?5);",
+      "INSERT INTO twofactor (user_id, type, enabled, data, kek_kid, last_used, updated_at, id, secret_aead, recovery_code_hash) VALUES (?1, ?2, 1, ?3, ?4, NULL, ?5, ?6, ?7, ?8);",
     )
-    .bind(userId, type, opaqueText(rand, "mfa"), hexBytes(rand, 8), FIXTURE_BASE_US)
+    .bind(
+      userId,
+      type,
+      "{}",
+      protectsSecret ? hexBytes(rand, 8) : null,
+      FIXTURE_BASE_US,
+      crypto.randomUUID(),
+      protectsSecret ? opaqueText(rand, "mfa") : null,
+      type === 8 ? rawBytes(rand, 32) : null,
+    )
     .run();
 }

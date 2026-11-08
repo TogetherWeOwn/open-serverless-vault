@@ -21,7 +21,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const CHECKER = join(HERE, "check-secret-inventory.mjs");
 
 function snapshotSql(tables) {
-  return tables.join("\n\n") + "\n";
+  return `${tables.join("\n\n")}\n`;
 }
 
 const BASE_TABLES = [
@@ -121,7 +121,12 @@ for (const column of ["secret_aead", "code_hmac"]) {
   test(`E1: undeclared ${column} fails independently of the preservation registry`, () => {
     expectFail(
       `e1-${column}`,
-      { tables: [...BASE_TABLES, `CREATE TABLE mfa ( id TEXT PRIMARY KEY, ${column} BLOB NULL ) STRICT`] },
+      {
+        tables: [
+          ...BASE_TABLES,
+          `CREATE TABLE mfa ( id TEXT PRIMARY KEY, ${column} BLOB NULL ) STRICT`,
+        ],
+      },
       /E1/,
     );
   });

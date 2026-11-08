@@ -100,13 +100,27 @@ describe("MT-2 upgrade path", () => {
     await emptyDatabase(db);
     await applyMigrations(db, MIGRATION_FILES.slice(0, 3));
     await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0003"] ?? "");
+    const user = await db.prepare("SELECT id FROM users LIMIT 1;").first<{ id: string }>();
+    await seedTwoFactorForTest(db, user?.id ?? "");
+    const legacy = await db.prepare("SELECT * FROM twofactor;").first();
     const before = await countRows(db);
     const columns = new Map<string, string[]>();
     for (const table of Object.keys(before)) {
-      columns.set(table, (await tableInfo(db, table)).map((c) => c.name));
+      columns.set(
+        table,
+        (await tableInfo(db, table)).map((c) => c.name),
+      );
     }
     await applyMigrations(db, MIGRATION_FILES.slice(3));
     const after = await countRows(db);
+    expect(await db.prepare("SELECT * FROM twofactor;").first()).toEqual({
+      ...legacy,
+      id: null,
+      secret_aead: null,
+      recovery_code_hash: null,
+    });
+    // The retained synthetic row has no AAD identity and cannot acquire a blob.
+    await expect(db.exec("UPDATE twofactor SET secret_aead = 'fixture';")).rejects.toThrow();
     for (const [table, count] of Object.entries(before)) {
       expect(after[table], `${table} row count`).toBe(count);
       expect((await tableInfo(db, table)).map((c) => c.name)).toEqual(

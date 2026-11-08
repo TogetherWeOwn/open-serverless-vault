@@ -49,7 +49,7 @@ CREATE TABLE success_markers ( key BLOB PRIMARY KEY, user_id TEXT NOT NULL REFER
 
 CREATE TABLE system_state ( id INTEGER PRIMARY KEY, install_id TEXT NOT NULL, schema_version INTEGER NOT NULL DEFAULT 1, write_freeze_until INTEGER NULL, write_freeze_backup_id TEXT NULL, last_backup_at INTEGER NULL, last_backup_status TEXT NULL, restore_state TEXT NOT NULL DEFAULT 'none' CHECK (restore_state IN ('none', 'open', 'done')), CHECK (id = 1) ) STRICT;
 
-CREATE TABLE twofactor ( user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, type INTEGER NOT NULL CHECK (type BETWEEN 0 AND 8), enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)), data TEXT NULL, kek_kid TEXT NULL, last_used INTEGER NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (user_id, type) ) STRICT;
+CREATE TABLE twofactor ( user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, type INTEGER NOT NULL CHECK (type BETWEEN 0 AND 8), enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)), data TEXT NULL, kek_kid TEXT NULL, last_used INTEGER NULL, updated_at INTEGER NOT NULL, id TEXT NULL CHECK (id IS NULL OR length(id) = 36), secret_aead TEXT NULL CHECK (secret_aead IS NULL OR (type IN (0, 2, 8) AND id IS NOT NULL)), recovery_code_hash BLOB NULL CHECK (recovery_code_hash IS NULL OR (type = 8 AND length(recovery_code_hash) = 32)), PRIMARY KEY (user_id, type) ) STRICT;
 
 CREATE TABLE user_stamp_exceptions ( user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE, old_stamp TEXT NOT NULL, routes TEXT NOT NULL, expires_at INTEGER NOT NULL ) STRICT;
 
@@ -104,6 +104,8 @@ CREATE INDEX short_code_challenges_user_purpose ON short_code_challenges (user_i
 CREATE INDEX short_code_challenges_user_purpose_consumed ON short_code_challenges (user_id, purpose, consumed_at);
 
 CREATE INDEX success_markers_user_id ON success_markers (user_id);
+
+CREATE UNIQUE INDEX twofactor_id ON twofactor (id);
 
 CREATE INDEX user_verification_tokens_expires_at ON user_verification_tokens (expires_at);
 

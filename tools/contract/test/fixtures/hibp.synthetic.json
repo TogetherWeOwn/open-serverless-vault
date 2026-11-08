@@ -1,0 +1,70 @@
+{
+  "provenance": {
+    "feature": "OSV-VAULT-025",
+    "kind": "SYNTHETIC structural illustration; not oracle bytes",
+    "sources": [
+      {
+        "document": "R2 research",
+        "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+        "section": "A.5 /api/hibp/breach?username= row"
+      },
+      {
+        "document": "m5-contracts",
+        "revision": "f28fc2de-001a-41c0-9e39-6aa7a1335ae1",
+        "section": "A.2 OC-3"
+      }
+    ],
+    "e1Reuse": "Static data reuse of approved R2 §0.4 E1; no shipped serializer exists or is introduced",
+    "unknown": {
+      "fieldTypesAndValues": {
+        "name": "UNKNOWN type and content",
+        "title": "UNKNOWN type and content",
+        "domain": "UNKNOWN type and content",
+        "breachDate": "UNKNOWN type and content",
+        "addedDate": "UNKNOWN type and content",
+        "description": "UNKNOWN type and content",
+        "logoPath": "UNKNOWN type and content",
+        "pwnCount": "UNKNOWN type and content",
+        "dataClasses": "UNKNOWN type and content"
+      },
+      "noKeyMessage": "UNKNOWN exact manual-check wording",
+      "upstreamErrorMessage": "UNKNOWN exact E1 message"
+    }
+  },
+  "noKey": {
+    "status": 200,
+    "body": {
+      "name": "SYNTHETIC UNKNOWN",
+      "title": "SYNTHETIC UNKNOWN",
+      "domain": "SYNTHETIC UNKNOWN",
+      "breachDate": "SYNTHETIC UNKNOWN",
+      "addedDate": "SYNTHETIC UNKNOWN",
+      "description": "SYNTHETIC UNKNOWN",
+      "logoPath": "SYNTHETIC UNKNOWN",
+      "pwnCount": "SYNTHETIC UNKNOWN",
+      "dataClasses": "SYNTHETIC UNKNOWN"
+    }
+  },
+  "upstreamNotFound": {
+    "status": 404,
+    "body": {}
+  },
+  "upstreamError": {
+    "status": 400,
+    "contract": "R2 §0.4 E1",
+    "body": {
+      "message": "SYNTHETIC UNKNOWN upstream error message",
+      "validationErrors": { "": ["SYNTHETIC UNKNOWN upstream error message"] },
+      "errorModel": {
+        "message": "SYNTHETIC UNKNOWN upstream error message",
+        "object": "error"
+      },
+      "error": "",
+      "error_description": "",
+      "exceptionMessage": null,
+      "exceptionStackTrace": null,
+      "innerExceptionMessage": null,
+      "object": "error"
+    }
+  }
+}

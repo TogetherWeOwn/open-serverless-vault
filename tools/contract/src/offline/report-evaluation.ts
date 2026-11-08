@@ -97,7 +97,7 @@ function validData(value: unknown): boolean {
     (value.password === null || scalar(value.password)) &&
     Array.isArray(value.uris) &&
     value.uris.length <= 16 &&
-    value.uris.every((uri) => scalar(uri) && uri.length <= 2048) &&
+    Array.from(value.uris).every((uri) => scalar(uri) && uri.length <= 2048) &&
     ["stored", "not-stored", "unavailable"].includes(value.authenticator as string)
   );
 }
@@ -368,7 +368,7 @@ export function evaluateReports(input: unknown, services: ReportServices): Evalu
         !keys(input.directory, ["domains"]) ||
         !Array.isArray(input.directory.domains) ||
         input.directory.domains.length > 4096 ||
-        !input.directory.domains.every(scalar))
+        !Array.from(input.directory.domains).every(scalar))
     )
       return { ok: false, reason: "invalid-input" };
     const seen = new Set<string>();

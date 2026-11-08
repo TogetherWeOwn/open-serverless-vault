@@ -15,7 +15,7 @@ import {
   type ReportServices,
 } from "../src/offline/report-evaluation.ts";
 
-// OC-5: own synthetic contract, never real-library strength vectors or PSL facts.
+// OSV-WEB-009 / OC-5: own synthetic contract, never real-library strength vectors or PSL facts.
 const corpus = JSON.parse(
   readFileSync(new URL("./fixtures/report-evaluation.synthetic.json", import.meta.url), "utf8"),
 ) as {
@@ -164,6 +164,39 @@ describe("OC-5 synthetic injected four-report evaluation", () => {
     expect(evaluateReports(input, provider)).toEqual({ ok: false, reason: "invalid-input" });
     expect(provider.estimateScore).not.toHaveBeenCalled();
     expect(provider.registrableDomain).not.toHaveBeenCalled();
+  });
+
+  it("refuses sparse arrays before services and ignores excluded data", () => {
+    for (const [length, hole] of [
+      [1, 0],
+      [3, 0],
+      [3, 1],
+      [3, 2],
+    ] as const) {
+      const uris = Array<string>(length).fill("https://example.com");
+      const domains = Array<string>(length).fill("example.com");
+      delete uris[hole];
+      delete domains[hole];
+      for (const input of [
+        snapshot([login("a", "same-synthetic-password"), login("b", null, uris)]),
+        { ...snapshot([login("a", "same-synthetic-password")]), directory: { domains } },
+      ]) {
+        const provider = services();
+        expect.soft(evaluateReports(input, provider)).toEqual({
+          ok: false,
+          reason: "invalid-input",
+        });
+        expect.soft(provider.estimateScore).not.toHaveBeenCalled();
+        expect.soft(provider.registrableDomain).not.toHaveBeenCalled();
+      }
+      const excluded = { ...login("excluded", null, uris), shared: true };
+      const provider = services();
+      const result = success({ ...snapshot([excluded]), directory: null }, provider);
+      expect(result.excluded).toEqual([{ id: "excluded", reason: "shared" }]);
+      expect(result.unsecured).toEqual({ status: "evaluated", items: [], findings: [] });
+      expect(provider.estimateScore).not.toHaveBeenCalled();
+      expect(provider.registrableDomain).not.toHaveBeenCalled();
+    }
   });
 
   it.each([0, 1, 2, 3, 4])("uses integer stub score %i with the exact <3 threshold", (score) => {

@@ -44,7 +44,7 @@ const SENSITIVE_NAME_RULES: Array<(column: string) => boolean> = [
   (c) => c === "push_token",
   // Migration 0003: exact `key` (ciphers.key, rate_counters.key,
   // success_markers.key; config_overrides.key is the reviewed exclusion) and
-  // exact `data` (ciphers.data, twofactor.data). A later feature migration
+  // exact `data` (ciphers.data, twofactor.data, org_policies.data). A later feature migration
   // that adds a bare `key`/`data` column must register it or justify it.
   (c) => c === "key",
   (c) => c === "data",
@@ -129,6 +129,26 @@ describe("MT-3 ciphertext preservation", () => {
         [],
       );
       expect(await foreignKeyCheck(db), `v${version} FK check empty`).toEqual([]);
+    }
+  });
+
+  it("compares every org API key row using its full owner/type key", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES);
+    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0005"] ?? "");
+    const before = await snapshotEncryptedTables(db);
+    const keys = before.get("org_api_keys") ?? [];
+    expect(keys).toHaveLength(3);
+    for (const [index, row] of keys.entries()) {
+      const after = new Map(before);
+      after.set(
+        "org_api_keys",
+        keys.map((key, i) =>
+          i === index ? { ...key, api_key_wrapped: `${row.api_key_wrapped}-tampered` } : key,
+        ),
+      );
+      expect(compareEncryptedColumns(before, after)).toHaveLength(1);
     }
   });
 

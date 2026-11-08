@@ -41,7 +41,7 @@ const MIGRATION_FILENAME = /^\d{4}_[a-z0-9_]+\.sql$/;
  * own version's bytes — a version missing here, or a hand-written fixture
  * with no generator mapping, fails closed.
  */
-const FIXTURE_GENERATOR_VERSIONS = ["0001", "0002", "0003", "0004"];
+const FIXTURE_GENERATOR_VERSIONS = ["0001", "0002", "0003", "0004", "0005"];
 
 /** Must match normalizeSql() in test/migrations/harness.ts. */
 function normalizeSql(text) {

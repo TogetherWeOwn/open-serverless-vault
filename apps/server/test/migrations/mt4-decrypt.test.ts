@@ -18,11 +18,12 @@ import fixtureV0001 from "./fixtures/v0001.sql?raw";
 import fixtureV0002 from "./fixtures/v0002.sql?raw";
 import fixtureV0003 from "./fixtures/v0003.sql?raw";
 import fixtureV0004 from "./fixtures/v0004.sql?raw";
+import fixtureV0005 from "./fixtures/v0005.sql?raw";
 import { RELEASES } from "./harness";
 
 describe("MT-4 decrypt after migration", () => {
   it("generator is reproducible (same seed, same bytes)", () => {
-    for (const version of ["0001", "0002", "0003", "0004"]) {
+    for (const version of ["0001", "0002", "0003", "0004", "0005"]) {
       expect(generateFixtureSql(version), `v${version} reproducible`).toBe(
         generateFixtureSql(version),
       );
@@ -45,6 +46,21 @@ describe("MT-4 decrypt after migration", () => {
 
   it("committed v0004.sql is exactly what the generator emits", () => {
     expect(fixtureV0004).toBe(generateFixtureSql("0004"));
+  });
+
+  it("committed v0005.sql is exactly what the generator emits", () => {
+    expect(fixtureV0005).toBe(generateFixtureSql("0005"));
+  });
+
+  it("v0001-v0004 regenerate from the frozen streams (generator v4 adds only 0005)", () => {
+    for (const [version, fixture] of [
+      ["0001", fixtureV0001],
+      ["0002", fixtureV0002],
+      ["0003", fixtureV0003],
+      ["0004", fixtureV0004],
+    ] as const) {
+      expect(generateFixtureSql(version), `v${version} frozen`).toBe(fixture);
+    }
   });
 
   it("decrypt vectors run over every released version (activates at first release)", () => {

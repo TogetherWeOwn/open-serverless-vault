@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/** Synthetic in-process factory, Worker admission and read-only acceptance. */
+/** OSV-ADMIN-007: synthetic in-process factory, Worker admission and read-only acceptance. */
 import { createExecutionContext, env } from "cloudflare:test";
 import { Hono } from "hono";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";

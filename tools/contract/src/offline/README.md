@@ -11,11 +11,11 @@ means source-fixture integrity only. No new runner, dependency or CI job is need
 Only the approved research documents were used, never upstream server source.
 References are document keys, immutable revisions and section/fixture identifiers:
 
-| Document | Approved revision | Authority |
-| --- | --- | --- |
-| `research` (R2) | `14f9f3cd-d283-46bb-90bc-05cd865cb313` | §D.0 conventions, D.1–D.6 route tables, D.M1–15 models, all §D contract fixtures and OQ-D-01–11 |
-| `m2-spec` | `232e1a43-740c-4ac4-852e-437893892e8b` | §4.2 offline card-17 output; §4.3 **C1–C7 acceptance inherited in full**, especially shared C5/C6 and card 17 |
-| `org-crypto-review` | `e396a06b-1a6b-4204-905b-c38bd1a65ab3` | C1–C7 conditions; §9 ORG-11/12 and KV-06-ORG; §10 unresolved inputs |
+| Document            | Approved revision                      | Authority                                                                                                     |
+| ------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `research` (R2)     | `14f9f3cd-d283-46bb-90bc-05cd865cb313` | §D.0 conventions, D.1–D.6 route tables, D.M1–15 models, all §D contract fixtures and OQ-D-01–11               |
+| `m2-spec`           | `232e1a43-740c-4ac4-852e-437893892e8b` | §4.2 offline card-17 output; §4.3 **C1–C7 acceptance inherited in full**, especially shared C5/C6 and card 17 |
+| `org-crypto-review` | `e396a06b-1a6b-4204-905b-c38bd1a65ab3` | C1–C7 conditions; §9 ORG-11/12 and KV-06-ORG; §10 unresolved inputs                                           |
 
 `org-routes.json` transcribes all **70** research table rows, including request,
 response, permission, effects and source uncertainty. `sourceStatus: VERIFIED`
@@ -46,20 +46,20 @@ No new exact bytes or runtime parity status are invented.
 This preserves the review C5 inventory. Actual org-route schema wiring and TM-06
 coverage remain on the route cards; no route or auth inventory is changed here.
 
-| Flow | Fields | Existing class / rule |
-| --- | --- | --- |
-| Org create / key setup | creator `key` (where present) | `key-sharing` |
-| Org create / key setup | `keys.publicKey` (create), `publicKey` (keys POST) | `public-key` (SPKI RSA-2048 e65537) |
-| Org create / key setup | `keys.encryptedPrivateKey` (create), `encryptedPrivateKey` (keys POST) | `symmetric` |
-| Org create / collection create/update/import | `collectionName`, collection `name` | `symmetric` |
-| Confirm, single and bulk | `key` → membership `akey` | `key-sharing` |
-| Org cipher create/update/admin/share/move/import | encrypted cipher fields and `cipher.key` | `symmetric` |
-| Org attachment v2 | `key` (attachment `akey`), `fileName` | `symmetric`, **not RSA** |
-| Recovery enrolment | `resetPasswordKey` | `key-sharing`; empty withdrawal sentinel only as route-scoped C4-F5 action |
-| Enrol / recover-account | `masterPasswordHash`, `newMasterPasswordHash` | verifier-input, **not EncString** |
-| Recover-account | `key` (re-wrapped user key) | `symmetric`, **not key-sharing** |
-| Rotation unlock data | `organizationAccountRecoveryUnlockData[].resetPasswordKey`, `emergencyAccessUnlockData[].keyEncrypted` | `key-sharing` |
-| Public-key responses | stored `publicKey` (`key` in bulk response) | read-side pass-through; registration/keys route owns write validation |
+| Flow                                             | Fields                                                                                                 | Existing class / rule                                                      |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| Org create / key setup                           | creator `key` (where present)                                                                          | `key-sharing`                                                              |
+| Org create / key setup                           | `keys.publicKey` (create), `publicKey` (keys POST)                                                     | `public-key` (SPKI RSA-2048 e65537)                                        |
+| Org create / key setup                           | `keys.encryptedPrivateKey` (create), `encryptedPrivateKey` (keys POST)                                 | `symmetric`                                                                |
+| Org create / collection create/update/import     | `collectionName`, collection `name`                                                                    | `symmetric`                                                                |
+| Confirm, single and bulk                         | `key` → membership `akey`                                                                              | `key-sharing`                                                              |
+| Org cipher create/update/admin/share/move/import | encrypted cipher fields and `cipher.key`                                                               | `symmetric`                                                                |
+| Org attachment v2                                | `key` (attachment `akey`), `fileName`                                                                  | `symmetric`, **not RSA**                                                   |
+| Recovery enrolment                               | `resetPasswordKey`                                                                                     | `key-sharing`; empty withdrawal sentinel only as route-scoped C4-F5 action |
+| Enrol / recover-account                          | `masterPasswordHash`, `newMasterPasswordHash`                                                          | verifier-input, **not EncString**                                          |
+| Recover-account                                  | `key` (re-wrapped user key)                                                                            | `symmetric`, **not key-sharing**                                           |
+| Rotation unlock data                             | `organizationAccountRecoveryUnlockData[].resetPasswordKey`, `emergencyAccessUnlockData[].keyEncrypted` | `key-sharing`                                                              |
+| Public-key responses                             | stored `publicKey` (`key` in bulk response)                                                            | read-side pass-through; registration/keys route owns write validation      |
 
 The shared validator still owns the allow-list: symmetric `2.`; key-sharing `3.`
 **and** `4.` at exactly 256 bytes. Auth-request's `4.`-only rule is not copied to

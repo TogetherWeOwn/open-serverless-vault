@@ -41,12 +41,13 @@ describe("org offline corpus — syntax/storage, not AC-11 unlock or route quali
     await applyMigrations(db, MIGRATION_FILES);
     await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0005"] ?? "");
     const table = generateFixtureTables("0005").find((item) => item.name === "memberships");
-    expect(table).toBeDefined();
-    const row = table!.rows[0]!;
-    const id = String(row[table!.columns.indexOf("id")]);
+    if (!table) throw new Error("missing memberships fixture");
+    const row = table.rows[0];
+    if (!row) throw new Error("missing membership row");
+    const id = String(row[table.columns.indexOf("id")]);
     const legacy = {
-      akey: String(row[table!.columns.indexOf("akey")]),
-      reset_password_key: String(row[table!.columns.indexOf("reset_password_key")]),
+      akey: String(row[table.columns.indexOf("akey")]),
+      reset_password_key: String(row[table.columns.indexOf("reset_password_key")]),
     };
     const read = () =>
       db.prepare("SELECT akey, reset_password_key FROM memberships WHERE id = ?;").bind(id).first();

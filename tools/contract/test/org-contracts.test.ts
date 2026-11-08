@@ -91,14 +91,16 @@ describe("offline org source corpus, not differential or lab acceptance", () => 
       expect(pending.value).toBeNull();
       expect(pending.requirement.length).toBeGreaterThan(0);
     }
-    const flat = ORG_CONTRACT_FIXTURES.find((f) => f.id === "F-POL-01")!.steps[1]!;
+    const flat = ORG_CONTRACT_FIXTURES.find((f) => f.id === "F-POL-01")?.steps[1];
+    if (!flat) throw new Error("missing flat-policy fixture");
     expect(flat.expected.status).toBe("4xx");
     expect(flat.expected.body).toBeNull();
   });
 
   it("uses the same syntax-only type-3 corpus as the schema overlay, without claiming decryption", () => {
-    const recovery = ORG_CONTRACT_FIXTURES.find((f) => f.id === "F-MEM-09")!;
-    expect(recovery.steps[0]!.body).toMatchObject({
+    const enrolment = ORG_CONTRACT_FIXTURES.find((f) => f.id === "F-MEM-09")?.steps[0];
+    if (!enrolment) throw new Error("missing recovery-enrolment fixture");
+    expect(enrolment.body).toMatchObject({
       resetPasswordKey: ORG_VALUES.resetPasswordKey,
     });
     expect(validateEncString(ORG_VALUES.resetPasswordKey, "key-sharing")).toBe(true);

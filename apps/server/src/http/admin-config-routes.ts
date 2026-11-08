@@ -25,8 +25,7 @@ export const ADMIN_CONFIG_RESOLVER: AdminConfigResolver = Object.freeze({
   variableNames: VAR_NAMES,
   allowedFlags: FEATURE_FLAG_ALLOW_LIST,
   forcedFlag: FORCED_FEATURE_FLAG,
-  resolveCandidate: (env: Env, overrides: ReadonlyMap<string, string>) =>
-    resolveConfigCandidate(env, overrides, true),
+  resolveCandidate: resolveConfigCandidate,
   isConfigError: (error: unknown) => error instanceof ConfigError,
   invalidateCache: clearConfigCache,
 });

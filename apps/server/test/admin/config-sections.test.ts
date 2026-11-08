@@ -134,6 +134,7 @@ describe("typed settings sources and save/reset", () => {
     expect(ADMIN_CONFIG_RESOLVER.allowedFlags).toBe(FEATURE_FLAG_ALLOW_LIST);
     expect(ADMIN_CONFIG_RESOLVER.forcedFlag).toBe(FORCED_FEATURE_FLAG);
     expect(ADMIN_CONFIG_RESOLVER.invalidateCache).toBe(clearConfigCache);
+    expect(ADMIN_CONFIG_RESOLVER.resolveCandidate).toBe(resolveConfigCandidate);
     expect(Object.isFrozen(ADMIN_CONFIG_RESOLVER)).toBe(true);
     expect(() =>
       ADMIN_CONFIG_RESOLVER.resolveCandidate(
@@ -341,6 +342,105 @@ describe("typed settings sources and save/reset", () => {
       ).toBe(200);
     },
   );
+
+  describe.each(["", "/vault"])("legacy flag recovery at %s", (prefix) => {
+    it.each([
+      { deploy: "legacy-flag", stored: undefined },
+      { deploy: undefined, stored: `legacy-flag,${FLAG}` },
+      { deploy: undefined, stored: "legacy-flag" },
+      { deploy: "", stored: `legacy-flag,${FLAG}` },
+    ])("reads and resets startup-compatible state %#", async ({ deploy, stored }) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const env: Env = { ...e, DOMAIN: `${ORIGIN}${prefix}` };
+      if (deploy !== undefined) env.EXPERIMENTAL_CLIENT_FEATURE_FLAGS = deploy;
+      if (stored !== undefined) await put(FLAGS, stored);
+      await put("SIGNUPS_ALLOWED", "true");
+      await put("unknown_legacy_key", "synthetic-private-marker");
+      const startup = await loadServerConfig(env, env.DB);
+      const response = await call("GET", FLAGS_SECTION, undefined, { env });
+      expect(response.status).toBe(200);
+      const before = (await response.json()) as Receipt;
+      expect(before.revision).toMatch(/^c1\./);
+      expect(before.settings[0]).toEqual({
+        key: FLAGS,
+        source: deploy !== undefined ? "deploy" : "admin",
+        effective: startup.featureFlags,
+        overridePresent: stored !== undefined,
+        savedOverride: stored === undefined ? null : stored.includes(FLAG) ? [FLAG] : [],
+      });
+      expect(
+        (await call("PUT", FLAGS_SECTION, setFlags(before.revision, ["legacy-flag"]), { env }))
+          .status,
+      ).toBe(422);
+      if (deploy === "legacy-flag") {
+        expect(
+          (
+            await call(
+              "PUT",
+              FLAGS_SECTION,
+              { expectedRevision: before.revision, edits: [{ key: FLAGS, op: "remove" }] },
+              { env },
+            )
+          ).status,
+        ).toBe(422);
+      }
+      expect(await countAudits()).toBe(0);
+      const joinRead = await call("GET", JOIN, undefined, { env });
+      expect(joinRead.status).toBe(200);
+      const join = (await joinRead.json()) as Receipt;
+      const joinReset = await call(
+        "POST",
+        JOIN,
+        { expectedRevision: join.revision },
+        { env, reset: true },
+      );
+      expect(joinReset.status).toBe(200);
+      expect(((await joinReset.json()) as Receipt).auditCount).toBe(1);
+      expect((await readAdminConfigState(env)).overrides.get(FLAGS)).toBe(stored);
+      const fresh = await section(FLAGS_SECTION, env);
+      const resetResponse = await call(
+        "POST",
+        FLAGS_SECTION,
+        { expectedRevision: fresh.revision },
+        { env, reset: true },
+      );
+      expect(resetResponse.status).toBe(200);
+      const reset = (await resetResponse.json()) as Receipt;
+      expect(reset.auditCount).toBe(stored === undefined ? 0 : 1);
+      expect(reset.settings[0]).toMatchObject({
+        source: deploy !== undefined ? "deploy" : "default",
+        effective: [FORCED_FEATURE_FLAG],
+        overridePresent: false,
+        savedOverride: null,
+      });
+      expect(reset.revision === fresh.revision).toBe(stored === undefined);
+      const state = await readAdminConfigState(env);
+      expect([...state.overrides]).toEqual([["unknown_legacy_key", "synthetic-private-marker"]]);
+      const audits = await readAdminAuditRows(env);
+      if (stored !== undefined) {
+        expect(audits.find((row) => row.change?.key === FLAGS)).toMatchObject({
+          event: "config_reset",
+          change: {
+            before: { override: stored.includes(FLAG) ? [FLAG] : [] },
+            after: { override: null },
+          },
+        });
+      }
+      expect(JSON.stringify({ before, reset, audits })).not.toContain("legacy-flag");
+      expect(JSON.stringify({ before, reset, audits })).not.toContain("synthetic-private-marker");
+    });
+  });
+
+  it("strictly validates a replacement candidate after tolerantly reading legacy flags", async () => {
+    await put(FLAGS, "legacy-flag");
+    const before = await section();
+    const saved = value(
+      await saveAdminSection(e, context, FLAGS_SECTION, setFlags(before.revision)),
+    );
+    expect(saved.auditCount).toBe(1);
+    expect(saved.settings[0]).toMatchObject({ savedOverride: [FLAG], source: "admin" });
+    expect((await readAdminConfigState(e)).overrides.get(FLAGS)).toBe(FLAG);
+  });
 
   it("re-reads saved state for startup and preserves strict unknown-flag saves", async () => {
     expect((await loadServerConfig(e, e.DB)).featureFlags).toEqual([FORCED_FEATURE_FLAG]);

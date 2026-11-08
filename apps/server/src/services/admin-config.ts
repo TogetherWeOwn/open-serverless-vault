@@ -37,6 +37,7 @@ export interface AdminConfigResolver {
   readonly resolveCandidate: (
     env: Env,
     overrides: ReadonlyMap<string, string>,
+    strictFlags?: boolean,
   ) => ReturnType<typeof resolveConfigCandidate>;
   readonly isConfigError: (error: unknown) => boolean;
   readonly invalidateCache: () => void;
@@ -139,13 +140,16 @@ function project(
   section: SectionId,
   state: AdminConfigState,
   deployDigest: string,
+  strictFlags = false,
 ): AdminSection {
-  const resolved = resolver.resolveCandidate(env, state.overrides);
-  // Parse saved public values through the same resolver, even when shadowed.
-  // Unowned legacy rows are neither exposed nor interpreted as editable settings.
+  const resolved = resolver.resolveCandidate(env, state.overrides, strictFlags);
+  // Reads and resets match startup filtering; only save candidates are strict.
+  // Parse saved public values even when shadowed, without exposing legacy flags
+  // or interpreting unowned rows as editable settings.
   const saved = resolver.resolveCandidate(
     { DOMAIN: resolved.config.domain } as Env,
     new Map([...state.overrides].filter(([key]) => isSettingKey(key))),
+    strictFlags,
   ).config;
   const settings = sectionKeys(section).map((key): SettingProjection => {
     const overridePresent = state.overrides.has(key);
@@ -299,7 +303,14 @@ async function writeSection(
     }
     let after: AdminSection;
     try {
-      after = project(resolver, env, section as SectionId, { ...state, overrides }, digest);
+      after = project(
+        resolver,
+        env,
+        section as SectionId,
+        { ...state, overrides },
+        digest,
+        mode === "save",
+      );
     } catch {
       return failure(422, "invalid_value");
     }

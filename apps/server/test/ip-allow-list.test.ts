@@ -280,17 +280,24 @@ describe("offline full-address allow-list", () => {
   it.each(badEntries.map((entry) => [entry]))(
     "rejects whole candidate atomically for invalid entry %#",
     (entry) => {
-      expect(validateAllowList([v4, entry])).toEqual({ ok: false, reason: "invalid-entry", index: 1 });
+      expect(validateAllowList([v4, entry])).toEqual({
+        ok: false,
+        reason: "invalid-entry",
+        index: 1,
+      });
       expect(matchesAllowList([v4, entry], v4)).toBe(false);
       expect(matchesAllowList([entry, v4], v4)).toBe(false);
       expect(matchesAllowList([...bothFamilies, entry], v6)).toBe(false);
     },
   );
 
-  it.each([`${v4}/32`, `${v6}/128`, "::ffff:c000:20a/128"])("rejects CIDR as request %s", (input) => {
-    expect(validateAllowList([input]).ok).toBe(true);
-    expect(matchesAllowList(bothFamilies, input)).toBe(false);
-  });
+  it.each([`${v4}/32`, `${v6}/128`, "::ffff:c000:20a/128"])(
+    "rejects CIDR as request %s",
+    (input) => {
+      expect(validateAllowList([input]).ok).toBe(true);
+      expect(matchesAllowList(bothFamilies, input)).toBe(false);
+    },
+  );
 
   it.each([undefined, null, "", v4, {}, { 0: v4, length: 1 }, new Set([v4]), 4, false])(
     "rejects invalid list structure %# without coercion",
@@ -334,7 +341,11 @@ describe("offline full-address allow-list", () => {
     expect(matchesAllowList(throwing, v4)).toBe(false);
     const proxy = Proxy.revocable([], {});
     proxy.revoke();
-    expect(validateAllowList(proxy.proxy)).toEqual({ ok: false, reason: "invalid-list", index: null });
+    expect(validateAllowList(proxy.proxy)).toEqual({
+      ok: false,
+      reason: "invalid-list",
+      index: null,
+    });
     expect(matchesAllowList(proxy.proxy, v4)).toBe(false);
   });
 });

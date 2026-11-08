@@ -323,7 +323,9 @@ describe("GET /api/config (OSV-CONFIG-001, OSV-CONFIG-002, OSV-CONFIG-008)", () 
         ["cache-control", "no-store"],
         ["content-type", "application/json"],
       ]);
-      expect(errSpy.mock.calls).toEqual([[`request failed: ConfigError: invalid DOMAIN: ${reason}`]]);
+      expect(errSpy.mock.calls).toEqual([
+        [`request failed: ConfigError: invalid DOMAIN: ${reason}`],
+      ]);
     } finally {
       errSpy.mockRestore();
     }

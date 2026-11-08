@@ -59,7 +59,7 @@ and `coverage`.
 | `test_coverage`                                 | List of `{ "kind", "path" }`. `kind` is `unit`, `integration`, `contract`, `differential` or `client`. `path` is repo-relative and must cite the row's ID |
 | `security_review`                               | `Not started`, `In review`, `Findings open`, `Passed`                                                                                                     |
 | `known_limitations`                             | Text                                                                                                                                                      |
-| `parity_measure`                                | `baseline-1.37.4`, `crp-<version>` for current-release parity, or `local-only` for non-reference requirements                                           |
+| `parity_measure`                                | `baseline-1.37.4`, `crp-<version>` for current-release parity, or `local-only` for non-reference requirements                                             |
 | `depends_on`                                    | Feature IDs, or a whole domain as `OSV-<DOMAIN>-*`                                                                                                        |
 | `ux_ref`                                        | Web-vault (`WV-nn`) and admin (`AD-nn`) capability IDs from the UX inventory                                                                              |
 | `target`                                        | Optional: `{ "milestone", "status", "note" }`, the status this row must reach in that milestone                                                           |

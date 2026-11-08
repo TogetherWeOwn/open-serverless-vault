@@ -190,7 +190,10 @@ export function createFixturePushAdapter(transport: FixtureTransport): PushAdapt
     if (rejected) return "rejected";
     try {
       const request = map(input);
-      if (request === null) return (lastResult = "invalid");
+      if (request === null) {
+        lastResult = "invalid";
+        return lastResult;
+      }
       const response = await transport.exchange(request);
       if (response.status === 401 || response.status === 403) rejected = true;
       // An in-flight success may not clear a rejection from another request.

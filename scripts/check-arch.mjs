@@ -59,6 +59,12 @@
  *     exact 1-based source line with a non-empty justification; anything
  *     unlisted, unjustified, unpinned, or on a different line fails, so a
  *     later decrypt call in an excepted file is still caught.
+ *  8. Org-access boundary: org membership, group membership and collection
+ *     user/group grant relations (`organization_users`, `groups_users`,
+ *     `collections_users`, `collections_groups` and the `offline_*` fact
+ *     tables) are named only in `src/policy/` and `src/db/`, matched
+ *     case-insensitively in code and string/template text (comments are
+ *     ignored). Other modules go through `policy/` (rule no-direct-org-access-sql).
  *
  * Usage: `node scripts/check-arch.mjs` (exit 0 = clean, 1 = violations).
  * `CHECK_ARCH_ROOT` overrides the repo root (used by the self-test
@@ -369,6 +375,24 @@ function isEnvDecl(f) {
 }
 const ENV_DECL_LINE_RE = /^\s*(DB|BLOBS)\s*:\s*[A-Za-z_$][\w$]*(<[^>]*>)?\s*;?\s*$/;
 
+// Relations that grant organization access: org membership, group
+// membership and collection user/group grants (conventional names plus the
+// offline fact tables). Whole-identifier, case-insensitive match, so mixed
+// case SQL (`FrOm Organization_Users`) and quoted names are caught.
+const ORG_ACCESS_TABLES = [
+  "memberships",
+  "offline_memberships",
+  "offline_groups",
+  "offline_group_members",
+  "offline_collection_users",
+  "offline_collection_groups",
+  "organization_users",
+  "groups_users",
+  "collections_users",
+  "collections_groups",
+];
+const ORG_ACCESS_TABLE_RE = new RegExp(`\\b(?:${ORG_ACCESS_TABLES.join("|")})\\b`, "i");
+
 // Grep rules: { id, where(files), pattern, message, allowlistedBy? }
 const GREP_RULES = [
   {
@@ -411,6 +435,16 @@ const GREP_RULES = [
       "policy/ must stay pure: no env access, no KV/caches, no JWT-claim reads (A1 §1.3 policy/ row)",
   },
   {
+    id: "no-direct-org-access-sql",
+    where: (f) => {
+      const m = moduleOf(f);
+      return m !== "policy" && m !== "db";
+    },
+    pattern: ORG_ACCESS_TABLE_RE,
+    message:
+      "org membership, group membership and collection user/group grant relations may only be read from src/policy/ and src/db/: other modules must ask policy/ for the decision. The table name is matched case-insensitively anywhere in code or string text (SQL in string or template literals included); comments are ignored",
+  },
+  {
     id: "env-runtime-export",
     where: (f) => isEnvDecl(f),
     pattern: /^\s*export\b(?!\s+(interface|type)\b)/,
@@ -436,33 +470,38 @@ const DECRYPT_PATTERNS = [/decrypt|decipher|unwrapkey|_open\b/i];
 
 const violations = [];
 
-function stripComments(src) {
-  // Scanner that preserves string literals verbatim and strips // and /* */
-  // comments, so prose mentions of banned tokens are never violations.
-  // (String contents ARE scanned: quoted member access like
-  // subtle["decrypt"] and key-usage lists like ["decrypt"] are code paths
-  // for the no-decrypt-path rule.)
+function stripComments(file, src) {
+  // Preserve literal tokens, not whole template expressions: ${...} contains
+  // code whose comments must be stripped, including in nested templates.
+  // The existing TypeScript parser distinguishes literal text from expressions
+  // and regexes, so comment-like text inside those literals stays scanned.
+  const source = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, scriptKindFor(file));
+  const literals = new Map();
+  function visit(node) {
+    if (
+      ts.isStringLiteralLike(node) ||
+      node.kind === ts.SyntaxKind.TemplateHead ||
+      node.kind === ts.SyntaxKind.TemplateMiddle ||
+      node.kind === ts.SyntaxKind.TemplateTail ||
+      node.kind === ts.SyntaxKind.RegularExpressionLiteral
+    ) {
+      literals.set(node.getStart(source), node.end);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+
   let out = "";
   let i = 0;
   const n = src.length;
   while (i < n) {
-    const c = src[i];
-    if (c === "'" || c === '"' || c === "`") {
-      const quote = c;
-      out += c;
-      i++;
-      while (i < n) {
-        out += src[i];
-        if (src[i] === "\\") {
-          out += src[i + 1] ?? "";
-          i += 2;
-          continue;
-        }
-        i++;
-        if (src[i - 1] === quote) break;
-      }
+    const end = literals.get(i);
+    if (end !== undefined) {
+      out += src.slice(i, end);
+      i = end;
       continue;
     }
+    const c = src[i];
     if (c === "/" && src[i + 1] === "/") {
       while (i < n && src[i] !== "\n") i++;
       continue;
@@ -572,7 +611,7 @@ function main() {
     // 2-6. Grep rules (comments stripped; string contents kept, so quoted
     // member access like env["DB"] and key-usage lists like ["decrypt"]
     // are still matched).
-    const lines = stripComments(text).split("\n");
+    const lines = stripComments(file, text).split("\n");
     lines.forEach((line, i) => {
       for (const rule of GREP_RULES) {
         if (rule.where(file) && rule.pattern.test(line)) {

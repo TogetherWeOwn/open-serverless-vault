@@ -124,9 +124,10 @@ function render(network: Network): string {
     start = end;
   }
   const hex = groups.map((group) => group.toString(16));
-  const text = bestStart < 0
-    ? hex.join(":")
-    : `${hex.slice(0, bestStart).join(":")}::${hex.slice(bestStart + bestLength).join(":")}`;
+  const text =
+    bestStart < 0
+      ? hex.join(":")
+      : `${hex.slice(0, bestStart).join(":")}::${hex.slice(bestStart + bestLength).join(":")}`;
   return `${text}/${network.prefix}`;
 }
 
@@ -149,8 +150,10 @@ export function matchesAllowList(allowList: unknown, fullRequestAddress: unknown
     const parsed = parseAddress(fullRequestAddress);
     if (parsed === null) return false;
     const request = normalize(parsed);
-    return candidate.networks.some((network) =>
-      network.family === request.family && mask(request.bits, request.family, network.prefix) === network.bits,
+    return candidate.networks.some(
+      (network) =>
+        network.family === request.family &&
+        mask(request.bits, request.family, network.prefix) === network.bits,
     );
   } catch {
     return false;

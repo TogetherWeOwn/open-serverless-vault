@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { matchesAllowList, validateAllowList } from "../src/policy/ip-allow-list";
 
-// Synthetic full-address policy oracle; no reference-server parity or ingress claim.
+// Synthetic full-address policy cases; no reference-server parity or ingress claim.
 const v4 = "192.0.2.10";
 const v6 = "2001:db8:1:2::10";
 const mapped = ["::ffff:192.0.2.10", "::ffff:c000:20a", "0:0:0:0:0:FFFF:C000:020A"];
@@ -41,7 +41,11 @@ const matchCases: [string, string, boolean][] = [
   [`${v4}/32`, "192.0.2.11", false],
   [`${v6}/128`, "2001:0DB8:0001:0002:0:0:0:0010", true],
   [`${v6}/128`, "2001:db8:1:2::11", false],
-  ...["192.0.2.0", v4, "192.0.2.255"].map((request): [string, string, boolean] => [`${v4}/24`, request, true]),
+  ...["192.0.2.0", v4, "192.0.2.255"].map((request): [string, string, boolean] => [
+    `${v4}/24`,
+    request,
+    true,
+  ]),
   [`${v4}/24`, "192.0.3.10", false],
   ["192.0.2.128/25", "192.0.2.255", true],
   ["192.0.2.128/25", "192.0.2.127", false],
@@ -75,25 +79,94 @@ const matchCases: [string, string, boolean][] = [
 ];
 
 const badAddresses: unknown[] = [
-  "", "bad", "192.0.2", "3221225994", "0xc000020a", "192.000.2.10", "192.0.2.256",
-  "192.0.2.-1", "+192.0.2.10", "192.0.2.+10", "192.0.2.1e1", "192.0.2.0xA",
-  "192.0.2.10.", ".192.0.2.10", "::ffff:192.000.2.10", "::ffff:192.0.2.256",
-  "1:2:3:4:5:6:7", "1:2:3:4:5:6:7:8:9", "1:2:3:4:5:6:7::8", "2001:::1",
-  "2001::db8::1", "10000::", ":2001:db8::1", "2001:db8::1:", ":::" , ":",
-  "192.0.2.10::", "2001:192.0.2.10::1", "1:2:3:4:5:192.0.2.10", "::1.2.3",
-  "2001:db8::1%eth0", "2001:db8::1%25eth0", "[2001:db8::1]", "[2001:db8::1]:443",
-  "192.0.2.10:443", "https://192.0.2.10/", "example.test", "192.0.2.10,192.0.2.11",
-  "for=192.0.2.10", " 192.0.2.10", "192.0.2.10 ", "192.0. 2.10", "192.0.2.10\n",
-  "192.0.2.10\r", "192.0.2.10\0", "\t::1", "::\n1", "１９２.０.２.１０", "١٩٢.٠.٢.١٠",
-  "2001：db8::1", "2001:ｄｂ８::1", null, undefined, false, true, 3221225994, 1n,
-  {}, [], [v4], new String(v4), { toString: () => v4 },
+  "",
+  "bad",
+  "192.0.2",
+  "3221225994",
+  "0xc000020a",
+  "192.000.2.10",
+  "192.0.2.256",
+  "192.0.2.-1",
+  "+192.0.2.10",
+  "192.0.2.+10",
+  "192.0.2.1e1",
+  "192.0.2.0xA",
+  "192.0.2.10.",
+  ".192.0.2.10",
+  "::ffff:192.000.2.10",
+  "::ffff:192.0.2.256",
+  "1:2:3:4:5:6:7",
+  "1:2:3:4:5:6:7:8:9",
+  "1:2:3:4:5:6:7::8",
+  "2001:::1",
+  "2001::db8::1",
+  "10000::",
+  ":2001:db8::1",
+  "2001:db8::1:",
+  ":::",
+  ":",
+  "192.0.2.10::",
+  "2001:192.0.2.10::1",
+  "1:2:3:4:5:192.0.2.10",
+  "::1.2.3",
+  "2001:db8::1%eth0",
+  "2001:db8::1%25eth0",
+  "[2001:db8::1]",
+  "[2001:db8::1]:443",
+  "192.0.2.10:443",
+  "https://192.0.2.10/",
+  "example.test",
+  "192.0.2.10,192.0.2.11",
+  "for=192.0.2.10",
+  " 192.0.2.10",
+  "192.0.2.10 ",
+  "192.0. 2.10",
+  "192.0.2.10\n",
+  "192.0.2.10\r",
+  "192.0.2.10\0",
+  "\t::1",
+  "::\n1",
+  "１９２.０.２.１０",
+  "١٩٢.٠.٢.١٠",
+  "2001：db8::1",
+  "2001:ｄｂ８::1",
+  null,
+  undefined,
+  false,
+  true,
+  3221225994,
+  1n,
+  {},
+  [],
+  [v4],
+  new String(v4),
+  { toString: () => v4 },
 ];
 const badEntries: unknown[] = [
   ...badAddresses,
-  ...["/", "/-1", "/+32", "/033", "/00", "/33", "/32x", "/ 32", "/32/32", "/255.255.255.0", "/32\n"].map((suffix) => v4 + suffix),
-  "2001:db8::1/129", "2001:db8::1/0128", "2001:db8::1/-1", "2001:db8::1/ffff",
-  "::ffff:192.0.2.10/95", "::ffff:c000:20a/95", "0:0:0:0:0:FFFF:C000:020A/95",
-  "/32", "192.0.2.10//32", "192.0.2.10/999999999999999999999999999999999",
+  ...[
+    "/",
+    "/-1",
+    "/+32",
+    "/033",
+    "/00",
+    "/33",
+    "/32x",
+    "/ 32",
+    "/32/32",
+    "/255.255.255.0",
+    "/32\n",
+  ].map((suffix) => v4 + suffix),
+  "2001:db8::1/129",
+  "2001:db8::1/0128",
+  "2001:db8::1/-1",
+  "2001:db8::1/ffff",
+  "::ffff:192.0.2.10/95",
+  "::ffff:c000:20a/95",
+  "0:0:0:0:0:FFFF:C000:020A/95",
+  "/32",
+  "192.0.2.10//32",
+  "192.0.2.10/999999999999999999999999999999999",
 ];
 
 function dotted(bits: bigint): string {
@@ -119,7 +192,8 @@ describe("offline full-address allow-list", () => {
   it("normalizes every native/mapped exact spelling in both directions", () => {
     for (const entry of [v4, ...mapped]) {
       for (const suffix of ["", entry === v4 ? "/32" : "/128"]) {
-        for (const request of [v4, ...mapped]) expect(matchesAllowList([entry + suffix], request)).toBe(true);
+        for (const request of [v4, ...mapped])
+          expect(matchesAllowList([entry + suffix], request)).toBe(true);
         for (const request of ["192.0.2.11", "::ffff:192.0.2.11", "::FFFF:c000:20b"]) {
           expect(matchesAllowList([entry + suffix], request)).toBe(false);
         }
@@ -131,8 +205,10 @@ describe("offline full-address allow-list", () => {
     ["::ffff:c000:20a/120", "192.0.2.255", "192.0.3.0"],
     ["::ffff:c000:280/121", "192.0.2.128", "192.0.2.127"],
   ])("matches contained mapped CIDR %s in both representations", (entry, inside, outside) => {
-    for (const request of [inside, `::ffff:${inside}`]) expect(matchesAllowList([entry], request)).toBe(true);
-    for (const request of [outside, `::ffff:${outside}`]) expect(matchesAllowList([entry], request)).toBe(false);
+    for (const request of [inside, `::ffff:${inside}`])
+      expect(matchesAllowList([entry], request)).toBe(true);
+    for (const request of [outside, `::ffff:${outside}`])
+      expect(matchesAllowList([entry], request)).toBe(false);
   });
 
   it("treats mapped /96 as IPv4-only /0 and rejects every shorter prefix before masking", () => {
@@ -142,7 +218,11 @@ describe("offline full-address allow-list", () => {
       }
       expect(matchesAllowList([`${entry}/96`], v6)).toBe(false);
       for (let prefix = 0; prefix < 96; prefix++) {
-        expect(validateAllowList([`${entry}/${prefix}`])).toEqual({ ok: false, reason: "invalid-entry", index: 0 });
+        expect(validateAllowList([`${entry}/${prefix}`])).toEqual({
+          ok: false,
+          reason: "invalid-entry",
+          index: 0,
+        });
         expect(matchesAllowList([`${entry}/${prefix}`], entry)).toBe(false);
       }
     }
@@ -151,7 +231,10 @@ describe("offline full-address allow-list", () => {
   it("checks every bit boundary, including mapped prefixes, without display truncation", () => {
     const address4 = 0xc000020an;
     const address6 = 0x20010db8000100028000000000000010n;
-    for (const [width, address, format] of [[32, address4, dotted], [128, address6, expanded]] as const) {
+    for (const [width, address, format] of [
+      [32, address4, dotted],
+      [128, address6, expanded],
+    ] as const) {
       for (let prefix = 0; prefix <= width; prefix++) {
         const hostMask = (1n << BigInt(width - prefix)) - 1n;
         const first = address & ~hostMask;
@@ -162,30 +245,47 @@ describe("offline full-address allow-list", () => {
         const canonical = validateAllowList([entry]);
         expect(canonical.ok).toBe(true);
         if (canonical.ok) expect(validateAllowList(canonical.entries)).toEqual(canonical);
-        if (prefix > 0) expect(matchesAllowList([entry], format(address ^ (1n << BigInt(width - prefix))))).toBe(false);
+        if (prefix > 0)
+          expect(matchesAllowList([entry], format(address ^ (1n << BigInt(width - prefix))))).toBe(
+            false,
+          );
         if (width === 32) {
           const mappedEntry = `::ffff:${dotted(address)}/${prefix + 96}`;
           expect(validateAllowList([mappedEntry])).toEqual(validateAllowList([entry]));
-          for (const request of [dotted(first), dotted(last), `::ffff:${dotted(first)}`, `::ffff:${dotted(last)}`]) {
+          for (const request of [
+            dotted(first),
+            dotted(last),
+            `::ffff:${dotted(first)}`,
+            `::ffff:${dotted(last)}`,
+          ]) {
             expect(matchesAllowList([mappedEntry], request)).toBe(true);
           }
-          if (prefix > 0) expect(matchesAllowList([mappedEntry], dotted(address ^ (1n << BigInt(32 - prefix))))).toBe(false);
+          if (prefix > 0)
+            expect(
+              matchesAllowList([mappedEntry], dotted(address ^ (1n << BigInt(32 - prefix)))),
+            ).toBe(false);
         }
       }
     }
   });
 
-  it.each(badAddresses.map((input) => [input]))("rejects malformed/non-string request and entry %#", (input) => {
-    expect(matchesAllowList(bothFamilies, input)).toBe(false);
-    expect(validateAllowList([input])).toEqual({ ok: false, reason: "invalid-entry", index: 0 });
-  });
+  it.each(badAddresses.map((input) => [input]))(
+    "rejects malformed/non-string request and entry %#",
+    (input) => {
+      expect(matchesAllowList(bothFamilies, input)).toBe(false);
+      expect(validateAllowList([input])).toEqual({ ok: false, reason: "invalid-entry", index: 0 });
+    },
+  );
 
-  it.each(badEntries.map((entry) => [entry]))("rejects whole candidate atomically for invalid entry %#", (entry) => {
-    expect(validateAllowList([v4, entry])).toEqual({ ok: false, reason: "invalid-entry", index: 1 });
-    expect(matchesAllowList([v4, entry], v4)).toBe(false);
-    expect(matchesAllowList([entry, v4], v4)).toBe(false);
-    expect(matchesAllowList([...bothFamilies, entry], v6)).toBe(false);
-  });
+  it.each(badEntries.map((entry) => [entry]))(
+    "rejects whole candidate atomically for invalid entry %#",
+    (entry) => {
+      expect(validateAllowList([v4, entry])).toEqual({ ok: false, reason: "invalid-entry", index: 1 });
+      expect(matchesAllowList([v4, entry], v4)).toBe(false);
+      expect(matchesAllowList([entry, v4], v4)).toBe(false);
+      expect(matchesAllowList([...bothFamilies, entry], v6)).toBe(false);
+    },
+  );
 
   it.each([`${v4}/32`, `${v6}/128`, "::ffff:c000:20a/128"])("rejects CIDR as request %s", (input) => {
     expect(validateAllowList([input]).ok).toBe(true);
@@ -193,7 +293,8 @@ describe("offline full-address allow-list", () => {
   });
 
   it.each([undefined, null, "", v4, {}, { 0: v4, length: 1 }, new Set([v4]), 4, false])(
-    "rejects invalid list structure %# without coercion", (input) => {
+    "rejects invalid list structure %# without coercion",
+    (input) => {
       expect(validateAllowList(input)).toEqual({ ok: false, reason: "invalid-list", index: null });
       expect(matchesAllowList(input, v4)).toBe(false);
     },
@@ -204,7 +305,10 @@ describe("offline full-address allow-list", () => {
     expect(matchesAllowList([], v4)).toBe(false);
     expect(validateAllowList(Array(1))).toEqual({ ok: false, reason: "invalid-entry", index: 0 });
     const entries = Object.freeze([v6, v4, mapped[0]!, v4]);
-    expect(validateAllowList(entries)).toEqual({ ok: true, entries: [`${v6}/128`, `${v4}/32`, `${v4}/32`, `${v4}/32`] });
+    expect(validateAllowList(entries)).toEqual({
+      ok: true,
+      entries: [`${v6}/128`, `${v4}/32`, `${v4}/32`, `${v4}/32`],
+    });
     for (const request of [v4, v6, ...mapped, "192.0.2.11"]) {
       const result = matchesAllowList(entries, request);
       expect(matchesAllowList([...entries].reverse(), request)).toBe(result);
@@ -214,10 +318,18 @@ describe("offline full-address allow-list", () => {
   });
 
   it("does not invoke input coercion and keeps errors address-free", () => {
-    const hostile = { toString() { throw new Error("must not coerce"); } };
+    const hostile = {
+      toString() {
+        throw new Error("must not coerce");
+      },
+    };
     expect(validateAllowList([hostile])).toEqual({ ok: false, reason: "invalid-entry", index: 0 });
     expect(matchesAllowList(bothFamilies, hostile)).toBe(false);
-    const throwing = Object.defineProperty([], "0", { get() { throw new Error(v4); } });
+    const throwing = Object.defineProperty([], "0", {
+      get() {
+        throw new Error(v4);
+      },
+    });
     expect(validateAllowList(throwing)).toEqual({ ok: false, reason: "invalid-list", index: null });
     expect(matchesAllowList(throwing, v4)).toBe(false);
     const proxy = Proxy.revocable([], {});

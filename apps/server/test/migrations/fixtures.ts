@@ -40,6 +40,8 @@ export const FIXTURE_GENERATOR_VERSIONS_BY_VERSION: Record<string, number> = {
   "0003": 2,
   "0004": 3,
   "0005": 4,
+  // 0006 adds an empty audit envelope and a migration-seeded singleton only.
+  "0006": 4,
 };
 
 /** Fixed seed: output stability is a tested property, not an accident. */
@@ -479,7 +481,7 @@ export function generateFixtureTables(version: string): FixtureTable[] {
   ];
 
   if (version === "0001" || version === "0002") return tables;
-  if (version !== "0003" && version !== "0004" && version !== "0005") {
+  if (version !== "0003" && version !== "0004" && version !== "0005" && version !== "0006") {
     throw new Error(`unknown fixture version: ${version}`);
   }
 

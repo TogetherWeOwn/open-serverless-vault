@@ -27,6 +27,8 @@ import {
 const EXPECTED_TABLES = [
   "abort_guard",
   "admin_audit",
+  "admin_audit_events",
+  "admin_config_state",
   "admin_sessions",
   "admin_state",
   "auth_requests",

@@ -17,12 +17,29 @@ const inventory = readJson(join(directory, "artifact-inventory.json"));
 const key = createPublicKey({ key: NPM_KEY, format: "der", type: "spki" });
 // npm's keyid is an external identifier, not a SHA-256 fingerprint of SPKI DER.
 // Pin the actual DER bytes separately; never invent a keyid derivation algorithm.
-assert.equal(createHash("sha256").update(NPM_KEY).digest("base64").replace(/=+$/, ""), "+xkKRiEjRDUAy822UZYj5xeenzjYStTpNity0raLYsE");
+assert.equal(
+  createHash("sha256").update(NPM_KEY).digest("base64").replace(/=+$/, ""),
+  "+xkKRiEjRDUAy822UZYj5xeenzjYStTpNity0raLYsE",
+);
 const ledger = inventory.map((artifact, i) => {
   const metadata = readJson(join(directory, `package-${i}`, "metadata.json"));
   const signatures = metadata.dist.signatures.filter((s) => s.keyid === NPM_KEY_ID);
   const message = `${artifact.name}@${artifact.version}:${artifact.sri}`;
-  assert.ok(signatures.some((s) => verify("sha256", Buffer.from(message), key, Buffer.from(s.sig, "base64"))), `registry signature: ${artifact.name}`);
-  return { name: artifact.name, version: artifact.version, keyId: NPM_KEY_ID, registrySignature: "PASS", sourceProvenance: artifact.name === "age-encryption" ? "separate Sigstore receipt required" : "not claimed; authenticated registry artifact only" };
+  assert.ok(
+    signatures.some((s) =>
+      verify("sha256", Buffer.from(message), key, Buffer.from(s.sig, "base64")),
+    ),
+    `registry signature: ${artifact.name}`,
+  );
+  return {
+    name: artifact.name,
+    version: artifact.version,
+    keyId: NPM_KEY_ID,
+    registrySignature: "PASS",
+    sourceProvenance:
+      artifact.name === "age-encryption"
+        ? "separate Sigstore receipt required"
+        : "not claimed; authenticated registry artifact only",
+  };
 });
 writeFileSync(join(directory, "registry-signatures.json"), `${JSON.stringify(ledger, null, 2)}\n`);

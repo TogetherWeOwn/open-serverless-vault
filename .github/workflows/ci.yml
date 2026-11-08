@@ -217,7 +217,7 @@ jobs:
             QUAL_INPUTS="$RUNNER_TEMP/qualification-inputs" \
             QUAL_OUTPUT="$RUNNER_TEMP/qualification-results" \
             QUAL_HEAD_SHA="${{ github.event.pull_request.head.sha || github.sha }}" \
-            bash -c 'node --test tools/qualification/ed25519.test.mjs && node tools/qualification/run.mjs' \
+            bash -c 'node --test tools/qualification/age-case.test.mjs tools/qualification/ed25519.test.mjs && node tools/qualification/run.mjs' \
             | tee "$RUNNER_TEMP/qualification-transcript.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

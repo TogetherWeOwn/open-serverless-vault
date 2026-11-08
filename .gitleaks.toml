@@ -48,3 +48,17 @@ regexes = ['''0123456789ABCDEFGHJK''']
 description = "public Android signing-cert hash pinned in app-id.json, not a secret"
 regexTarget = "line"
 regexes = ['''android:apk-key-hash:dUGFzUzf3lmHSLBDBIv\+WaFyZMI''']
+
+# Public SHA-256 file digests, not file keys: the corpus fixture names happen to
+# end in "file_key". Match only these complete name/digest pairs in pins.json;
+# another value or another file remains scanned, including historical commits.
+[[allowlists]]
+description = "three pinned public CCTV fixture SHA-256 digests, not credentials"
+condition = "AND"
+paths = ['''^tools/qualification/pins\.json$''']
+regexTarget = "line"
+regexes = [
+  '''"age/testdata/hybrid_long_file_key": "d78cedae7ec3a3e45dd14107c08c7cdacc2a5283e585c7f3a17a669dd9c027c2"''',
+  '''"age/testdata/scrypt_long_file_key": "619178c5678bd897701acf8bc04419663d0f1da6b2ca90ebf4ee963b8eed74f5"''',
+  '''"age/testdata/x25519_long_file_key": "5196f3a6181304fbe3f34247f86a13b3bacd6c87d76e5e479c1d0aea211cdc52"''',
+]

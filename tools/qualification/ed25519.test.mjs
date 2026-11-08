@@ -4,10 +4,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  L,
-  NODE_VERIFIER,
-  NOBLE_STRICT_VERIFIER,
   generateKeyPairDer,
+  L,
+  NOBLE_STRICT_VERIFIER,
+  NODE_VERIFIER,
   pkcs8FromSeed,
   publicKeyWithNoble,
   rawFromSpki,
@@ -84,10 +84,7 @@ describe("RFC 8410 encodings", () => {
     const x25519 = Buffer.from(good);
     x25519[8] = 0x6e; // OID 1.3.101.110 (X25519), not Ed25519
     assert.throws(() => rawFromSpki(x25519));
-    const nullParams = Buffer.concat([
-      hex("302c300706032b65700500032100"),
-      RFC8032[0].publicKey,
-    ]);
+    const nullParams = Buffer.concat([hex("302c300706032b65700500032100"), RFC8032[0].publicKey]);
     assert.throws(() => rawFromSpki(nullParams), "explicit NULL parameters");
     const pk8 = pkcs8FromSeed(RFC8032[0].seed);
     assert.throws(() => seedFromPkcs8(Buffer.concat([pk8, Buffer.from([0])])));
@@ -98,7 +95,12 @@ describe("RFC 8410 encodings", () => {
 describe("manifest verification", () => {
   const v = RFC8032[1];
   const trusted = new Map([["k1", spkiFromRaw(v.publicKey)]]);
-  const args = { manifestBytes: v.message, signature: v.signature, keyId: "k1", trustedKeys: trusted };
+  const args = {
+    manifestBytes: v.message,
+    signature: v.signature,
+    keyId: "k1",
+    trustedKeys: trusted,
+  };
 
   it("accepts a trusted key id over the unaltered bytes", async () => {
     assert.deepEqual(await verifyManifest(args), { ok: true, reason: "ok" });
@@ -106,7 +108,10 @@ describe("manifest verification", () => {
 
   it("refuses unsigned, unknown key id and altered bytes", async () => {
     assert.equal((await verifyManifest({ ...args, signature: undefined })).reason, "unsigned");
-    assert.equal((await verifyManifest({ ...args, signature: Buffer.alloc(0) })).reason, "unsigned");
+    assert.equal(
+      (await verifyManifest({ ...args, signature: Buffer.alloc(0) })).reason,
+      "unsigned",
+    );
     assert.equal((await verifyManifest({ ...args, keyId: "other" })).reason, "unknown-key-id");
     assert.equal((await verifyManifest({ ...args, keyId: undefined })).reason, "unknown-key-id");
     assert.equal(
@@ -141,7 +146,10 @@ describe("manifest verification", () => {
     const s = scalarOf(v.signature);
     assert.ok(s < L);
     const malleated = Buffer.concat([v.signature.subarray(0, 32), le32(s + L)]);
-    assert.equal((await verifyManifest({ ...args, signature: malleated })).reason, "signature-s-not-canonical");
+    assert.equal(
+      (await verifyManifest({ ...args, signature: malleated })).reason,
+      "signature-s-not-canonical",
+    );
     // The reviewed library rejects it independently of the helper's own S check.
     assert.equal(await verifyWithNoble(v.publicKey, v.message, malleated), false);
   });
@@ -150,7 +158,11 @@ describe("manifest verification", () => {
 describe("strict decoding by the reviewed library", () => {
   it("rejects a non-canonical point encoding (y = p + 1) as public key", async () => {
     // 2^255 - 18 little-endian: a non-canonical encoding of y = 1 (the identity).
-    const nonCanonical = Buffer.concat([Buffer.from([0xee]), Buffer.alloc(30, 0xff), Buffer.from([0x7f])]);
+    const nonCanonical = Buffer.concat([
+      Buffer.from([0xee]),
+      Buffer.alloc(30, 0xff),
+      Buffer.from([0x7f]),
+    ]);
     const v = RFC8032[0];
     assert.equal(await verifyWithNoble(nonCanonical, v.message, v.signature), false);
   });
@@ -175,8 +187,22 @@ describe("Node and noble interoperate", () => {
     const message = Buffer.from([0, 255, 1, 254, 0, 0, 7]);
     assert.deepEqual(await publicKeyWithNoble(seed), raw);
     const cases = [
-      { id: "node-signed", source: "interop", publicKey: raw, message, signature: signDetached(pkcs8, message), expected: "accept" },
-      { id: "noble-signed", source: "interop", publicKey: raw, message, signature: await signWithNoble(seed, message), expected: "accept" },
+      {
+        id: "node-signed",
+        source: "interop",
+        publicKey: raw,
+        message,
+        signature: signDetached(pkcs8, message),
+        expected: "accept",
+      },
+      {
+        id: "noble-signed",
+        source: "interop",
+        publicKey: raw,
+        message,
+        signature: await signWithNoble(seed, message),
+        expected: "accept",
+      },
     ];
     const { ok, ledger } = await runLedger(cases, [NODE_VERIFIER, NOBLE_STRICT_VERIFIER]);
     assert.ok(ok, JSON.stringify(ledger));
@@ -188,9 +214,17 @@ describe("ledger", () => {
 
   it("records a mismatch as FAIL and a thrown verifier as ERROR, never PASS", async () => {
     const bad = { ...good, id: "tampered", message: Buffer.from([1]) };
-    const boom = { name: "boom", verify: () => { throw new Error("no module"); } };
+    const boom = {
+      name: "boom",
+      verify: () => {
+        throw new Error("no module");
+      },
+    };
     const r = await runLedger([bad], [NODE_VERIFIER, boom]);
-    assert.deepEqual(r.ledger.map((x) => x.status), ["FAIL", "ERROR"]);
+    assert.deepEqual(
+      r.ledger.map((x) => x.status),
+      ["FAIL", "ERROR"],
+    );
     assert.equal(r.ok, false);
     assert.equal(r.summary.pass, 0);
   });
@@ -203,7 +237,10 @@ describe("ledger", () => {
       ],
       [NODE_VERIFIER],
     );
-    assert.deepEqual(r.ledger.map((x) => x.status), ["UNSUPPORTED", "EITHER"]);
+    assert.deepEqual(
+      r.ledger.map((x) => x.status),
+      ["UNSUPPORTED", "EITHER"],
+    );
     assert.equal(r.ok, false);
   });
 
@@ -223,7 +260,13 @@ describe("ledger", () => {
       ],
     };
     const cases = wycheproofCases(parsed);
-    assert.deepEqual(cases.map((c) => c.expected), ["accept", "reject", "either", "reject", "reject"]);
-    assert.deepEqual(cases.map((c) => Boolean(c.unsupported)), [false, false, false, true, true]);
+    assert.deepEqual(
+      cases.map((c) => c.expected),
+      ["accept", "reject", "either", "reject", "reject"],
+    );
+    assert.deepEqual(
+      cases.map((c) => Boolean(c.unsupported)),
+      [false, false, false, true, true],
+    );
   });
 });

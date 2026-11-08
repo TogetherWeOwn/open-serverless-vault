@@ -171,8 +171,8 @@ describe("supply-chain", () => {
     const has = (yaml, text) => checkPnpmPolicy(yaml).some((p) => p.includes(text));
     const without = goodPnpm.replace("ignoreScripts: true\n", "");
     assert.ok(has(without, "ignoreScripts"), "missing ignoreScripts");
-    assert.ok(has(without + "ignoreScripts: false\n", "ignoreScripts"), "false ignoreScripts");
-    assert.ok(has(without + "ignoreScripts: 'true'\n", "ignoreScripts"), "string ignoreScripts");
+    assert.ok(has(`${without}ignoreScripts: false\n`, "ignoreScripts"), "false ignoreScripts");
+    assert.ok(has(`${without}ignoreScripts: 'true'\n`, "ignoreScripts"), "string ignoreScripts");
     assert.ok(has(goodPnpm.replace("4320", "4319"), "minimumReleaseAge"), "below threshold");
     assert.ok(has(goodPnpm.replace("4320", "'9999'"), "minimumReleaseAge"), "string age");
     assert.deepEqual(checkPnpmPolicy(goodPnpm.replace("4320", "4321")), []);

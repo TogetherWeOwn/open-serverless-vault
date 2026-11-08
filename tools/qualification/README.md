@@ -81,6 +81,9 @@ qualification exists. `summary.json` always declares `qualification: false`.
   accepted product or manifest bounds. Each child has a 30-second deadline; termination,
   missing receipts and infrastructure/import errors are ERROR, not expected rejection.
   The ledger is appended per case, preserving partial output if the job is interrupted.
+  Unclassified runtime errors retain their original name/message/phase and any
+  measured released-plaintext count/hash while remaining ERROR. A child process's
+  failure details are recorded separately and never replace its diagnostic reason.
 - `ed25519-wycheproof.json` records every case in the pinned
   `C2SP/wycheproof@d17cc89fa5c8f4f4d378b5385ebf75da5d0926c9` Ed25519 corpus,
   separately for Node/OpenSSL and noble 2.0.1 with `zip215:false`. Published acceptable

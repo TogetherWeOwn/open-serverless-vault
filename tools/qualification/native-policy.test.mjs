@@ -26,8 +26,12 @@ let projects = 0;
 /** Async child (a sync one would block the registry in this same process); bounded. */
 const run = (cmd, args, opts = {}) =>
   new Promise((resolve) =>
-    execFile(cmd, args, { timeout: 120_000, maxBuffer: 8 << 20, ...opts }, (error, stdout, stderr) =>
-      resolve({ code: error ? (error.code ?? 1) : 0, out: `${stdout}${stderr}` }),
+    execFile(
+      cmd,
+      args,
+      { timeout: 120_000, maxBuffer: 8 << 20, ...opts },
+      (error, stdout, stderr) =>
+        resolve({ code: error ? (error.code ?? 1) : 0, out: `${stdout}${stderr}` }),
     ),
   );
 
@@ -86,9 +90,13 @@ before(async () => {
         },
       ]),
     );
-    const time = Object.fromEntries(Object.entries(published).map(([v, d]) => [v, d.toISOString()]));
+    const time = Object.fromEntries(
+      Object.entries(published).map(([v, d]) => [v, d.toISOString()]),
+    );
     res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ name: "inert-dep", "dist-tags": { latest: "1.1.0" }, versions, time }));
+    res.end(
+      JSON.stringify({ name: "inert-dep", "dist-tags": { latest: "1.1.0" }, versions, time }),
+    );
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   registry = `http://127.0.0.1:${server.address().port}/`;
@@ -146,12 +154,18 @@ describe("native pnpm policy", () => {
     const depMarker = join(root, "dep-marker");
     const fresh = await p.install("--no-frozen-lockfile");
     assert.equal(fresh.code, 0, fresh.out);
-    assert.ok(existsSync(join(p.dir, "node_modules", "inert-dep", "package.json")), "dep installed");
+    assert.ok(
+      existsSync(join(p.dir, "node_modules", "inert-dep", "package.json")),
+      "dep installed",
+    );
     assert.ok(!existsSync(depMarker), "dependency postinstall ran");
     await rm(join(p.dir, "node_modules"), { recursive: true, force: true });
     const frozen = await p.install("--frozen-lockfile");
     assert.equal(frozen.code, 0, frozen.out);
-    assert.ok(existsSync(join(p.dir, "node_modules", "inert-dep", "package.json")), "dep reinstalled");
+    assert.ok(
+      existsSync(join(p.dir, "node_modules", "inert-dep", "package.json")),
+      "dep reinstalled",
+    );
     assert.ok(!existsSync(depMarker), "dependency postinstall ran on frozen install");
   });
 

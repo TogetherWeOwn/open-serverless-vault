@@ -31,7 +31,8 @@ export const SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 export const PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
 
 const bytes = (b) => Buffer.from(b);
-const startsWith = (b, prefix) => b.length >= prefix.length && b.subarray(0, prefix.length).equals(prefix);
+const startsWith = (b, prefix) =>
+  b.length >= prefix.length && b.subarray(0, prefix.length).equals(prefix);
 
 /** The 32-byte key of a canonical Ed25519 SPKI, or throws. Anything else is refused. */
 export function rawFromSpki(spki) {
@@ -100,9 +101,11 @@ export async function loadNoble() {
 export async function verifyWithNoble(rawKey, message, signature) {
   const ed = await loadNoble();
   try {
-    return ed.verify(new Uint8Array(signature), new Uint8Array(message), new Uint8Array(rawKey), {
-      zip215: false,
-    }) === true;
+    return (
+      ed.verify(new Uint8Array(signature), new Uint8Array(message), new Uint8Array(rawKey), {
+        zip215: false,
+      }) === true
+    );
   } catch {
     // Decoding failures (non-canonical points, bad lengths) are rejections.
     return false;
@@ -120,7 +123,8 @@ export async function publicKeyWithNoble(seed) {
 }
 
 /** Little-endian S half of a raw signature as a bigint. */
-export const scalarOf = (signature) => BigInt(`0x${Buffer.from(signature.subarray(32)).reverse().toString("hex")}`);
+export const scalarOf = (signature) =>
+  BigInt(`0x${Buffer.from(signature.subarray(32)).reverse().toString("hex")}`);
 
 /**
  * Verify a detached signature over encrypted-manifest bytes.
@@ -169,8 +173,7 @@ export async function runLedger(cases, verifiers) {
       try {
         const actual = await v.verify(c);
         if (actual !== "accept" && actual !== "reject") throw new Error(`bad verdict ${actual}`);
-        const status =
-          c.expected === "either" ? "EITHER" : actual === c.expected ? "PASS" : "FAIL";
+        const status = c.expected === "either" ? "EITHER" : actual === c.expected ? "PASS" : "FAIL";
         ledger.push({ ...row, actual, status });
       } catch (e) {
         ledger.push({
@@ -216,11 +219,14 @@ export function wycheproofCases(parsed, source = "wycheproof") {
     (g.tests ?? []).map((t) => {
       const base = { id: `${source}:${t.tcId}`, source, comment: t.comment };
       const pk = g.publicKey?.pk;
-      if (typeof pk !== "string") return { ...base, expected: "reject", unsupported: "no raw public key" };
+      if (typeof pk !== "string")
+        return { ...base, expected: "reject", unsupported: "no raw public key" };
       const sig = hex(t.sig);
       // Never let an "acceptable" label excuse a non-canonical S (>= L).
       const sNotCanonical = sig.length === 64 && scalarOf(sig) >= L;
-      const expected = sNotCanonical ? "reject" : { valid: "accept", invalid: "reject", acceptable: "either" }[t.result];
+      const expected = sNotCanonical
+        ? "reject"
+        : { valid: "accept", invalid: "reject", acceptable: "either" }[t.result];
       if (expected === undefined) {
         return { ...base, expected: "reject", unsupported: `unknown result ${t.result}` };
       }

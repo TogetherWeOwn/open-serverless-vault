@@ -5,8 +5,31 @@ import { admitConfigSection } from "../auth/admin-config-flows";
 import type { AdminSite } from "../auth/admin-flows";
 import { adminHeaders } from "../auth/admin-guard";
 import type { Env } from "../env";
-import { readAdminSection, resetAdminSection, saveAdminSection } from "../services/admin-config";
+import {
+  type AdminConfigResolver,
+  readAdminSection,
+  resetAdminSection,
+  saveAdminSection,
+} from "../services/admin-config";
+import {
+  ConfigError,
+  clearConfigCache,
+  FEATURE_FLAG_ALLOW_LIST,
+  FORCED_FEATURE_FLAG,
+  resolveConfigCandidate,
+  VAR_NAMES,
+} from "../services/config";
 import type { GuardedEnv } from "./router";
+
+export const ADMIN_CONFIG_RESOLVER: AdminConfigResolver = Object.freeze({
+  variableNames: VAR_NAMES,
+  allowedFlags: FEATURE_FLAG_ALLOW_LIST,
+  forcedFlag: FORCED_FEATURE_FLAG,
+  resolveCandidate: (env: Env, overrides: ReadonlyMap<string, string>) =>
+    resolveConfigCandidate(env, overrides, true),
+  isConfigError: (error: unknown) => error instanceof ConfigError,
+  invalidateCache: clearConfigCache,
+});
 
 export function adminConfigHandlers(
   site: (env: Env) => AdminSite | null,
@@ -19,8 +42,9 @@ export function adminConfigHandlers(
       const { context, section, input } = admitted;
       const result =
         mode === "read"
-          ? await readAdminSection(c.env, section, context.nowUs)
+          ? await readAdminSection(ADMIN_CONFIG_RESOLVER, c.env, section, context.nowUs)
           : await (mode === "save" ? saveAdminSection : resetAdminSection)(
+              ADMIN_CONFIG_RESOLVER,
               c.env,
               context,
               section,

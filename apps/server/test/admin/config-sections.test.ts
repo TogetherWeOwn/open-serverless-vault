@@ -9,14 +9,15 @@ import { readAdminAuditRows } from "../../src/db/admin-audit";
 import { readAdminConfigState } from "../../src/db/admin-config";
 import type { AdminWriteContext } from "../../src/db/admin-foundation-types";
 import type { Env } from "../../src/env";
+import { ADMIN_CONFIG_RESOLVER } from "../../src/http/admin-config-routes";
 import { clearFallbackLimits } from "../../src/http/admission";
 import worker from "../../src/index";
 import {
   type AdminConfigResult,
   type AdminSection,
-  readAdminSection,
-  resetAdminSection,
-  saveAdminSection,
+  readAdminSection as readSection,
+  resetAdminSection as resetSection,
+  saveAdminSection as saveSection,
 } from "../../src/services/admin-config";
 import {
   clearConfigCache,
@@ -28,6 +29,10 @@ import {
   validateConfig,
 } from "../../src/services/config";
 import { applyMigrations, emptyDatabase, getTestDb, MIGRATION_FILES } from "../migrations/harness";
+
+const readAdminSection = readSection.bind(null, ADMIN_CONFIG_RESOLVER);
+const saveAdminSection = saveSection.bind(null, ADMIN_CONFIG_RESOLVER);
+const resetAdminSection = resetSection.bind(null, ADMIN_CONFIG_RESOLVER);
 
 const ORIGIN = "https://vault.example";
 const FLAGS = "EXPERIMENTAL_CLIENT_FEATURE_FLAGS";
@@ -124,6 +129,21 @@ beforeEach(async () => {
 });
 
 describe("typed settings sources and save/reset", () => {
+  it("composes the real strict resolver and metadata without copying registry values", () => {
+    expect(ADMIN_CONFIG_RESOLVER.variableNames).toBe(VAR_NAMES);
+    expect(ADMIN_CONFIG_RESOLVER.allowedFlags).toBe(FEATURE_FLAG_ALLOW_LIST);
+    expect(ADMIN_CONFIG_RESOLVER.forcedFlag).toBe(FORCED_FEATURE_FLAG);
+    expect(ADMIN_CONFIG_RESOLVER.invalidateCache).toBe(clearConfigCache);
+    expect(Object.isFrozen(ADMIN_CONFIG_RESOLVER)).toBe(true);
+    expect(() =>
+      ADMIN_CONFIG_RESOLVER.resolveCandidate(
+        { ...e, EXPERIMENTAL_CLIENT_FEATURE_FLAGS: "unknown-flag" },
+        new Map(),
+      ),
+    ).toThrow();
+    expect(ADMIN_CONFIG_RESOLVER.isConfigError(new Error("synthetic-store-error"))).toBe(false);
+  });
+
   it.each(["", "/vault"])(
     "serves the admitted API at %s with committed receipts",
     async (prefix) => {

@@ -25,17 +25,22 @@ import {
   storedValue,
 } from "../db/admin-foundation-types";
 import type { Env } from "../env";
-import {
-  ConfigError,
-  clearConfigCache,
-  FEATURE_FLAG_ALLOW_LIST,
-  FORCED_FEATURE_FLAG,
-  resolveConfigCandidate,
-  type ServerConfig,
-  VAR_NAMES,
-} from "./config";
+import type { resolveConfigCandidate, ServerConfig, VAR_NAMES } from "./config";
 
 export type { AdminWriteContext } from "../db/admin-foundation-types";
+
+/** HTTP composes the config-owned parser and cache without a cross-service edge. */
+export interface AdminConfigResolver {
+  readonly variableNames: typeof VAR_NAMES;
+  readonly allowedFlags: readonly string[];
+  readonly forcedFlag: string;
+  readonly resolveCandidate: (
+    env: Env,
+    overrides: ReadonlyMap<string, string>,
+  ) => ReturnType<typeof resolveConfigCandidate>;
+  readonly isConfigError: (error: unknown) => boolean;
+  readonly invalidateCache: () => void;
+}
 
 type SettingProjection = {
   [K in SettingKey]: {
@@ -109,12 +114,13 @@ function decodeRevision(token: unknown): Revision | null {
 }
 
 /** Only the six public startup variables enter this public concurrency token. */
-async function deploymentDigest(env: Env): Promise<string> {
-  const tuples = VAR_NAMES.map((name) => {
+async function deploymentDigest(resolver: AdminConfigResolver, env: Env): Promise<string | null> {
+  const tuples = [];
+  for (const name of resolver.variableNames) {
     const raw = env[name];
-    if (raw !== undefined && typeof raw !== "string") throw new ConfigError("invalid_deployment");
-    return [name, raw !== undefined, raw ?? null];
-  });
+    if (raw !== undefined && typeof raw !== "string") return null;
+    tuples.push([name, raw !== undefined, raw ?? null]);
+  }
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(JSON.stringify(tuples)),
@@ -128,15 +134,16 @@ function typedValue<K extends SettingKey>(config: ServerConfig, key: K): Initial
   ) as InitialSettings[K];
 }
 function project(
+  resolver: AdminConfigResolver,
   env: Env,
   section: SectionId,
   state: AdminConfigState,
   deployDigest: string,
 ): AdminSection {
-  const resolved = resolveConfigCandidate(env, state.overrides);
+  const resolved = resolver.resolveCandidate(env, state.overrides);
   // Parse saved public values through the same resolver, even when shadowed.
   // Unowned legacy rows are neither exposed nor interpreted as editable settings.
-  const saved = resolveConfigCandidate(
+  const saved = resolver.resolveCandidate(
     { DOMAIN: resolved.config.domain } as Env,
     new Map([...state.overrides].filter(([key]) => isSettingKey(key))),
   ).config;
@@ -146,7 +153,7 @@ function project(
       ? null
       : key === "SIGNUPS_ALLOWED"
         ? saved.signupsAllowed
-        : saved.featureFlags.filter((flag) => flag !== FORCED_FEATURE_FLAG);
+        : saved.featureFlags.filter((flag) => flag !== resolver.forcedFlag);
     return {
       key,
       source: resolved.sources[key],
@@ -163,6 +170,7 @@ function project(
 }
 
 export async function readAdminSection(
+  resolver: AdminConfigResolver,
   env: Env,
   section: string,
   nowUs: number,
@@ -171,9 +179,11 @@ export async function readAdminSection(
   if (!isTimeUs(nowUs)) return failure(503, "store_unavailable");
   try {
     const state = await readAdminConfigState(env);
+    const digest = await deploymentDigest(resolver, env);
+    if (digest === null) return failure(503, "store_unavailable");
     return {
       ok: true,
-      value: project(env, section as SectionId, state, await deploymentDigest(env)),
+      value: project(resolver, env, section as SectionId, state, digest),
     };
   } catch {
     return failure(503, "store_unavailable");
@@ -181,7 +191,7 @@ export async function readAdminSection(
 }
 
 type ValidatedEdits = { ok: true; edits: SettingEdit[] } | { ok: false; result: AdminConfigResult };
-function validateEdits(section: string, raw: unknown): ValidatedEdits {
+function validateEdits(resolver: AdminConfigResolver, section: string, raw: unknown): ValidatedEdits {
   if (!Array.isArray(raw) || raw.length === 0)
     return { ok: false, result: failure(400, "bad_request") };
   if (raw.length > 32) return { ok: false, result: failure(413, "operation_limit") };
@@ -206,12 +216,10 @@ function validateEdits(section: string, raw: unknown): ValidatedEdits {
       edits.push({ key: edit.key, op: "set", value: edit.value });
     } else {
       if (!Array.isArray(edit.value)) return { ok: false, result: failure(422, "invalid_value") };
-      if (edit.value.length > FEATURE_FLAG_ALLOW_LIST.length)
+      if (edit.value.length > resolver.allowedFlags.length)
         return { ok: false, result: failure(413, "operation_limit") };
       if (
-        edit.value.some(
-          (flag) => typeof flag !== "string" || !FEATURE_FLAG_ALLOW_LIST.includes(flag),
-        ) ||
+        edit.value.some((flag) => typeof flag !== "string" || !resolver.allowedFlags.includes(flag)) ||
         new Set(edit.value).size !== edit.value.length
       )
         return { ok: false, result: failure(422, "invalid_value") };
@@ -222,23 +230,26 @@ function validateEdits(section: string, raw: unknown): ValidatedEdits {
 }
 
 export async function saveAdminSection(
+  resolver: AdminConfigResolver,
   env: Env,
   context: AdminWriteContext,
   section: string,
   input: unknown,
 ): Promise<AdminConfigResult> {
-  return writeSection(env, context, section, input, "save");
+  return writeSection(resolver, env, context, section, input, "save");
 }
 export async function resetAdminSection(
+  resolver: AdminConfigResolver,
   env: Env,
   context: AdminWriteContext,
   section: string,
   input: unknown,
 ): Promise<AdminConfigResult> {
-  return writeSection(env, context, section, input, "reset");
+  return writeSection(resolver, env, context, section, input, "reset");
 }
 
 async function writeSection(
+  resolver: AdminConfigResolver,
   env: Env,
   context: AdminWriteContext,
   section: string,
@@ -256,14 +267,15 @@ async function writeSection(
   if (!expected) return failure(400, "bad_request");
   let edits: SettingEdit[] = [];
   if (mode === "save") {
-    const validated = validateEdits(section, input.edits);
+    const validated = validateEdits(resolver, section, input.edits);
     if (!validated.ok) return validated.result;
     edits = validated.edits;
   }
   try {
     const state = await readAdminConfigState(env);
-    const digest = await deploymentDigest(env);
-    const before = project(env, section as SectionId, state, digest);
+    const digest = await deploymentDigest(resolver, env);
+    if (digest === null) return failure(422, "invalid_value");
+    const before = project(resolver, env, section as SectionId, state, digest);
     if (expected.storedRevision !== state.storedRevision || expected.deployDigest !== digest)
       return { ok: false, status: 409, body: { error: "revision_conflict", ...before } };
     // An ordinary remove is a policy change too. Neither client assertions nor
@@ -281,7 +293,7 @@ async function writeSection(
     }
     let after: AdminSection;
     try {
-      after = project(env, section as SectionId, { ...state, overrides }, digest);
+      after = project(resolver, env, section as SectionId, { ...state, overrides }, digest);
     } catch {
       return failure(422, "invalid_value");
     }
@@ -319,22 +331,22 @@ async function writeSection(
           status: 409,
           body: {
             error: "revision_conflict",
-            ...project(env, section as SectionId, result.state, digest),
+            ...project(resolver, env, section as SectionId, result.state, digest),
           },
         };
       return failure(503, "store_unavailable");
     }
-    if (result.auditCount > 0) clearConfigCache();
+    if (result.auditCount > 0) resolver.invalidateCache();
     return {
       ok: true,
       value: {
-        ...project(env, section as SectionId, result.state, digest),
+        ...project(resolver, env, section as SectionId, result.state, digest),
         operationId: result.operationId,
         auditCount: result.auditCount,
       },
     };
   } catch (error) {
-    return error instanceof ConfigError
+    return resolver.isConfigError(error)
       ? failure(422, "invalid_value")
       : failure(503, "store_unavailable");
   }

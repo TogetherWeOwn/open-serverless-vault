@@ -15,7 +15,9 @@ const [directory] = process.argv.slice(2);
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 const inventory = readJson(join(directory, "artifact-inventory.json"));
 const key = createPublicKey({ key: NPM_KEY, format: "der", type: "spki" });
-assert.equal(`SHA256:${createHash("sha256").update(NPM_KEY).digest("base64").replace(/=+$/, "")}`, NPM_KEY_ID);
+// npm's keyid is an external identifier, not a SHA-256 fingerprint of SPKI DER.
+// Pin the actual DER bytes separately; never invent a keyid derivation algorithm.
+assert.equal(createHash("sha256").update(NPM_KEY).digest("base64").replace(/=+$/, ""), "+xkKRiEjRDUAy822UZYj5xeenzjYStTpNity0raLYsE");
 const ledger = inventory.map((artifact, i) => {
   const metadata = readJson(join(directory, `package-${i}`, "metadata.json"));
   const signatures = metadata.dist.signatures.filter((s) => s.keyid === NPM_KEY_ID);

@@ -13,12 +13,13 @@ const EXPECTATIONS = new Set(["success", "no match", "HMAC failure", "header fai
 export function parseVector(raw) {
   const separator = raw.indexOf(Buffer.from("\n\n"));
   if (separator < 0) throw new Error("corpus: missing metadata separator");
-  const meta = {};
+  const meta = Object.create(null);
   for (const line of raw.subarray(0, separator).toString("utf8").split("\n")) {
     const at = line.indexOf(": ");
     if (at < 0) throw new Error("corpus: invalid metadata line");
     const key = line.slice(0, at);
-    (meta[key] ??= []).push(line.slice(at + 2));
+    meta[key] ??= [];
+    meta[key].push(line.slice(at + 2));
   }
   if (!EXPECTATIONS.has(meta.expect?.[0]) || meta.expect.length !== 1) throw new Error("corpus: invalid expectation");
   const unknown = Object.keys(meta).filter((k) => !KEYS.has(k));
@@ -42,11 +43,24 @@ export function sourceStream(body, chunkSize) {
 const errorClass = (expected) => ["header failure", "no match"].includes(expected) ? "header-or-recipient-rejection" : expected;
 
 export function evaluate(expected, mode, observation) {
+  if (!["buffer", "stream", "bytewise"].includes(mode)) throw new TypeError("unknown tooling mode");
   const success = observation.actual === "success";
   const outcomeMatches = expected === "success" ? success : !success;
-  const classMatches = mode === "buffer" || errorClass(expected) === errorClass(observation.actual);
+  const classMatches = errorClass(expected) === errorClass(observation.actual);
   const hashMatches = observation.expectedReleasedSha256 == null || observation.releasedSha256 === observation.expectedReleasedSha256;
   return outcomeMatches && classMatches && hashMatches ? "PASS" : "FAIL";
+}
+
+// Reviewed rejection messages in the exact published age artifact and noble/ciphers.
+// Programming errors and new/unreviewed error shapes must reach the ERROR receipt path.
+function rejectionClass(error, phase) {
+  if (error?.constructor !== Error) throw error;
+  const message = error.message;
+  if (phase === "armor" && ["invalid header", "invalid footer", "invalid line length", "invalid base64"].includes(message)) return "armor failure";
+  if (message === "invalid header HMAC") return "HMAC failure";
+  if (["invalid tag", "final chunk is empty", "ciphertext is too small", "ciphertext size is invalid", "stream ended before reading 16 bytes"].includes(message) || message.startsWith('"ciphertext" expected length bigger than tagLength=')) return "payload failure";
+  if (["invalid stanza", "invalid header", "invalid non-ASCII byte in header", "no identity matched any of the file's recipients", "invalid X25519 stanza", "invalid mlkem768x25519 stanza", "invalid scrypt stanza", "scrypt recipient is not the only one in the header", "scrypt work factor is too high"].includes(message) || message.startsWith("invalid version ")) return "header-or-recipient-rejection";
+  throw error;
 }
 
 export async function executeVector(path, mode, api) {
@@ -65,6 +79,12 @@ export async function executeVector(path, mode, api) {
   row.inputBytes = body.length;
   if (mode === "buffer" && body.length > MAX_BUFFER) return { ...row, status: "SKIP", reason: `buffer input exceeds ${MAX_BUFFER}-byte tooling bound; streaming tested separately` };
   if (mode === "bytewise" && body.length > 1024) return { ...row, status: "SKIP", reason: "one-byte slow path exceeds explicit 1024-byte bound; normal streaming tested separately" };
+  if (typeof api.Decrypter !== "function") throw new TypeError("missing Decrypter API");
+  const d = new api.Decrypter();
+  if (typeof d.decrypt !== "function") throw new TypeError("missing decrypt API");
+  for (const identity of meta.identity ?? []) d.addIdentity(identity);
+  for (const passphrase of meta.passphrase ?? []) d.addPassphrase(passphrase);
+  if (meta.armored?.[0] === "yes" && typeof api.armor?.decode !== "function") throw new TypeError("missing armor API");
   const hash = createHash("sha256");
   let releasedBytes = 0;
   let phase = "armor";
@@ -73,9 +93,6 @@ export async function executeVector(path, mode, api) {
   try {
     if (meta.armored?.[0] === "yes") body = Buffer.from(api.armor.decode(body.toString("utf8")));
     phase = "header";
-    const d = new api.Decrypter();
-    for (const identity of meta.identity ?? []) d.addIdentity(identity);
-    for (const passphrase of meta.passphrase ?? []) d.addPassphrase(passphrase);
     if (mode === "buffer") {
       const plaintext = await d.decrypt(body);
       releasedBytes += plaintext.length;
@@ -97,7 +114,7 @@ export async function executeVector(path, mode, api) {
     }
   } catch (e) {
     error = { name: e.name, message: e.message, phase };
-    actual = phase === "armor" ? "armor failure" : phase === "payload" ? "payload failure" : e.message === "invalid header HMAC" ? "HMAC failure" : "header-or-recipient-rejection";
+    actual = rejectionClass(e, phase);
     // Buffered decrypt has no partial plaintext return: a rejected promise releases zero.
   }
   const releasedSha256 = hash.digest("hex");

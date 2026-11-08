@@ -25,12 +25,37 @@ test("failure class and released plaintext mismatches never pass", () => {
   assert.equal(evaluate("success", "stream", base), "FAIL");
   assert.equal(evaluate("header failure", "stream", { actual: "header-or-recipient-rejection" }), "PASS");
   assert.equal(evaluate("header failure", "stream", { actual: "HMAC failure" }), "FAIL");
+  assert.equal(evaluate("armor failure", "buffer", { actual: "HMAC failure" }), "FAIL");
+  assert.equal(evaluate("payload failure", "buffer", { actual: "header-or-recipient-rejection" }), "FAIL");
 });
 
 test("stream source is lazy and respects the requested chunk size", async () => {
   const reader = sourceStream(Buffer.from("abc"), 1).getReader();
   for (const character of "abc") assert.equal(Buffer.from((await reader.read()).value).toString(), character);
   assert.equal((await reader.read()).done, true);
+});
+
+test("harness, API and stream-reader faults never become passing rejection receipts", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "qualification-fault-"));
+  try {
+    const path = join(directory, "vector");
+    writeFileSync(path, "expect: header failure\n\nsynthetic");
+    await assert.rejects(executeVector(path, "stream", {}), /Decrypter/);
+    class MissingMethod {}
+    await assert.rejects(executeVector(path, "stream", { Decrypter: MissingMethod }), /decrypt/);
+    class BrokenReader {
+      async decrypt() {
+        return new ReadableStream({ pull() { throw new TypeError("synthetic reader API fault"); } });
+      }
+    }
+    await assert.rejects(executeVector(path, "stream", { Decrypter: BrokenReader }), /reader API fault/);
+    class UnknownError {
+      async decrypt() { throw new Error("synthetic unreviewed runtime fault"); }
+    }
+    await assert.rejects(executeVector(path, "buffer", { Decrypter: UnknownError }), /unreviewed runtime fault/);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
 });
 
 test("stream ledger observes plaintext released before an eventual rejection", async () => {
@@ -46,7 +71,7 @@ test("stream ledger observes plaintext released before an eventual rejection", a
             if (!emitted) {
               emitted = true;
               controller.enqueue(Buffer.from("prefix"));
-            } else controller.error(new Error("synthetic authentication failure"));
+            } else controller.error(new Error("invalid tag"));
           },
         });
       }

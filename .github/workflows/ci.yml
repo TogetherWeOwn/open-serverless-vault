@@ -32,6 +32,18 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm lint
+      - name: Capture formatting suggestions without changing the failed verdict
+        if: failure()
+        run: |
+          pnpm exec biome check --write tools/qualification scripts/check-supply-chain.mjs scripts/test/checks.test.mjs || true
+          git diff --binary > "$RUNNER_TEMP/lint-fixes.patch"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: lint-formatting-suggestions
+          path: ${{ runner.temp }}/lint-fixes.patch
+          if-no-files-found: error
+          retention-days: 7
 
   typecheck:
     runs-on: ubuntu-latest
@@ -248,7 +260,7 @@ jobs:
           tar -xzf "$download/gitleaks.tgz" --no-same-owner -C "$bin" gitleaks
           printf 'GITLEAKS_BIN=%s/gitleaks\n' "$bin" >> "$GITHUB_ENV"
       - name: gitleaks (git history)
-        run: '"$GITLEAKS_BIN" git --redact --no-banner --log-opts=HEAD .'
+        run: '"$GITLEAKS_BIN" git --redact --verbose --no-banner --log-opts=HEAD .'
       # Built-bundle scan lands with the deploy dry-run that produces bundles.
 
   sbom:

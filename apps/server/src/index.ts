@@ -53,6 +53,12 @@ function routeTarget(request: Request, env: Env): Response | Request {
     domain = parseDomainVar(env.DOMAIN);
   } catch (err) {
     if (!(err instanceof ConfigError)) throw err;
+    try {
+      // DOMAIN validation messages are fixed strings; never log the request or raw config.
+      console.error(`request failed: ${err.name}: ${err.message}`);
+    } catch {
+      // Logging must not prevent the fail-closed response.
+    }
     return new Response(JSON.stringify({ error: "internal" }), {
       status: 500,
       headers: { "content-type": "application/json", "cache-control": "no-store" },

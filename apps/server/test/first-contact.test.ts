@@ -291,11 +291,42 @@ describe("GET /api/config (OSV-CONFIG-001, OSV-CONFIG-002, OSV-CONFIG-008)", () 
     });
   });
 
-  it("fails closed on an invalid DOMAIN (OSV-CONFIG-005)", async () => {
-    const res = await edgeFetch(`${ORIGIN}/api/config`, undefined, await resetAuthDb(), {
-      DOMAIN: "ftp://vault.example.test",
-    });
-    expect(res.status).toBe(500);
+  it.each([
+    [undefined, "unset; configure an absolute http(s) origin"],
+    ["not-a-url-secret-marker", "not a parseable absolute URL"],
+    ["ftp://vault.example.test", "scheme must be http or https"],
+    ["https://user:domain-secret-marker@vault.example.test", "must not carry credentials"],
+    ["https://vault.example.test/?domain-secret-marker", "must not carry a query or fragment"],
+    [
+      "https://vault.example.test/a/domain-secret-marker",
+      "path prefix must be a single segment without a trailing slash",
+    ],
+  ])("logs only the cause for invalid DOMAIN %s (OSV-CONFIG-005)", async (domain, reason) => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await edgeFetch(
+        `${ORIGIN}/api/config?request-secret-marker`,
+        {
+          method: "POST",
+          headers: {
+            authorization: "Bearer header-secret-marker",
+            cookie: "session=cookie-secret-marker",
+          },
+          body: "body-secret-marker",
+        },
+        undefined,
+        { DOMAIN: domain },
+      );
+      expect(res.status).toBe(500);
+      expect(await res.text()).toBe('{"error":"internal"}');
+      expect([...res.headers.entries()]).toEqual([
+        ["cache-control", "no-store"],
+        ["content-type", "application/json"],
+      ]);
+      expect(errSpy.mock.calls).toEqual([[`request failed: ConfigError: invalid DOMAIN: ${reason}`]]);
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it("serves a trailing slash like the route (OSV-CONFIG-001)", async () => {
@@ -655,6 +686,37 @@ describe("edge rewrite (OSV-CONFIG-004)", () => {
 });
 
 describe("error handler diagnostics", () => {
+  it("keeps the edge 500 shape when logging throws (OSV-CONFIG-005)", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {
+      throw new Error("logger unavailable");
+    });
+    try {
+      const res = await edgeFetch(`${ORIGIN}/api/config`, undefined, undefined, { DOMAIN: "" });
+      expect(res.status).toBe(500);
+      expect(await res.text()).toBe('{"error":"internal"}');
+      expect([...res.headers.entries()]).toEqual([
+        ["cache-control", "no-store"],
+        ["content-type", "application/json"],
+      ]);
+      expect(errSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("does not log a config failure for a valid DOMAIN (OSV-CONFIG-004)", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await edgeFetch(`${ORIGIN}/outside`, undefined, undefined, {
+        DOMAIN: `${ORIGIN}/vw`,
+      });
+      expect(res.status).toBe(404);
+      expect(errSpy).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
   it("keeps the 500 internal shape and logs a secret-free summary", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {

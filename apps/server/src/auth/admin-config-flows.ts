@@ -36,7 +36,13 @@ async function readBody(request: Request): Promise<{ value: unknown } | { status
       bytes.set(chunk, offset);
       offset += chunk.byteLength;
     }
-    return { value: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) };
+    // Workers does not expose fatal decoding. Reject any replacement/normalization
+    // by requiring the decoded text to round-trip to the exact request bytes.
+    const text = new TextDecoder().decode(bytes);
+    const encoded = new TextEncoder().encode(text);
+    if (encoded.length !== bytes.length || encoded.some((byte, index) => byte !== bytes[index]))
+      return { status: 400 };
+    return { value: JSON.parse(text) };
   } catch {
     return { status: 400 };
   } finally {

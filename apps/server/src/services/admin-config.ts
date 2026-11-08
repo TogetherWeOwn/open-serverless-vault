@@ -210,7 +210,7 @@ function validateEdits(section: string, raw: unknown): ValidatedEdits {
         return { ok: false, result: failure(413, "operation_limit") };
       if (
         edit.value.some(
-          (flag) => typeof flag !== "string" || flag === "" || flag !== flag.trim(),
+          (flag) => typeof flag !== "string" || !FEATURE_FLAG_ALLOW_LIST.includes(flag),
         ) ||
         new Set(edit.value).size !== edit.value.length
       )

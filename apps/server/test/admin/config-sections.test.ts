@@ -280,7 +280,8 @@ describe("typed settings sources and save/reset", () => {
     "projects boolean presence without truthiness for %s",
     async (deploy) => {
       await put("SIGNUPS_ALLOWED", "true");
-      const env = { ...e, SIGNUPS_ALLOWED: deploy };
+      const env: Env = { ...e };
+      if (deploy !== undefined) env.SIGNUPS_ALLOWED = deploy;
       const before = await section(JOIN, env);
       expect(before.settings[0]).toMatchObject({
         source: deploy === undefined ? "admin" : "deploy",
@@ -387,6 +388,10 @@ describe("closed inputs and safe errors", () => {
     [FLAG, FLAG],
     [1],
     [" ssh-agent-v2 "],
+    ["ssh-agent-v2,enable-basic-auth-response"],
+    [","],
+    ["ssh-agent-v2,ssh-agent-v2"],
+    [FLAG, `${FLAG},`],
   ])("rejects non-typed/unknown flags %#", async (flags) => {
     const before = await section();
     expect(
@@ -506,6 +511,17 @@ describe("closed inputs and safe errors", () => {
       },
     });
     expect((await call("PUT", FLAGS_SECTION, undefined, { raw: invalidUtf8 })).status).toBe(400);
+    const invalidStringBytes = new TextEncoder().encode(JSON.stringify(setFlags(before.revision)));
+    const flagOffset = new TextDecoder().decode(invalidStringBytes).indexOf(FLAG);
+    expect(flagOffset).toBeGreaterThan(0);
+    invalidStringBytes[flagOffset] = 0xff;
+    const invalidString = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(invalidStringBytes);
+        controller.close();
+      },
+    });
+    expect((await call("PUT", FLAGS_SECTION, undefined, { raw: invalidString })).status).toBe(400);
     expect(
       (
         await call(

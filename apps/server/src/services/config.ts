@@ -2,9 +2,9 @@
 /**
  * Startup configuration for the client first-contact routes (R2 §F).
  *
- * Precedence is defaults < Worker vars < `config_overrides` rows: an absent
- * var falls back to the code default, a `config_overrides` row wins over the
- * var of the same name. `DOMAIN` has no default — unset or invalid fails
+ * Precedence is defaults < `config_overrides` rows < Worker vars: an absent
+ * var falls back to a stored override, then the code default. Only `undefined`
+ * means an absent source. `DOMAIN` has no default — unset or invalid fails
  * closed, never a guessed origin. Strict parsing everywhere: unknown values
  * are rejected, never coerced.
  *
@@ -150,7 +150,7 @@ export function filterFeatureFlags(flags: readonly string[]): {
   return { kept, unknown };
 }
 
-/** Effective raw strings: defaults < Worker vars < `config_overrides` rows. */
+/** Effective raw strings: defaults < `config_overrides` rows < Worker vars. */
 function effectiveVars(env: Env, overrides: ReadonlyMap<string, string>): Record<VarName, unknown> {
   const vars: Record<VarName, unknown> = {
     DOMAIN: undefined,
@@ -162,9 +162,7 @@ function effectiveVars(env: Env, overrides: ReadonlyMap<string, string>): Record
   };
   for (const name of VAR_NAMES) {
     const fromEnv = env[name];
-    if (fromEnv !== undefined) vars[name] = fromEnv;
-    const over = overrides.get(name);
-    if (over !== undefined) vars[name] = over;
+    vars[name] = fromEnv !== undefined ? fromEnv : overrides.get(name);
   }
   return vars;
 }
@@ -183,7 +181,7 @@ export function clearConfigCache(): void {
 
 /**
  * Load, merge and validate the startup config: reads `config_overrides`,
- * then merges defaults < Worker vars < overrides and validates. Throws
+ * then merges defaults < overrides < Worker vars and validates. Throws
  * `ConfigError` on any invalid value. Unknown *keys* are ignored; unknown
  * *flags* warn here and throw in `validateConfig`. Throws when `DB` is
  * missing: overrides are unreadable, so no config.

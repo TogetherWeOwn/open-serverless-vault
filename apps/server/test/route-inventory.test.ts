@@ -183,16 +183,16 @@ const configProfiles = [
   { name: "defaults, no admin secrets", vars: {}, overrides: {}, enabled: false },
   { name: "Worker vars enabled", vars: enabledVars, overrides: {}, enabled: true },
   {
-    name: "D1 disables Worker vars",
+    name: "Worker vars stay enabled over D1",
     vars: enabledVars,
     overrides: disabledVars,
-    enabled: false,
+    enabled: true,
   },
   {
-    name: "D1 enables Worker vars",
+    name: "Worker vars stay disabled over D1",
     vars: disabledVars,
     overrides: enabledVars,
-    enabled: true,
+    enabled: false,
   },
 ];
 

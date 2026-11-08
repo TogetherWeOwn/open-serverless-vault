@@ -197,7 +197,9 @@ export async function verifyAccessAssertion(input: {
       if (parts.length !== 3) return { ok: false, reason: "assertion_rejected" };
       // parseJwt deliberately has a nonfatal decoder; Access requires fatal UTF-8 first.
       for (const segment of parts.slice(0, 2)) {
-        new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(base64urlDecode(segment));
+        new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(
+          base64urlDecode(segment),
+        );
       }
       const parsed = parseJwt(token);
       const { header, payload } = parsed;

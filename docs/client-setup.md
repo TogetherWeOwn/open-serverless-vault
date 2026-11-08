@@ -12,11 +12,11 @@ with measured instructions and evidence; do not create a second manual.
 
 ## What exists, and what does not
 
-| State | What it means here |
-| --- | --- |
-| Landed foundation | First-contact configuration routes, a placeholder web shell, first-run admin bootstrap, personal-vault schema and policy/EncString validation scaffolding. These do not implement a usable account or vault. |
+| State                      | What it means here                                                                                                                                                                                                      |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Landed foundation          | First-contact configuration routes, a placeholder web shell, first-run admin bootstrap, personal-vault schema and policy/EncString validation scaffolding. These do not implement a usable account or vault.            |
 | Specified, not implemented | Registration and its controls, password grants, token lifecycle, devices, personal items/folders and sync, and our own usable web vault. Configuration paths below describe official clients, not successful OSV login. |
-| Future tested instructions | Register → login → decrypt → cross-client sync, session revocation, admin open/close and domain restrictions, and web-vault workflows need exact-version lab/evaluation evidence before they can be called working. |
+| Future tested instructions | Register → login → decrypt → cross-client sync, session revocation, admin open/close and domain restrictions, and web-vault workflows need exact-version lab/evaluation evidence before they can be called working.     |
 
 **The KDF/M1 exit remains blocked.** The required server-verifier PBKDF2-HMAC-SHA256
 work factor is **600,000 iterations**. The deployed-runtime verification attempt rejected
@@ -60,11 +60,11 @@ source is Bitwarden Help's [Access your self-hosted server](https://bitwarden.co
 The research pins were Chrome extension **2026.10.1**, Linux desktop **2026.10.2** and CLI
 **2026.10.1**. They identify the source context, not a supported-version promise.
 
-| Family | Where to put the base URL | Offline preparation / future lab boundary |
-| --- | --- | --- |
-| CHR — official Chrome extension | Login screen → **Logging in on** → **Self-hosted** → **Server URL** → Save. | Write down the field and intended URL. Saving it in a running client can initiate first contact; successful save/config resolution is not login. |
-| LNX — official Linux desktop | Login screen → **Accessing** → **Self-hosted** → **Server URL** → Save. | Write down the field and intended URL. The source contract permits a different server for each account; do not alter an existing personal account. |
-| CLI — official `bw` | The accepted sequence is `bw logout`, then `bw config server <base-url>`. | Record the command for a disposable lab profile only. `bw logout` signs out the current profile; do not execute this sequence on a real profile as a preparation check. |
+| Family                          | Where to put the base URL                                                   | Offline preparation / future lab boundary                                                                                                                               |
+| ------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CHR — official Chrome extension | Login screen → **Logging in on** → **Self-hosted** → **Server URL** → Save. | Write down the field and intended URL. Saving it in a running client can initiate first contact; successful save/config resolution is not login.                        |
+| LNX — official Linux desktop    | Login screen → **Accessing** → **Self-hosted** → **Server URL** → Save.     | Write down the field and intended URL. The source contract permits a different server for each account; do not alter an existing personal account.                      |
+| CLI — official `bw`             | The accepted sequence is `bw logout`, then `bw config server <base-url>`.   | Record the command for a disposable lab profile only. `bw logout` signs out the current profile; do not execute this sequence on a real profile as a preparation check. |
 
 For example, the CLI configuration line to record, **not run now**, is:
 
@@ -182,13 +182,13 @@ These are explicit unresolved facts, not permission to invent controls or hold u
 independent source documentation. Product owns resolving the contract questions with
 the existing lab, engineering and security reviewers.
 
-| Question | Required resolution before the affected instructions can be published |
-| --- | --- |
+| Question                                                                                                            | Required resolution before the affected instructions can be published                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | What exact admin control/key implements the registration-domain allow-list, and what constitutes a matching domain? | Cite the accepted matching contract and landed control; test open/allowed/disallowed/closed registration with synthetic addresses. Do not repurpose `DOMAIN`. |
-| What is the approved disposable CLI profile procedure for the pinned lab client? | Supply the reviewed isolation command/procedure and evidence that no personal session is touched; until then the CLI lines above are records only. |
-| What are the final web entry routes and current CHR/LNX labels? | Reconcile against the implemented web client, accepted UX evaluation and pinned official-client lab; do not infer paths from the placeholder. |
-| How should the older ADR's hint wording be reconciled with the personal-vault contract's no-HTTP-hint rule? | Product and Security record the authoritative user-facing behaviour before any hint/recovery how-to is added. |
-| Does user-key rotation regenerate item keys or only re-wrap them? | Record the rotation lab result and review; retain the weaker-case wording above until then. |
+| What is the approved disposable CLI profile procedure for the pinned lab client?                                    | Supply the reviewed isolation command/procedure and evidence that no personal session is touched; until then the CLI lines above are records only.            |
+| What are the final web entry routes and current CHR/LNX labels?                                                     | Reconcile against the implemented web client, accepted UX evaluation and pinned official-client lab; do not infer paths from the placeholder.                 |
+| How should the older ADR's hint wording be reconciled with the personal-vault contract's no-HTTP-hint rule?         | Product and Security record the authoritative user-facing behaviour before any hint/recovery how-to is added.                                                 |
+| Does user-key rotation regenerate item keys or only re-wrap them?                                                   | Record the rotation lab result and review; retain the weaker-case wording above until then.                                                                   |
 
 ### Source and reconciliation ledger
 

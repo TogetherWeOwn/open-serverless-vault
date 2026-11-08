@@ -98,18 +98,18 @@ explain what must not be promised.
 
 ## Documentation
 
-| Document                     | What it covers                                                   |
-| ---------------------------- | ---------------------------------------------------------------- |
-| `docs/deploy.md`             | Deploy paths, API token permissions, secrets, rollback           |
-| `docs/troubleshooting.md`    | Every `OSV-Dnnn` code and its fix; restore and rotation runbooks |
-| `docs/local-dev.md`          | Running and testing the server locally                           |
+| Document                                         | What it covers                                                              |
+| ------------------------------------------------ | --------------------------------------------------------------------------- |
+| `docs/deploy.md`                                 | Deploy paths, API token permissions, secrets, rollback                      |
+| `docs/troubleshooting.md`                        | Every `OSV-Dnnn` code and its fix; restore and rotation runbooks            |
+| `docs/local-dev.md`                              | Running and testing the server locally                                      |
 | [Client setup preparation](docs/client-setup.md) | Source-derived client URLs, planned registration controls and honest limits |
-| `docs/adr/`                  | Architecture decision records                                    |
-| `docs/ci.md`                 | The required CI checks                                           |
-| `docs/third-party-assets.md` | Register of third-party assets and their licences                |
-| `parity/MATRIX.md`           | Feature-by-feature compatibility status                          |
-| `CONTRIBUTING.md`            | How to contribute: clean-room rules, DCO sign-off                |
-| `SECURITY.md`                | How to report a vulnerability                                    |
+| `docs/adr/`                                      | Architecture decision records                                               |
+| `docs/ci.md`                                     | The required CI checks                                                      |
+| `docs/third-party-assets.md`                     | Register of third-party assets and their licences                           |
+| `parity/MATRIX.md`                               | Feature-by-feature compatibility status                                     |
+| `CONTRIBUTING.md`                                | How to contribute: clean-room rules, DCO sign-off                           |
+| `SECURITY.md`                                    | How to report a vulnerability                                               |
 
 ## Contributing
 

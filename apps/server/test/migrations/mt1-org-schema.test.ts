@@ -324,6 +324,103 @@ describe("MT-1 org schema: same-org relations", () => {
     expect(await foreignKeyCheck(db)).toEqual([]);
   });
 
+  it("restricts replacement writes at both org ownership endpoints without recursive triggers", async () => {
+    for (const table of ["ciphers", "sends"]) {
+      for (const sql of [
+        "UPDATE OR REPLACE organizations SET id = 'org-b' WHERE id = 'org-a';",
+        "INSERT OR REPLACE INTO organizations (id, name, created_at, updated_at) VALUES ('org-b', 'replacement', 2, 2);",
+        "REPLACE INTO organizations (id, name, created_at, updated_at) VALUES ('org-b', 'replacement', 2, 2);",
+        "UPDATE OR REPLACE organizations SET id = 'org-a' WHERE id = 'org-b';",
+        "INSERT INTO organizations (id, name, created_at, updated_at) VALUES ('org-a', 'replacement', 2, 2) ON CONFLICT(id) DO UPDATE SET id = 'org-b';",
+        "INSERT INTO organizations (id, name, created_at, updated_at) VALUES ('org-b', 'replacement', 2, 2) ON CONFLICT(id) DO UPDATE SET name = excluded.name;",
+        "INSERT OR IGNORE INTO organizations (id, name, created_at, updated_at) VALUES ('org-b', 'replacement', 2, 2);",
+      ]) {
+        const db = await seededDb();
+        expect(await db.prepare("PRAGMA recursive_triggers;").first()).toEqual({
+          recursive_triggers: 0,
+        });
+        await db.exec("DELETE FROM ciphers;");
+        // The rekey source must be empty: ordinary source FKs would mask the gap.
+        for (const parent of ["memberships", "collections", "groups"]) {
+          await db.exec(`DELETE FROM ${parent} WHERE organization_id = 'org-a';`);
+        }
+        if (table === "ciphers") {
+          await db.exec(
+            "INSERT INTO ciphers (id, organization_id, type, name, created_at, updated_at) VALUES ('owned', 'org-b', 1, '2.fixture', 1, 1);",
+          );
+          await db.exec(
+            "INSERT INTO ciphers_collections (organization_id, cipher_id, collection_id) VALUES ('org-b', 'owned', 'collection-b');",
+          );
+        } else {
+          await db.exec(
+            "INSERT INTO sends (id, organization_id, type, name, akey, deletion_at, created_at, updated_at) VALUES ('owned', 'org-b', 0, '2.fixture', '2.fixture', 2, 1, 1);",
+          );
+        }
+        await db.exec(
+          "INSERT INTO collections_users (organization_id, collection_id, membership_id) VALUES ('org-b', 'collection-b', 'member-b');",
+        );
+        const queries = [
+          "SELECT * FROM organizations ORDER BY id;",
+          "SELECT * FROM memberships ORDER BY id;",
+          "SELECT * FROM collections ORDER BY id;",
+          "SELECT * FROM groups ORDER BY id;",
+          "SELECT * FROM collections_users;",
+          "SELECT * FROM ciphers_collections;",
+          `SELECT * FROM ${table} ORDER BY id;`,
+        ];
+        const before = await Promise.all(queries.map((query) => db.prepare(query).all()));
+        const error = await db.exec(sql).then(
+          () => "unexpected success",
+          (cause: unknown) => String(cause),
+        );
+        // Soft assertions report every replacement variant on the unfixed schema.
+        expect.soft(error, `${table}: ${sql}`).toMatch(/still owns/);
+        const after = await Promise.all(queries.map((query) => db.prepare(query).all()));
+        expect
+          .soft(
+            after.map((result) => result.results),
+            `${table}: ${sql}`,
+          )
+          .toEqual(before.map((result) => result.results));
+        expect(await foreignKeyCheck(db)).toEqual([]);
+      }
+    }
+
+    const db = await seededDb();
+    // Hidden SQLite row identities must not provide another replacement target.
+    for (const alias of ["rowid", "_rowid_", "oid"]) {
+      await expect(
+        db.exec(`UPDATE OR REPLACE organizations SET ${alias} = 1 WHERE id = 'org-b';`),
+      ).rejects.toThrow(/no.*column/i);
+      await expect(
+        db.exec(
+          `INSERT OR REPLACE INTO organizations (${alias}, id, name, created_at, updated_at) VALUES (1, 'replacement', 'replacement', 2, 2);`,
+        ),
+      ).rejects.toThrow(/no.*column/i);
+    }
+    // Metadata and same-id updates remain valid while vault rows exist.
+    await db.exec("UPDATE organizations SET name = 'renamed', id = id WHERE id = 'org-b';");
+    expect(await db.prepare("SELECT name FROM organizations WHERE id = 'org-b';").first()).toEqual({
+      name: "renamed",
+    });
+    // Empty organizations retain normal insert, rekey, replacement and deletion.
+    await db.exec(
+      "INSERT INTO organizations (id, name, created_at, updated_at) VALUES ('empty-a', 'A', 1, 1), ('empty-b', 'B', 1, 1);",
+    );
+    await db.exec("UPDATE organizations SET id = 'empty-c' WHERE id = 'empty-a';");
+    await db.exec("UPDATE OR REPLACE organizations SET id = 'empty-b' WHERE id = 'empty-c';");
+    await db.exec(
+      "INSERT OR REPLACE INTO organizations (id, name, created_at, updated_at) VALUES ('empty-b', 'replacement', 2, 2);",
+    );
+    expect(
+      await db.prepare("SELECT name FROM organizations WHERE id = 'empty-b';").first(),
+    ).toEqual({
+      name: "replacement",
+    });
+    await db.exec("DELETE FROM organizations WHERE id = 'empty-b';");
+    expect(await foreignKeyCheck(db)).toEqual([]);
+  });
+
   it("keeps trigger body semicolons intact in the D1 script loader", () => {
     const statements = splitStatements(
       "CREATE TRIGGER t BEFORE INSERT ON x BEGIN SELECT RAISE(ABORT, 'fixture;stop'); END; SELECT 'after';",

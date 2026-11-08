@@ -12,7 +12,7 @@ CREATE TABLE organizations (
   private_key_wrapped TEXT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
-) STRICT;
+) STRICT, WITHOUT ROWID;
 
 CREATE TABLE org_api_keys (
   organization_id TEXT NOT NULL REFERENCES organizations (id) ON DELETE CASCADE,
@@ -172,8 +172,15 @@ WHEN EXISTS (SELECT 1 FROM ciphers WHERE organization_id = OLD.id) OR EXISTS (SE
 BEGIN
   SELECT RAISE(ABORT, 'organization still owns vault rows');
 END;
+-- REPLACE's implicit delete need not fire delete triggers. Check both ids before
+-- rekeying, and reject inserts at an owned id before conflict resolution.
 CREATE TRIGGER organizations_owned_update BEFORE UPDATE OF id ON organizations
-WHEN NEW.id <> OLD.id AND (EXISTS (SELECT 1 FROM ciphers WHERE organization_id = OLD.id) OR EXISTS (SELECT 1 FROM sends WHERE organization_id = OLD.id))
+WHEN NEW.id <> OLD.id AND (EXISTS (SELECT 1 FROM ciphers WHERE organization_id IN (OLD.id, NEW.id)) OR EXISTS (SELECT 1 FROM sends WHERE organization_id IN (OLD.id, NEW.id)))
+BEGIN
+  SELECT RAISE(ABORT, 'organization still owns vault rows');
+END;
+CREATE TRIGGER organizations_owned_insert BEFORE INSERT ON organizations
+WHEN EXISTS (SELECT 1 FROM ciphers WHERE organization_id = NEW.id) OR EXISTS (SELECT 1 FROM sends WHERE organization_id = NEW.id)
 BEGIN
   SELECT RAISE(ABORT, 'organization still owns vault rows');
 END;

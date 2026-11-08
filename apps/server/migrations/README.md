@@ -179,10 +179,19 @@ of the described rows.
 - **Existing owner-column enforcement.** D1's SQLite dialect cannot `ALTER
   TABLE ... ADD CONSTRAINT` onto an existing column (the same test pins the
   syntax rejection). Rebuilding `ciphers`/`sends` would violate this subset's
-  additive-only boundary. Six additive triggers instead check org existence on
-  cipher/Send insert and owner update and RESTRICT org delete/rekey while it
-  owns those rows. Cleanup must explicitly remove/move the vault rows first;
-  no migration rewrites them. This is not a claim that D1 lacks composite FKs.
+  additive-only boundary. Seven additive triggers instead check org existence on
+  cipher/Send insert and owner update and RESTRICT org delete/rekey/replacement
+  while either the source or displaced destination owns those rows. The insert
+  guard runs before conflict resolution, covering `INSERT OR REPLACE`/`REPLACE`
+  without relying on recursive delete triggers (`recursive_triggers=0` in D1).
+  It conservatively rejects any insert targeting a vault-owning org id, including
+  conflict-ignore/upsert forms; update metadata with `UPDATE`, not an insert.
+  New `organizations` is `WITHOUT ROWID`, so its id is the only replacement
+  identity; hidden rowid aliases cannot bypass the id guards. MT-1 checks both
+  cipher and Send ownership, rejected-write graph preservation, rowid rejection
+  and normal metadata/empty-org operations. Cleanup must explicitly remove/move
+  the vault rows first; no migration rewrites them. This is not a claim that D1
+  lacks composite FKs.
   Legacy orphan owner values, if a future import supplies them, are an explicit
   importer/release prerequisite: these triggers neither repair nor certify
   pre-existing orphan data. The known fixtures contain no such rows.

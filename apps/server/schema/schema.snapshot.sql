@@ -53,7 +53,7 @@ CREATE TABLE org_api_keys ( organization_id TEXT NOT NULL REFERENCES organizatio
 
 CREATE TABLE org_policies ( id TEXT PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES organizations (id) ON DELETE CASCADE, type INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)), data TEXT NULL, updated_at INTEGER NOT NULL, UNIQUE (organization_id, id), UNIQUE (organization_id, type) ) STRICT;
 
-CREATE TABLE organizations ( id TEXT PRIMARY KEY, name TEXT NOT NULL, billing_email TEXT NULL, public_key TEXT NULL, private_key_wrapped TEXT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL ) STRICT;
+CREATE TABLE organizations ( id TEXT PRIMARY KEY, name TEXT NOT NULL, billing_email TEXT NULL, public_key TEXT NULL, private_key_wrapped TEXT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE rate_counters ( key BLOB PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL DEFAULT 0, delay_until INTEGER NULL , expires_at INTEGER NULL) STRICT;
 
@@ -163,7 +163,9 @@ CREATE TRIGGER ciphers_org_update BEFORE UPDATE OF organization_id ON ciphers WH
 
 CREATE TRIGGER organizations_owned_delete BEFORE DELETE ON organizations WHEN EXISTS (SELECT 1 FROM ciphers WHERE organization_id = OLD.id) OR EXISTS (SELECT 1 FROM sends WHERE organization_id = OLD.id) BEGIN SELECT RAISE(ABORT, 'organization still owns vault rows'); END;
 
-CREATE TRIGGER organizations_owned_update BEFORE UPDATE OF id ON organizations WHEN NEW.id <> OLD.id AND (EXISTS (SELECT 1 FROM ciphers WHERE organization_id = OLD.id) OR EXISTS (SELECT 1 FROM sends WHERE organization_id = OLD.id)) BEGIN SELECT RAISE(ABORT, 'organization still owns vault rows'); END;
+CREATE TRIGGER organizations_owned_insert BEFORE INSERT ON organizations WHEN EXISTS (SELECT 1 FROM ciphers WHERE organization_id = NEW.id) OR EXISTS (SELECT 1 FROM sends WHERE organization_id = NEW.id) BEGIN SELECT RAISE(ABORT, 'organization still owns vault rows'); END;
+
+CREATE TRIGGER organizations_owned_update BEFORE UPDATE OF id ON organizations WHEN NEW.id <> OLD.id AND (EXISTS (SELECT 1 FROM ciphers WHERE organization_id IN (OLD.id, NEW.id)) OR EXISTS (SELECT 1 FROM sends WHERE organization_id IN (OLD.id, NEW.id))) BEGIN SELECT RAISE(ABORT, 'organization still owns vault rows'); END;
 
 CREATE TRIGGER sends_org_insert BEFORE INSERT ON sends WHEN NEW.organization_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM organizations WHERE id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'sends organization missing'); END;
 

@@ -141,6 +141,88 @@ in place; never run a down migration or delete retained objects. Any future
 live application still needs its own backup/bookmark and release process.
 This card neither selects a backup encryption format nor installs this schema.
 
+## What 0005 contains (offline organization subset)
+
+Inventory before editing: 0001–0004 contained no production org tables. The
+existing `ciphers.organization_id` and `sends.organization_id` were nullable
+owner columns without org FKs. `mail_outbox` already had `purpose`, recipient,
+optional user, token hash and timestamps; it needs no duplicate table/columns.
+The `offline_*` relations in the policy harness are test-only facts, not a
+second production membership model.
+
+0005 reuses ADR-002 §2.2's canonical `organizations`, `memberships`,
+`collections`, `groups`, `org_policies`, `org_api_keys`, `events` and four
+relation tables. Membership status is -1/0/1/2, type 0–4, and bound users are
+unique within an org (NULL-user invitations remain possible). Permission JSON
+stays opaque configuration; no unverified custom-role fields are added.
+`org_api_keys.revision` is a non-negative INTEGER per A2 AZ-R12, not the
+superseded `revision_at`. Monotonic compare-and-swap remains the future writer's
+responsibility. API-key type and policy-type enums are not guessed here.
+
+Every grant/link has non-null `organization_id` and two composite FKs. Parent
+`(organization_id, id)` keys are unique. This forbids cross-org endpoints even
+when both ids exist, raw user ids in place of membership ids, missing endpoints,
+and personal ciphers in org collections. Updates and parent re-scoping are
+checked too. Owned relations cascade on deletion; events intentionally do not:
+ADR-002's event ids are historical references without FKs, and survive removal
+of the described rows.
+
+### Recorded schema deltas and D1 evidence
+
+- **Full, not partial, cipher unique index.** SQLite/D1 cannot use a partial
+  unique index as an FK parent. `mt1-org-schema` includes an executable D1
+  partial-index probe that rejects even a same-org child with `foreign key
+  mismatch`, then exercises real composite FKs backed by the full index.
+  A full `(organization_id, id)` unique index is safe because `id` was already
+  globally unique; non-null relation scope excludes personal rows. No generated
+  column or composite-relation trigger fallback is needed.
+- **Existing owner-column enforcement.** D1's SQLite dialect cannot `ALTER
+  TABLE ... ADD CONSTRAINT` onto an existing column (the same test pins the
+  syntax rejection). Rebuilding `ciphers`/`sends` would violate this subset's
+  additive-only boundary. Seven additive triggers instead check org existence on
+  cipher/Send insert and owner update and RESTRICT org delete/rekey/replacement
+  while either the source or displaced destination owns those rows. The insert
+  guard runs before conflict resolution, covering `INSERT OR REPLACE`/`REPLACE`
+  without relying on recursive delete triggers (`recursive_triggers=0` in D1).
+  It conservatively rejects any insert targeting a vault-owning org id, including
+  conflict-ignore/upsert forms; update metadata with `UPDATE`, not an insert.
+  New `organizations` is `WITHOUT ROWID`, so its id is the only replacement
+  identity; hidden rowid aliases cannot bypass the id guards. MT-1 checks both
+  cipher and Send ownership, rejected-write graph preservation, rowid rejection
+  and normal metadata/empty-org operations. Cleanup must explicitly remove/move
+  the vault rows first; no migration rewrites them. This is not a claim that D1
+  lacks composite FKs.
+  Legacy orphan owner values, if a future import supplies them, are an explicit
+  importer/release prerequisite: these triggers neither repair nor certify
+  pre-existing orphan data. The known fixtures contain no such rows.
+- **Mail reuse.** The v0005 fixture adds a synthetic policy-revocation mail row
+  to the existing purpose-discriminated outbox. Same-commit policy enforcement
+  and actual mail delivery remain runtime work; there is no outbox backfill.
+
+The D1 tests and scratch wrangler apply run in Actions. No remote D1 evidence,
+live migration, route safety, lab unlock or milestone acceptance is claimed.
+
+### Classification, fixtures and rollback
+
+Org public keys are public; org private halves, membership `akey` and
+`reset_password_key` and collection names are opaque client ciphertext. Org API
+keys retain ADR-008's AUTH_KEK api-key-aead storage class. The inventories and
+MT-3 track each cell, including each `(organization_id, type)` API-key row.
+The type-3-labelled fixture wraps are PRNG storage corpus, not decryptable
+vectors; no key is generated, wrapped, unwrapped or validated here. Write-once,
+atomic confirm, escrow release and lifecycle conditions stay with their route
+cards. Offline policy predicates and their pending deny map are unchanged.
+
+The v0005 generator extends the frozen v0001–v0004 streams with two orgs,
+all relation tables, membership statuses/roles, policies, API revisions and
+historical events. MT-1 pins constraints, MT-2 checks additive upgrade and all
+old values, MT-3 checks byte preservation, and MT-4 pins fixture reproducibility.
+MT-5 retains its fail-closed released-contract hook and adds a prior personal
+SQL-shape read/write probe on the expanded schema; MT-6 keeps the old guard
+probes. These are offline compatibility checks, not released-client proof.
+`releases.json` is unchanged. Roll back the application only, retain the
+expanded schema, never run a down migration or backfill.
+
 ## Files
 
 - `0001_initial.sql` — the migration. **Never edit an applied migration.**

@@ -17,6 +17,14 @@ CREATE TABLE backups ( id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('
 
 CREATE TABLE ciphers ( id TEXT PRIMARY KEY, user_id TEXT NULL REFERENCES users (id) ON DELETE CASCADE, organization_id TEXT NULL, type INTEGER NOT NULL CHECK (type BETWEEN 1 AND 8), name TEXT NOT NULL, notes TEXT NULL, data TEXT NULL, fields TEXT NULL, password_history TEXT NULL, key TEXT NULL, reprompt INTEGER NOT NULL DEFAULT 0 CHECK (reprompt IN (0, 1)), encrypted_for TEXT NULL, deleted_at INTEGER NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, CHECK ((user_id IS NULL) <> (organization_id IS NULL)) ) STRICT;
 
+CREATE TABLE ciphers_collections ( organization_id TEXT NOT NULL, cipher_id TEXT NOT NULL, collection_id TEXT NOT NULL, PRIMARY KEY (organization_id, cipher_id, collection_id), FOREIGN KEY (organization_id, cipher_id) REFERENCES ciphers (organization_id, id) ON DELETE CASCADE, FOREIGN KEY (organization_id, collection_id) REFERENCES collections (organization_id, id) ON DELETE CASCADE ) STRICT;
+
+CREATE TABLE collections ( id TEXT PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES organizations (id) ON DELETE CASCADE, name TEXT NOT NULL, external_id TEXT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (organization_id, id) ) STRICT;
+
+CREATE TABLE collections_groups ( organization_id TEXT NOT NULL, collection_id TEXT NOT NULL, group_id TEXT NOT NULL, read_only INTEGER NOT NULL DEFAULT 0 CHECK (read_only IN (0, 1)), hide_passwords INTEGER NOT NULL DEFAULT 0 CHECK (hide_passwords IN (0, 1)), manage INTEGER NOT NULL DEFAULT 0 CHECK (manage IN (0, 1)), PRIMARY KEY (organization_id, collection_id, group_id), FOREIGN KEY (organization_id, collection_id) REFERENCES collections (organization_id, id) ON DELETE CASCADE, FOREIGN KEY (organization_id, group_id) REFERENCES groups (organization_id, id) ON DELETE CASCADE ) STRICT;
+
+CREATE TABLE collections_users ( organization_id TEXT NOT NULL, collection_id TEXT NOT NULL, membership_id TEXT NOT NULL, read_only INTEGER NOT NULL DEFAULT 0 CHECK (read_only IN (0, 1)), hide_passwords INTEGER NOT NULL DEFAULT 0 CHECK (hide_passwords IN (0, 1)), manage INTEGER NOT NULL DEFAULT 0 CHECK (manage IN (0, 1)), PRIMARY KEY (organization_id, collection_id, membership_id), FOREIGN KEY (organization_id, collection_id) REFERENCES collections (organization_id, id) ON DELETE CASCADE, FOREIGN KEY (organization_id, membership_id) REFERENCES memberships (organization_id, id) ON DELETE CASCADE ) STRICT;
+
 CREATE TABLE config_overrides ( key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL ) STRICT;
 
 CREATE TABLE delayed_object_deletions ( r2_key TEXT PRIMARY KEY, trash_key TEXT NOT NULL UNIQUE, delete_after INTEGER NOT NULL, created_at INTEGER NOT NULL, CHECK (delete_after >= created_at) ) STRICT;
@@ -25,13 +33,27 @@ CREATE TABLE devices ( user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CAS
 
 CREATE TABLE duo_states ( state_hash BLOB PRIMARY KEY CHECK (length(state_hash) = 32), nonce_hash BLOB NOT NULL CHECK (length(nonce_hash) = 32), user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, device_identifier TEXT NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER NULL ) STRICT;
 
+CREATE TABLE events ( id TEXT PRIMARY KEY, type INTEGER NOT NULL, user_id TEXT NULL, organization_id TEXT NULL, cipher_id TEXT NULL, collection_id TEXT NULL, group_id TEXT NULL, membership_id TEXT NULL, acting_user_id TEXT NULL, policy_id TEXT NULL, device_type INTEGER NULL, ip_address TEXT NULL, date_at INTEGER NOT NULL ) STRICT;
+
 CREATE TABLE folders ( id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, name TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL ) STRICT;
 
+CREATE TABLE groups ( id TEXT PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES organizations (id) ON DELETE CASCADE, name TEXT NOT NULL, access_all INTEGER NOT NULL DEFAULT 0 CHECK (access_all IN (0, 1)), external_id TEXT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (organization_id, id) ) STRICT;
+
+CREATE TABLE groups_users ( organization_id TEXT NOT NULL, group_id TEXT NOT NULL, membership_id TEXT NOT NULL, PRIMARY KEY (organization_id, group_id, membership_id), FOREIGN KEY (organization_id, group_id) REFERENCES groups (organization_id, id) ON DELETE CASCADE, FOREIGN KEY (organization_id, membership_id) REFERENCES memberships (organization_id, id) ON DELETE CASCADE ) STRICT;
+
 CREATE TABLE mail_outbox ( id TEXT PRIMARY KEY, purpose TEXT NOT NULL, recipient TEXT NOT NULL, user_id TEXT NULL REFERENCES users (id) ON DELETE CASCADE, token_hash BLOB NULL, created_at INTEGER NOT NULL, sent_at INTEGER NULL ) STRICT;
+
+CREATE TABLE memberships ( id TEXT PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES organizations (id) ON DELETE CASCADE, user_id TEXT NULL REFERENCES users (id) ON DELETE CASCADE, email TEXT NOT NULL, akey TEXT NULL, status INTEGER NOT NULL CHECK (status IN (-1, 0, 1, 2)), type INTEGER NOT NULL CHECK (type BETWEEN 0 AND 4), access_all INTEGER NOT NULL DEFAULT 0 CHECK (access_all IN (0, 1)), permissions TEXT NULL, reset_password_key TEXT NULL, external_id TEXT NULL, invited_by_email TEXT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (organization_id, id), UNIQUE (organization_id, user_id) ) STRICT;
 
 CREATE TABLE one_shot_tokens ( token_hash BLOB PRIMARY KEY, purpose TEXT NOT NULL, subject TEXT NOT NULL, user_id TEXT NULL REFERENCES users (id) ON DELETE CASCADE, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER NULL ) STRICT;
 
 CREATE TABLE ops ( op_id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('import', 'key_rotation', 'purge', 'bulk_share')), user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, stamp_at_start TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('staging', 'flipped', 'aborted')), created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL ) STRICT;
+
+CREATE TABLE org_api_keys ( organization_id TEXT NOT NULL REFERENCES organizations (id) ON DELETE CASCADE, type INTEGER NOT NULL, api_key_wrapped TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0 CHECK (revision >= 0), PRIMARY KEY (organization_id, type) ) STRICT;
+
+CREATE TABLE org_policies ( id TEXT PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES organizations (id) ON DELETE CASCADE, type INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)), data TEXT NULL, updated_at INTEGER NOT NULL, UNIQUE (organization_id, id), UNIQUE (organization_id, type) ) STRICT;
+
+CREATE TABLE organizations ( id TEXT PRIMARY KEY, name TEXT NOT NULL, billing_email TEXT NULL, public_key TEXT NULL, private_key_wrapped TEXT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE rate_counters ( key BLOB PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL DEFAULT 0, delay_until INTEGER NULL , expires_at INTEGER NULL) STRICT;
 
@@ -67,9 +89,19 @@ CREATE INDEX auth_requests_expires_at ON auth_requests (expires_at);
 
 CREATE INDEX auth_requests_user_id ON auth_requests (user_id);
 
+CREATE INDEX ciphers_collections_cipher ON ciphers_collections (cipher_id);
+
+CREATE INDEX ciphers_collections_collection ON ciphers_collections (collection_id);
+
+CREATE UNIQUE INDEX ciphers_org_id ON ciphers (organization_id, id);
+
 CREATE INDEX ciphers_organization_id ON ciphers (organization_id);
 
 CREATE INDEX ciphers_user_id ON ciphers (user_id);
+
+CREATE INDEX collections_groups_group ON collections_groups (group_id);
+
+CREATE INDEX collections_users_membership ON collections_users (membership_id);
 
 CREATE INDEX delayed_object_deletions_delete_after ON delayed_object_deletions (delete_after);
 
@@ -79,11 +111,21 @@ CREATE INDEX duo_states_expires_at ON duo_states (expires_at);
 
 CREATE INDEX duo_states_user_device ON duo_states (user_id, device_identifier);
 
+CREATE INDEX events_org_date ON events (organization_id, date_at);
+
+CREATE INDEX events_user_date ON events (user_id, date_at);
+
 CREATE INDEX folders_user_id ON folders (user_id);
+
+CREATE INDEX groups_users_membership ON groups_users (membership_id);
 
 CREATE INDEX idx_admin_audit_at ON admin_audit (at);
 
 CREATE INDEX mail_outbox_sent_at ON mail_outbox (sent_at);
+
+CREATE INDEX memberships_org_status ON memberships (organization_id, status);
+
+CREATE INDEX memberships_user_status ON memberships (user_id, status);
 
 CREATE INDEX one_shot_tokens_purpose_subject ON one_shot_tokens (purpose, subject);
 
@@ -114,3 +156,17 @@ CREATE INDEX user_verification_tokens_user_device ON user_verification_tokens (u
 CREATE INDEX webauthn_challenges_expires_at ON webauthn_challenges (expires_at);
 
 CREATE INDEX webauthn_challenges_user_id ON webauthn_challenges (user_id);
+
+CREATE TRIGGER ciphers_org_insert BEFORE INSERT ON ciphers WHEN NEW.organization_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM organizations WHERE id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'ciphers organization missing'); END;
+
+CREATE TRIGGER ciphers_org_update BEFORE UPDATE OF organization_id ON ciphers WHEN NEW.organization_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM organizations WHERE id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'ciphers organization missing'); END;
+
+CREATE TRIGGER organizations_owned_delete BEFORE DELETE ON organizations WHEN EXISTS (SELECT 1 FROM ciphers WHERE organization_id = OLD.id) OR EXISTS (SELECT 1 FROM sends WHERE organization_id = OLD.id) BEGIN SELECT RAISE(ABORT, 'organization still owns vault rows'); END;
+
+CREATE TRIGGER organizations_owned_insert BEFORE INSERT ON organizations WHEN EXISTS (SELECT 1 FROM ciphers WHERE organization_id = NEW.id) OR EXISTS (SELECT 1 FROM sends WHERE organization_id = NEW.id) BEGIN SELECT RAISE(ABORT, 'organization still owns vault rows'); END;
+
+CREATE TRIGGER organizations_owned_update BEFORE UPDATE OF id ON organizations WHEN NEW.id <> OLD.id AND (EXISTS (SELECT 1 FROM ciphers WHERE organization_id IN (OLD.id, NEW.id)) OR EXISTS (SELECT 1 FROM sends WHERE organization_id IN (OLD.id, NEW.id))) BEGIN SELECT RAISE(ABORT, 'organization still owns vault rows'); END;
+
+CREATE TRIGGER sends_org_insert BEFORE INSERT ON sends WHEN NEW.organization_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM organizations WHERE id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'sends organization missing'); END;
+
+CREATE TRIGGER sends_org_update BEFORE UPDATE OF organization_id ON sends WHEN NEW.organization_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM organizations WHERE id = NEW.organization_id) BEGIN SELECT RAISE(ABORT, 'sends organization missing'); END;

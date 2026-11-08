@@ -132,6 +132,80 @@ describe("MT-2 upgrade path", () => {
     expect(await foreignKeyCheck(db)).toEqual([]);
   });
 
+  it("v0005 fixture loads two organizations and every org relation", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES);
+    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0005"] ?? "");
+    // ciphers appears in more than one generator entry: sum by name.
+    const expected: Record<string, number> = {};
+    for (const t of generateFixtureTables("0005")) {
+      if (t.name.startsWith("__")) continue;
+      expected[t.name] = (expected[t.name] ?? 0) + t.rows.length;
+    }
+    expect(await countRows(db)).toMatchObject({ ...expected, admin_state: 1 });
+    expect(expected.organizations).toBe(2);
+    expect(expected.ciphers).toBe(4);
+    for (const table of [
+      "org_api_keys",
+      "memberships",
+      "collections",
+      "groups",
+      "collections_users",
+      "groups_users",
+      "collections_groups",
+      "ciphers_collections",
+      "org_policies",
+      "events",
+      "mail_outbox",
+    ]) {
+      expect(expected[table], `${table} has fixture rows`).toBeGreaterThan(0);
+    }
+    const invited = await db
+      .prepare("SELECT COUNT(*) AS n FROM memberships WHERE user_id IS NULL AND status = 0;")
+      .first<{ n: number }>();
+    expect(invited?.n).toBe(1);
+    const statuses = await db
+      .prepare("SELECT DISTINCT status AS s FROM memberships ORDER BY status;")
+      .all<{ s: number }>();
+    expect(statuses.results.map((r) => r.s)).toEqual([-1, 0, 1, 2]);
+    expect(await foreignKeyCheck(db)).toEqual([]);
+  });
+
+  it("v0004 fixture upgrades to latest, keeping every old value and adding empty org tables", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    const idx = MIGRATION_FILES.findIndex((f) => versionOf(f.name) === "0004");
+    if (idx < 0) throw new Error("no 0004 migration file");
+    await applyMigrations(db, MIGRATION_FILES.slice(0, idx + 1));
+    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0004"] ?? "");
+    const before = await countRows(db);
+    const rowsBefore = await snapshotRows(db);
+    await applyMigrations(db, MIGRATION_FILES.slice(idx + 1));
+    const after = await countRows(db);
+    const rowsAfter = await snapshotRows(db);
+    expect(oldValueDiffs(rowsBefore, rowsAfter)).toEqual([]);
+    for (const [table, n] of Object.entries(before)) {
+      expect(after[table], `${table} row count preserved`).toBe(n);
+    }
+    for (const table of [
+      "organizations",
+      "org_api_keys",
+      "memberships",
+      "collections",
+      "groups",
+      "collections_users",
+      "groups_users",
+      "collections_groups",
+      "ciphers_collections",
+      "org_policies",
+      "events",
+    ]) {
+      expect(after[table], `${table} empty after upgrade`).toBe(0);
+    }
+    expect(await foreignKeyCheck(db)).toEqual([]);
+  });
+
   it("M2 fixtures upgrade without removing columns or rewriting rows", async () => {
     const db = getTestDb();
     await emptyDatabase(db);
@@ -180,7 +254,7 @@ describe("MT-2 upgrade path", () => {
   });
 
   it("R-1: default fixtures carry no provider rows; the harness seeder is the only writer", async () => {
-    for (const version of ["0001", "0002", "0003", "0004"]) {
+    for (const version of ["0001", "0002", "0003", "0004", "0005"]) {
       const sql = FIXTURE_SQL_BY_VERSION[version] ?? "";
       expect(sql, `v${version} fixture mentions no twofactor INSERT`).not.toMatch(
         /INSERT INTO twofactor/i,
@@ -224,6 +298,7 @@ describe("MT-2 upgrade path", () => {
         "0002_admin_audit.sql",
         "0003_m2_personal_vault.sql",
         "0004_m3_advanced_personal.sql",
+        "0005_m4_org_schema.sql",
       ]);
       return;
     }

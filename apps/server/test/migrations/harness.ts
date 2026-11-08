@@ -10,6 +10,7 @@ import migration0001 from "../../migrations/0001_initial.sql?raw";
 import migration0002 from "../../migrations/0002_admin_audit.sql?raw";
 import migration0003 from "../../migrations/0003_m2_personal_vault.sql?raw";
 import migration0004 from "../../migrations/0004_m3_advanced_personal.sql?raw";
+import migration0005 from "../../migrations/0005_m4_org_schema.sql?raw";
 import manifestJson from "../../migrations/manifest.json";
 import releasesJson from "../../migrations/releases.json";
 import snapshotSql from "../../schema/schema.snapshot.sql?raw";
@@ -19,6 +20,7 @@ import fixtureV0001 from "./fixtures/v0001.sql?raw";
 import fixtureV0002 from "./fixtures/v0002.sql?raw";
 import fixtureV0003 from "./fixtures/v0003.sql?raw";
 import fixtureV0004 from "./fixtures/v0004.sql?raw";
+import fixtureV0005 from "./fixtures/v0005.sql?raw";
 
 export interface Manifest {
   version: number;
@@ -37,6 +39,7 @@ export const MIGRATION_FILES: MigrationFile[] = [
   { name: "0002_admin_audit.sql", sql: migration0002 },
   { name: "0003_m2_personal_vault.sql", sql: migration0003 },
   { name: "0004_m3_advanced_personal.sql", sql: migration0004 },
+  { name: "0005_m4_org_schema.sql", sql: migration0005 },
 ];
 
 export const SCHEMA_SNAPSHOT_SQL: string = snapshotSql;
@@ -46,6 +49,7 @@ export const FIXTURE_SQL_BY_VERSION: Record<string, string> = {
   "0002": fixtureV0002,
   "0003": fixtureV0003,
   "0004": fixtureV0004,
+  "0005": fixtureV0005,
 };
 export const RELEASES: { released: string[] } = releasesJson;
 
@@ -113,14 +117,27 @@ export async function emptyDatabase(db: D1Database): Promise<void> {
       `SELECT type, name FROM sqlite_master WHERE ${INTERNAL_OBJECTS_GLOB} AND name <> 'd1_migrations'`,
     )
     .all<{ type: string; name: string }>();
+  // Teardown must not run resource guards against a partially dropped schema.
   for (const o of objs.results) {
-    if (o.type !== "table" && o.type !== "index") continue;
-    // Index names cannot be DROPped after their table is gone; ignore those.
-    try {
-      await db.exec(`DROP ${o.type === "table" ? "TABLE" : "INDEX"} IF EXISTS "${o.name}";`);
-    } catch {
-      // Already gone with its parent table.
+    if (o.type === "trigger" || o.type === "view") {
+      await db.exec(`DROP ${o.type.toUpperCase()} "${o.name}";`);
     }
+  }
+  // Drop children before parents, keeping foreign-key enforcement enabled.
+  // Indexes disappear with their tables; never swallow a failed table drop.
+  const parents = new Map<string, Set<string>>();
+  for (const o of objs.results) {
+    if (o.type !== "table") continue;
+    const keys = await db.prepare(`PRAGMA foreign_key_list("${o.name}");`).all<{ table: string }>();
+    parents.set(o.name, new Set(keys.results.map((key) => key.table)));
+  }
+  while (parents.size > 0) {
+    const child = [...parents.keys()].find(
+      (name) => ![...parents].some(([other, refs]) => other !== name && refs.has(name)),
+    );
+    if (child === undefined) throw new Error("test database teardown: cyclic foreign keys");
+    await db.exec(`DROP TABLE "${child}";`);
+    parents.delete(child);
   }
 }
 
@@ -141,8 +158,8 @@ export function stripCommentLines(sql: string): string {
  * Split a SQL script into single statements. D1 `exec()` does not accept the
  * multi-line scripts that `wrangler d1 migrations apply` handles, so the
  * harness splits on `;` at parenthesis depth 0, outside string literals.
- * (No triggers or semicolons inside literals in v0; the splitter handles
- * quoted `;` anyway.)
+ * Trigger bodies keep their internal semicolons until the final END. This
+ * covers the simple BEGIN / SELECT RAISE / END triggers used by migrations.
  */
 export function splitStatements(sql: string): string[] {
   const stmts: string[] = [];
@@ -174,7 +191,8 @@ export function splitStatements(sql: string): string[] {
     }
     if (c === "(") depth += 1;
     if (c === ")") depth -= 1;
-    if (c === ";" && depth === 0) {
+    const insideTrigger = /^\s*CREATE\s+TRIGGER\b/i.test(current) && !/\bEND\s*$/i.test(current);
+    if (c === ";" && depth === 0 && !insideTrigger) {
       if (current.trim() !== "") stmts.push(current.trim());
       current = "";
       i += 1;
@@ -307,6 +325,9 @@ export function rowKey(table: string, row: Record<string, unknown>): string {
     return `${cellKey(row.user_id)}|${cellKey(row.device_identifier)}|${cellKey(row.family)}|${cellKey(row.generation)}`;
   }
   if (table === "twofactor") return `${cellKey(row.user_id)}|${cellKey(row.type)}`;
+  if (table === "org_api_keys") {
+    return `${cellKey(row.organization_id)}|${cellKey(row.type)}`;
+  }
   if (table === "admin_state") return "singleton";
   const id =
     row.id ??

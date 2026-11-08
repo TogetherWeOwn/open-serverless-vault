@@ -391,7 +391,11 @@ function build(
   over: Params = {},
   omit: string[] = [],
 ): { template: string; params: Params } {
-  const all = { ...pool(), validForMinutes: mailValue("count", COUNT_FOR[id] ?? 10), ...over };
+  const all: Params = {
+    ...pool(),
+    validForMinutes: mailValue("count", COUNT_FOR[id] ?? 10),
+    ...over,
+  };
   const params: Params = {};
   for (const key of EXPECTED[id]?.keys ?? []) {
     if (!omit.includes(key)) params[key] = all[key];
@@ -544,7 +548,8 @@ describe("render: subjects, copy and sentence order", () => {
       expect(html).not.toMatch(/<(img|script|style|link|iframe|svg|table)/i);
       expect(html).not.toMatch(/\bsrc=/i);
 
-      let expectedHtmlText = expectedFull(id);
+      // The catalogue's `--` separator belongs to text/plain, not the HTML footer.
+      let expectedHtmlText = expectedFull(id).replace(" -- Sent by ", " Sent by ");
       if (expected.link) {
         const url = shown(id)[expected.link.param] as string;
         expectedHtmlText = expectedHtmlText.replace(
@@ -716,7 +721,9 @@ describe("escaping every string slot", () => {
         for (const payload of PAYLOADS) {
           const value = mailValue(kind, payload);
           const m =
-            key === "serverName" ? createMailer({ domain: DOMAIN, serverName: value }) : mailer;
+            key === "serverName"
+              ? createMailer({ domain: DOMAIN, serverName: mailValue("displayName", payload) })
+              : mailer;
           const mail = message(go(build(id, { [key]: value }), m));
           expect(mail.html, payload).toContain(esc(payload));
           expect(norm(mail.text), payload).toContain(norm(payload));
@@ -732,6 +739,32 @@ describe("escaping every string slot", () => {
       });
     }
   }
+});
+
+describe("constrained string slot injection canaries", () => {
+  it("rejects hostile markup, URL and header content in every constrained slot", () => {
+    const attacks = [
+      '"><script>INJECTION-CANARY</script>',
+      "javascript:INJECTION-CANARY",
+      "x\r\nBcc: INJECTION-CANARY@example.com",
+    ];
+    for (const id of IDS) {
+      for (const key of EXPECTED[id]?.keys ?? []) {
+        const kind = KIND_OF[key];
+        if (kind === "displayName" || kind === "hint" || kind === "count") continue;
+        for (const value of attacks) {
+          expect(go(build(id, { [key]: { kind, value } })), `${id}.${key}`).toStrictEqual(INVALID);
+        }
+        if (kind === "email") {
+          const mail = message(
+            go(build(id, { [key]: mailValue("email", "o'hara&sample@example.com") })),
+          );
+          expect(mail.html).toContain("o&#39;hara&amp;sample@example.com");
+          expect(mail.text).toContain("o'hara&sample@example.com");
+        }
+      }
+    }
+  });
 });
 
 describe("values: rejection of invalid input", () => {
@@ -870,6 +903,23 @@ describe("render: rejects invalid requests with a static result", () => {
       expect(go({ template: id }), `${id} no params`).toStrictEqual(INVALID);
       expect(go({ params: build(id).params }), `${id} no template`).toStrictEqual(INVALID);
     }
+  });
+
+  it("rejects hidden unknown fields on requests, params, values and context", () => {
+    const withHidden = <T extends object>(value: T): T => {
+      Object.defineProperty(value, "unexpected", { value: "HIDDEN-SECRET" });
+      return value;
+    };
+    expect(go(withHidden(build("EM-10")))).toStrictEqual(INVALID);
+    const request = build("EM-10");
+    withHidden(request.params);
+    expect(go(request)).toStrictEqual(INVALID);
+    expect(
+      go(build("EM-10", { code: withHidden({ kind: "code", value: "123456" }) })),
+    ).toStrictEqual(INVALID);
+    expect(thrown(() => createMailer(withHidden({ domain: DOMAIN }))).message).toBe(
+      "invalid-mail-input",
+    );
   });
 
   it("rejects unknown templates and non-object requests", () => {
@@ -1032,6 +1082,27 @@ describe("render: rejects invalid requests with a static result", () => {
     }
   });
 
+  it("rejects never-list canaries without a render or diagnostic payload", () => {
+    const spies = spyConsole();
+    const forbidden = {
+      masterPassword: "NEVER-PASSWORD-CANARY",
+      passwordHash: "NEVER-HASH-CANARY",
+      key: "NEVER-KEY-CANARY",
+      encString: "NEVER-ENCSTRING-CANARY",
+      itemName: "NEVER-ITEM-CANARY",
+      recoveryCode: "NEVER-RECOVERY-CANARY",
+      totpSecret: "NEVER-TOTP-CANARY",
+    };
+    for (const id of IDS) {
+      for (const [name, value] of Object.entries(forbidden)) {
+        const result = go(build(id, { [name]: value }));
+        expect(result).toStrictEqual(INVALID);
+        expect(JSON.stringify(result)).not.toContain(value);
+      }
+    }
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  });
+
   it("returns errors that contain none of the rendered content or recipients", () => {
     const canary = "CANARY-PASSWORD-hunter2";
     const result = go(
@@ -1092,6 +1163,7 @@ const CANARY = {
   token: "CANARY-TOKEN-ZZ",
   hint: "CANARY-HINT-hunter2",
   key: "CANARY-KEY-abc",
+  password: "CANARY-PASSWORD-never-render",
   idempotency: "CANARY-IDEMPOTENCY-7f3a",
 };
 
@@ -1105,7 +1177,7 @@ function canaryMessages(): MailMessage[] {
     ...message(go(request)),
     to: [mailValue("email", CANARY.email)] as const,
     from: mailValue("email", "sender@example.com"),
-    headers: { "X-Canary-Key": CANARY.key },
+    headers: { "X-Canary-Key": CANARY.key, "X-Canary-Password": CANARY.password },
     idempotencyKey: CANARY.idempotency,
   }));
 }
@@ -1200,7 +1272,9 @@ describe("log transport", () => {
   it("logs only {transport, category, status} and returns a metadata-only result", async () => {
     const spies = spyConsole();
     const calls: unknown[] = [];
-    const log = createLogTransport("dev", (metadata) => calls.push(metadata));
+    const log = createLogTransport("dev", (metadata) => {
+      calls.push(metadata);
+    });
     const messages = canaryMessages();
     const results: unknown[] = [];
     for (const mail of messages) results.push(await log.send(mail));
@@ -1247,7 +1321,9 @@ describe("log transport", () => {
       });
     }
     const calls: unknown[] = [];
-    const log = createLogTransport("dev", (metadata) => calls.push(metadata));
+    const log = createLogTransport("dev", (metadata) => {
+      calls.push(metadata);
+    });
     await expect(log.send(hostile as unknown as MailMessage)).resolves.toStrictEqual({
       status: "not-sent",
       code: "metadata-only",
@@ -1264,6 +1340,19 @@ describe("log transport", () => {
       expect(result).toStrictEqual({ status: "permanent", code: "invalid-mail-category" });
     }
     expect(sink).not.toHaveBeenCalled();
+  });
+
+  it("sanitizes an async-rejecting metadata sink before send resolves", async () => {
+    const spies = spyConsole();
+    const failing = createLogTransport("dev", async () => {
+      throw new Error("ASYNC-SINK-SECRET canary-recipient@example.com");
+    });
+    const result = await failing.send(canaryMessages()[0] as MailMessage);
+    expect(result).toStrictEqual({ status: "permanent", code: "mail-diagnostics-unavailable" });
+    expect(JSON.stringify(result)).not.toContain("ASYNC-SINK-SECRET");
+    expectNoCanaries(JSON.stringify(result));
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    // The Workers test harness also fails on any unhandled rejected promise.
   });
 
   it("returns a static diagnostics code when the message or the sink throws", async () => {

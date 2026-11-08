@@ -39,7 +39,12 @@ function record(value: unknown): value is Record<string, unknown> {
   if (prototype !== Object.prototype && prototype !== null) return false;
   return Reflect.ownKeys(value).every((key) => {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    return typeof key === "string" && descriptor !== undefined && "value" in descriptor;
+    return (
+      typeof key === "string" &&
+      descriptor !== undefined &&
+      descriptor.enumerable &&
+      "value" in descriptor
+    );
   });
 }
 

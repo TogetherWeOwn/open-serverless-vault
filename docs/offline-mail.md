@@ -43,10 +43,10 @@ sender names strip header line separators. Body strings are plain text, not HTML
 capabilities and non-sending health check. Its provider outcomes are contracts only.
 The supplied implementations do **not** return `accepted`:
 
-| Transport | `send` result | Diagnostics |
-| --- | --- | --- |
-| `none` | `not-sent / mail-disabled` | No output; never inspects or renders a message |
-| `log` | `not-sent / metadata-only` | Fixed `transport`, allow-listed `category`, `status` only |
+| Transport | `send` result              | Diagnostics                                               |
+| --------- | -------------------------- | --------------------------------------------------------- |
+| `none`    | `not-sent / mail-disabled` | No output; never inspects or renders a message            |
+| `log`     | `not-sent / metadata-only` | Fixed `transport`, allow-listed `category`, `status` only |
 
 The log transport requires explicit `dev` construction and an injected metadata sink.
 It never forwards recipients, hashes, subjects, headers, bodies, idempotency keys or

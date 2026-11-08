@@ -6,7 +6,7 @@
  */
 import { createMailer, type MailRequest, type RenderedMail } from "../src/mail/mailer";
 import { createLogTransport, type MailMessage } from "../src/mail/transports";
-import { mailLink, mailValue, type MailValue } from "../src/mail/values";
+import { type MailValue, mailLink, mailValue } from "../src/mail/values";
 
 export function mailTypeContracts(secret: string, n: number, rendered: RenderedMail): void {
   const email = mailValue("email", "you@example.com");

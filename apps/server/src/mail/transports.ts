@@ -45,7 +45,7 @@ export interface MailLogMetadata {
 /** Metadata only, even with synthetic data. No recipient, body, key or error is logged. */
 export function createLogTransport(
   environment: "dev",
-  log: (metadata: Readonly<MailLogMetadata>) => void,
+  log: (metadata: Readonly<MailLogMetadata>) => void | Promise<void>,
 ): MailTransport {
   if (environment !== "dev" || typeof log !== "function") {
     throw new Error("invalid-mail-transport");
@@ -57,7 +57,7 @@ export function createLogTransport(
         if (typeof category !== "string" || !Object.hasOwn(CATALOGUE, category)) {
           return { status: "permanent", code: "invalid-mail-category" };
         }
-        log(Object.freeze({ transport: "log", category, status: "not-sent" }));
+        await log(Object.freeze({ transport: "log", category, status: "not-sent" }));
         return { status: "not-sent", code: "metadata-only" };
       } catch {
         // Neither message accessors nor a failing diagnostics sink may leak a cause.

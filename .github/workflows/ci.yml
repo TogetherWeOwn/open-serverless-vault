@@ -165,15 +165,58 @@ jobs:
         run: env -i PATH="$PATH" HOME="$HOME" CI=true pnpm test
 
   supply-chain:
-    # AT-73: fails on an unpinned Action, a missing lockfile or a new install script.
+    # Existing required check also gates the isolated, test-only artifact qualification.
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: node --test "scripts/test/*.test.mjs" # the guards verify themselves
       - run: node scripts/check-supply-chain.mjs # pins, pnpm/Renovate policy
+      - name: Exercise native age and script controls against synthetic inputs
+        run: node --test tools/qualification/native-policy.test.mjs
+      - name: Capture pinned artifacts, notices and corpus inputs without execution
+        run: python3 -I tools/qualification/prepare.py tools/qualification/pins.json "$RUNNER_TEMP/qualification-inputs"
+      - name: Authenticate npm registry signatures and candidate source provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node tools/qualification/verify-inputs.mjs "$RUNNER_TEMP/qualification-inputs"
+          gh --version
+          gh attestation verify "$RUNNER_TEMP/qualification-inputs/package-0/artifact.tgz" \
+            --bundle "$RUNNER_TEMP/qualification-inputs/provenance/bundle.json" \
+            --repo FiloSottile/typage --digest-alg sha512 \
+            --cert-identity https://github.com/FiloSottile/typage/.github/workflows/build.yml@refs/tags/v0.3.1 \
+            --cert-oidc-issuer https://token.actions.githubusercontent.com \
+            --source-digest 38b8b10cb22409de0eaa8a617a01f16dc2e3f9f4 \
+            --source-ref refs/tags/v0.3.1 --deny-self-hosted-runners --format json \
+            > "$RUNNER_TEMP/qualification-inputs/provenance/verified.json"
+      - name: Audit production and development dependencies before qualification
+        run: pnpm audit --audit-level high
+      - name: Run public vectors with no network and no inherited credentials
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- runuser -u "$(id -un)" -- env -i \
+            PATH="$PATH" HOME="$RUNNER_TEMP" GITHUB_ACTIONS=true \
+            QUAL_INPUTS="$RUNNER_TEMP/qualification-inputs" \
+            QUAL_OUTPUT="$RUNNER_TEMP/qualification-results" \
+            QUAL_HEAD_SHA="${{ github.event.pull_request.head.sha || github.sha }}" \
+            bash -c 'node --test tools/qualification/ed25519.test.mjs && node tools/qualification/run.mjs' \
+            | tee "$RUNNER_TEMP/qualification-transcript.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: offline-qualification-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/qualification-inputs
+            ${{ runner.temp }}/qualification-results
+            ${{ runner.temp }}/qualification-transcript.txt
+          if-no-files-found: error
+          retention-days: 90
 
   dependency-scan:
     # AT-75: zero known critical/high at release (or a documented exception).

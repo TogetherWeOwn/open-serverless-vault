@@ -28,6 +28,17 @@ their checks to this baseline (migration tests); this file is the current requir
 lockfile entries, module specifiers, remote hosts, builder env names), not prose:
 clean-room documents legitimately name the forbidden sources. See the script header.
 
+`supply-chain` also runs the offline artifact qualification described in
+[`tools/qualification/README.md`](../tools/qualification/README.md), inside the existing
+required check (no new ruleset context). Native pnpm probes enforce the 4,320-minute
+resolution delay and lifecycle-script refusal; the frozen install keeps hooks disabled
+and smoke-checks esbuild/workerd's actual binary resolution. The qualification stage
+checks all seven new production/dev artifact inventories and registry signatures,
+source-bound candidate Sigstore provenance, and a production-and-dev advisory scan,
+then runs public vectors without network or inherited credentials. Exact-head per-case
+artifacts retain every error and exclusion; a successful job is not actual Worker,
+restore-path, reference-CLI authenticity or product-format acceptance evidence.
+
 ## Adding a required check (one obvious edit)
 
 1. Add a job to `.github/workflows/ci.yml`. Copy an existing job: `runs-on:

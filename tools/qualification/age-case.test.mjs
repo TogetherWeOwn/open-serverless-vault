@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { evaluate, executeVector, parseVector, sourceStream } from "./age-case.mjs";
+
+const sha = (v) => createHash("sha256").update(v).digest("hex");
+
+test("metadata preserves repeated identities and passphrases", () => {
+  const vector = parseVector(Buffer.from("expect: no match\nidentity: first\nidentity: second\npassphrase: synthetic\n\nbody"));
+  assert.deepEqual(vector.meta.identity, ["first", "second"]);
+  assert.equal(vector.body.toString(), "body");
+  assert.throws(() => parseVector(Buffer.from("no separator")));
+  assert.throws(() => parseVector(Buffer.from("expect: invented\n\nbody")));
+});
+
+test("failure class and released plaintext mismatches never pass", () => {
+  const base = { actual: "payload failure", expectedReleasedSha256: sha("prefix"), releasedSha256: sha("prefix") };
+  assert.equal(evaluate("payload failure", "stream", base), "PASS");
+  assert.equal(evaluate("HMAC failure", "stream", base), "FAIL");
+  assert.equal(evaluate("payload failure", "stream", { ...base, releasedSha256: sha("") }), "FAIL");
+  assert.equal(evaluate("success", "stream", base), "FAIL");
+  assert.equal(evaluate("header failure", "stream", { actual: "header-or-recipient-rejection" }), "PASS");
+  assert.equal(evaluate("header failure", "stream", { actual: "HMAC failure" }), "FAIL");
+});
+
+test("stream source is lazy and respects the requested chunk size", async () => {
+  const reader = sourceStream(Buffer.from("abc"), 1).getReader();
+  for (const character of "abc") assert.equal(Buffer.from((await reader.read()).value).toString(), character);
+  assert.equal((await reader.read()).done, true);
+});
+
+test("stream ledger observes plaintext released before an eventual rejection", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "qualification-case-"));
+  try {
+    const path = join(directory, "vector");
+    writeFileSync(path, `expect: payload failure\npayload: ${sha("prefix")}\n\nsynthetic`);
+    class Decrypter {
+      async decrypt() {
+        let emitted = false;
+        return new ReadableStream({
+          pull(controller) {
+            if (!emitted) {
+              emitted = true;
+              controller.enqueue(Buffer.from("prefix"));
+            } else controller.error(new Error("synthetic authentication failure"));
+          },
+        });
+      }
+    }
+    const row = await executeVector(path, "stream", { Decrypter });
+    assert.equal(row.status, "PASS");
+    assert.equal(row.releasedBytes, 6);
+    assert.equal(row.releasedSha256, sha("prefix"));
+    assert.equal(row.error.phase, "payload");
+    writeFileSync(path, "expect: success\nfuture-key: value\n\nsynthetic");
+    const skipped = await executeVector(path, "stream", { Decrypter });
+    assert.equal(skipped.status, "SKIP");
+    assert.match(skipped.reason, /unknown metadata/);
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});

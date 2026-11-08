@@ -11,3 +11,17 @@ runs:
         cache: pnpm
     - run: pnpm install --frozen-lockfile
       shell: bash
+    # Reviewed install hooks validate/optimise optional platform binaries, but can
+    # also download fallbacks. Keep them disabled; exercise actual runtime lookup.
+    - run: |
+        node --input-type=module <<'JS'
+        import { execFileSync } from "node:child_process";
+        import { createRequire } from "node:module";
+        const app = createRequire(`${process.cwd()}/apps/server/package.json`);
+        const wrangler = createRequire(app.resolve("wrangler"));
+        const esbuild = wrangler("esbuild");
+        if (!esbuild.transformSync("1 + 1").code) throw new Error("esbuild smoke failed");
+        console.log(`esbuild ${esbuild.version}`);
+        console.log(execFileSync(wrangler("workerd").default, ["--version"], { encoding: "utf8" }));
+        JS
+      shell: bash

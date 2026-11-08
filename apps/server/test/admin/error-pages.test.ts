@@ -296,8 +296,11 @@ function sessionOnlyDatabase(onRead?: (count: number) => void) {
 }
 
 async function snapshot(): Promise<Record<string, unknown[]>> {
+  // Cloudflare's protected _cf_* metadata is not application state.
   const tables = await db()
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;")
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_cf_*' ORDER BY name;",
+    )
     .all<{ name: string }>();
   const result: Record<string, unknown[]> = {};
   for (const { name } of tables.results) {
@@ -763,6 +766,10 @@ describe("Worker authorization, input and normalization", () => {
     }
     const unprefixed = await fetchCheck(PATH, {}, { ...bindings, DOMAIN: `${ORIGIN}/vault` });
     expect(unprefixed.status).toBe(404);
+    expect(await unprefixed.text()).toBe(HTML_404);
+    // This is the edge's ordinary 404 factory invocation, not a diagnostic sample.
+    expect(spies.missing.mock.calls).toEqual([[PATH]]);
+    spies.missing.mockClear();
     // A router fixture forces a raw malformed target through admission, not a Worker alias.
     const fixture = new Hono<GuardedEnv>({ getPath: () => PATH });
     registerRoute(fixture, { method: "GET", path: PATH, auth: "admin" }, handleErrorPagesGet);

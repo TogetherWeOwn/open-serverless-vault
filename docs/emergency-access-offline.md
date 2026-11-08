@@ -22,6 +22,9 @@ or job code. No application entry point imports it.
   transitions must be invoked only by a trusted adapter, never from a request's
   transition name. Account-deletion adapters supply the deleted user's identity
   as the subject, including when an administrator initiated the deletion.
+  T24 removes grants by matching grantee identity. Normalized historical-email
+  matching applies only to unbound invitations (`granteeId === null`); a bound
+  invitation keeps its identity even when its historical email is reassigned.
 - `EaFacts` is prevalidated semantic evidence, **not a proposed request format**.
   `tokenValid` means signature and expiry were checked elsewhere; token grant id
   and normalized email still have to bind to the row/caller. Key syntax, public-key

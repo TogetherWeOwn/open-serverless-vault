@@ -672,6 +672,76 @@ describe("T16, T20 to T22 and deletion cascades", () => {
     denied(run("T24", rows, asCaller(C), { deletedUserId: A }));
   });
 
+  it("OSV-AUTH-012 T24 uses historical email only for unbound invitations", () => {
+    const bound = grant({
+      id: "bound-invite",
+      grantorId: C,
+      granteeId: B,
+      email: " A@X.TEST ",
+      status: 0,
+      hasKey: false,
+    });
+    const unbound = grant({
+      id: "unbound-invite",
+      grantorId: C,
+      granteeId: null,
+      email: " A@X.TEST ",
+      status: 0,
+      hasKey: false,
+    });
+    const unrelated = grant({ id: "unrelated", grantorId: B, granteeId: C });
+    const input = Object.freeze([bound, unbound, unrelated].map((g) => Object.freeze(g)));
+    const before = structuredClone(input);
+    const context = Object.freeze(ctx());
+    const evidence = Object.freeze({ deletedUserId: A, deletedEmail: "a@x.test" });
+    const r = plan(planEaTransition("T24", input, "unused", context, evidence));
+
+    expect(r.grants).toEqual([bound, unrelated]);
+    expect(r.intents).toEqual([]);
+    expect(eaHasSecretField(r)).toBe(false);
+    expect(
+      eaInvariantViolations(
+        r.grants,
+        new Map([
+          [A, "a@x.test"],
+          [B, "new-b@x.test"],
+          [C, "c@x.test"],
+        ]),
+      ),
+    ).toEqual([]);
+    expect(input).toEqual(before);
+    expect(context).toEqual(ctx());
+    expect(evidence).toEqual({ deletedUserId: A, deletedEmail: "a@x.test" });
+  });
+
+  it("OSV-AUTH-012 T24 removes matching identities regardless of state or email", () => {
+    for (const status of [0, 1, 2, 3, 4] as const) {
+      for (const email of [null, "different@x.test"]) {
+        const target = grant({
+          grantorId: C,
+          granteeId: A,
+          status,
+          email,
+          hasKey: status >= 2,
+        });
+        for (const deletedEmail of [undefined, "a@x.test", "another@x.test"]) {
+          const r = plan(run("T24", [target], ctx(), facts({ deletedUserId: A, deletedEmail })));
+          expect(r.grants).toEqual([]);
+          expect(r.intents).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it("OSV-AUTH-012 T24 preserves unbound invitations without a matching email", () => {
+    const input = [grant({ granteeId: null, email: "other@x.test", status: 0, hasKey: false })];
+    for (const deletedEmail of [undefined, "a@x.test"]) {
+      const r = plan(run("T24", input, ctx(), facts({ deletedUserId: A, deletedEmail })));
+      expect(r.grants).toEqual(input);
+      expect(r.intents).toEqual([]);
+    }
+  });
+
   it("T22 lists by role and gets only for the grantor", () => {
     const list = (read: "trusted" | "granted", c: EaContext) =>
       plan(run("T22", rows, c, { read })).grants.map((g) => g.id);

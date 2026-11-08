@@ -309,6 +309,7 @@ export function planEaTransition(
           ? item.grantorId !== context.callerId
           : item.granteeId !== context.callerId &&
             !(
+              item.granteeId === null &&
               item.email !== null &&
               facts.deletedEmail !== undefined &&
               normalizeEaEmail(item.email) === normalizeEaEmail(facts.deletedEmail)

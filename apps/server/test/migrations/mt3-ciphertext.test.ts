@@ -62,7 +62,9 @@ describe("MT-3 ciphertext preservation", () => {
     expect(compareLegacyProviderMetadata(before, await snapshotEncryptedTables(db))).toEqual([]);
     await db.exec("UPDATE twofactor SET data = '{\"fixture\":true}';");
     expect(compareEncryptedColumns(before, await snapshotEncryptedTables(db))).toEqual([]);
-    expect(compareLegacyProviderMetadata(before, await snapshotEncryptedTables(db))).toHaveLength(1);
+    expect(compareLegacyProviderMetadata(before, await snapshotEncryptedTables(db))).toHaveLength(
+      1,
+    );
     await db.exec("UPDATE twofactor SET recovery_code_hash = zeroblob(32);");
     expect(compareEncryptedColumns(before, await snapshotEncryptedTables(db))).toHaveLength(1);
     await db.exec("UPDATE twofactor SET secret_aead = 'fixture-changed';");
@@ -123,7 +125,9 @@ describe("MT-3 ciphertext preservation", () => {
       await applyMigrations(db, MIGRATION_FILES.slice(idx + 1));
       const after = await snapshotEncryptedTables(db);
       expect(compareEncryptedColumns(before, after), `v${version} ciphertext survives`).toEqual([]);
-      expect(compareLegacyProviderMetadata(before, after), `v${version} metadata survives`).toEqual([]);
+      expect(compareLegacyProviderMetadata(before, after), `v${version} metadata survives`).toEqual(
+        [],
+      );
       expect(await foreignKeyCheck(db), `v${version} FK check empty`).toEqual([]);
     }
   });

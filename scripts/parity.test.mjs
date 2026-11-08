@@ -53,9 +53,9 @@ describe("matrix in the repo", () => {
     assert.deepEqual(check(ROOT), []);
   });
 
-  it("holds the 177 baseline rows with unique IDs", () => {
+  it("holds the 178 baseline rows with unique IDs", () => {
     const base = real.features.filter((f) => f.parity_measure === "baseline-1.37.4");
-    assert.equal(base.length, 177);
+    assert.equal(base.length, 178);
     assert.equal(new Set(real.features.map((f) => f.id)).size, real.features.length);
   });
 

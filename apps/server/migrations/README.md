@@ -113,6 +113,9 @@ milestone/auth readiness.
   from backups. WebAuthn challenges are public; opaque library state must be
   reviewed for absence of key material before its runtime writer ships. Duo
   state/nonce and UVTs retain only SHA-256 comparison values for 256-bit inputs.
+  Pending Duo state references its user, retaining the submitted device identifier
+  without requiring a device row before full authentication. Later callbacks must
+  verify that binding. Post-authentication UVTs retain the composite device FK.
 - `delayed_object_deletions` retains original/trash locators and the deletion
   deadline after the owning row disappears. No cascading owner FK may erase it.
 - Reuse `users.mfa_epoch`, `devices.twofactor_remember_hash`/`remember_epoch`/

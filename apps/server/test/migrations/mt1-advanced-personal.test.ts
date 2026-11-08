@@ -151,15 +151,50 @@ describe("MT-1 advanced-personal schema", () => {
     await db.exec("UPDATE short_code_challenges SET invalidated_at = created_at;");
   });
 
-  it("binds session state to the owning device and preserves delayed deletion after owner deletion", async () => {
+  it("stores pending Duo state before device creation and retains the submitted binding", async () => {
     const db = await seededDb();
+    const user = await db.prepare("SELECT user_id FROM duo_states LIMIT 1;").first<{
+      user_id: string;
+    }>();
+    await db
+      .prepare(
+        "INSERT INTO duo_states (state_hash, nonce_hash, user_id, device_identifier, expires_at) VALUES (zeroblob(32), zeroblob(32), ?, 'fixture-new-device', 2);",
+      )
+      .bind(user?.user_id ?? "")
+      .run();
+    expect(
+      await db
+        .prepare("SELECT identifier FROM devices WHERE identifier = 'fixture-new-device';")
+        .first(),
+    ).toBeNull();
+    expect(
+      await db
+        .prepare("SELECT device_identifier FROM duo_states WHERE state_hash = zeroblob(32);")
+        .first(),
+    ).toEqual({ device_identifier: "fixture-new-device" });
+    await db.exec("DELETE FROM devices;");
+    expect((await countRows(db)).duo_states).toBe(2);
+    expect(await foreignKeyCheck(db)).toEqual([]);
+  });
+
+  it("binds verification tokens to the owning device and preserves delayed deletion after owner deletion", async () => {
+    const db = await seededDb();
+    await expect(db.exec("UPDATE duo_states SET user_id = 'missing-user';")).rejects.toThrow();
+    await db.exec(
+      "INSERT INTO users (id, email, created_at, updated_at) VALUES ('fixture-other-user', 'other@example.test', 1, 1);",
+    );
+    await db.exec(
+      "INSERT INTO devices (user_id, identifier, created_at, updated_at) VALUES ('fixture-other-user', 'fixture-other-device', 1, 1);",
+    );
     await expect(
-      db.exec("UPDATE duo_states SET device_identifier = 'foreign-device';"),
+      db.exec("UPDATE user_verification_tokens SET device_id = 'fixture-other-device';"),
     ).rejects.toThrow();
     await expect(
       db.exec("UPDATE user_verification_tokens SET device_id = 'foreign-device';"),
     ).rejects.toThrow();
     await expect(db.exec("UPDATE duo_states SET nonce_hash = zeroblob(31);")).rejects.toThrow();
+    await expect(db.exec("UPDATE duo_states SET state_hash = zeroblob(31);")).rejects.toThrow();
+    await expect(db.exec("UPDATE duo_states SET device_identifier = NULL;")).rejects.toThrow();
     await expect(
       db.exec("UPDATE user_verification_tokens SET token_hash = zeroblob(31);"),
     ).rejects.toThrow();

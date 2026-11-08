@@ -23,7 +23,7 @@ CREATE TABLE delayed_object_deletions ( r2_key TEXT PRIMARY KEY, trash_key TEXT 
 
 CREATE TABLE devices ( user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, identifier TEXT NOT NULL, name TEXT NULL, type INTEGER NULL, refresh_token_hash BLOB NULL, push_uuid TEXT NULL, push_token TEXT NULL, twofactor_remember_hash BLOB NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, family TEXT NULL, pruned_through INTEGER NULL, remember_epoch INTEGER NULL, remember_expires_at INTEGER NULL, PRIMARY KEY (user_id, identifier) ) STRICT;
 
-CREATE TABLE duo_states ( state_hash BLOB PRIMARY KEY CHECK (length(state_hash) = 32), nonce_hash BLOB NOT NULL CHECK (length(nonce_hash) = 32), user_id TEXT NOT NULL, device_identifier TEXT NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER NULL, FOREIGN KEY (user_id, device_identifier) REFERENCES devices (user_id, identifier) ON DELETE CASCADE ) STRICT;
+CREATE TABLE duo_states ( state_hash BLOB PRIMARY KEY CHECK (length(state_hash) = 32), nonce_hash BLOB NOT NULL CHECK (length(nonce_hash) = 32), user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, device_identifier TEXT NOT NULL, expires_at INTEGER NOT NULL, consumed_at INTEGER NULL ) STRICT;
 
 CREATE TABLE folders ( id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE, name TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL ) STRICT;
 

@@ -769,7 +769,7 @@ export function generateFixtureTables(version: string): FixtureTable[] {
         "expires_at",
         "consumed_at",
       ],
-      rows: [[rawBytes(rand, 32), rawBytes(rand, 32), user1, deviceId, T(15), null]],
+      rows: [[rawBytes(rand, 32), rawBytes(rand, 32), user1, "fixture-pending-device", T(15), null]],
     },
     {
       name: "user_verification_tokens",

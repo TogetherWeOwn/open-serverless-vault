@@ -286,7 +286,7 @@ export async function countRows(db: D1Database): Promise<Record<string, number>>
   return counts;
 }
 
-function cellKey(v: unknown): string {
+export function cellKey(v: unknown): string {
   if (v === null || v === undefined) return "NULL";
   if (typeof v === "number") return `n:${v}`;
   if (typeof v === "string") return `t:${v}`;
@@ -327,12 +327,31 @@ export function compareEncryptedColumns(
   before: Map<string, Array<Record<string, unknown>>>,
   after: Map<string, Array<Record<string, unknown>>>,
 ): string[] {
+  return compareColumns(
+    before,
+    after,
+    ENCRYPTED_COLUMNS.filter((col) => !CRYPTO_MIGRATION_ALLOWLIST.includes(col)),
+  );
+}
+
+/** Public provider metadata is not secret, but legacy values must survive upgrades. */
+export function compareLegacyProviderMetadata(
+  before: Map<string, Array<Record<string, unknown>>>,
+  after: Map<string, Array<Record<string, unknown>>>,
+): string[] {
+  return compareColumns(before, after, ["twofactor.data"]);
+}
+
+function compareColumns(
+  before: Map<string, Array<Record<string, unknown>>>,
+  after: Map<string, Array<Record<string, unknown>>>,
+  columns: string[],
+): string[] {
   const diffs: string[] = [];
-  for (const col of ENCRYPTED_COLUMNS) {
+  for (const col of columns) {
     const dot = col.indexOf(".");
     const table = col.slice(0, dot);
     const column = col.slice(dot + 1);
-    if (CRYPTO_MIGRATION_ALLOWLIST.includes(col)) continue;
     const bRows = before.get(table) ?? [];
     const aRows = after.get(table) ?? [];
     const bByKey = new Map(bRows.map((r) => [rowKey(table, r), r]));

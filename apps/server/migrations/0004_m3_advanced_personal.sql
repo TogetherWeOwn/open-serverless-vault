@@ -117,16 +117,16 @@ CREATE INDEX webauthn_challenges_user_id ON webauthn_challenges (user_id);
 CREATE INDEX webauthn_challenges_expires_at ON webauthn_challenges (expires_at);
 
 -- Duo state/nonce and UVTs have >=256-bit random inputs; only SHA-256
--- comparison values are persisted. Device ownership uses M2's composite FK.
+-- comparison values are persisted. Pending Duo state precedes device creation:
+-- retain the submitted identifier for callback binding, not a device FK. UVTs
+-- are post-authentication and retain M2's composite device-ownership FK.
 CREATE TABLE duo_states (
   state_hash BLOB PRIMARY KEY CHECK (length(state_hash) = 32),
   nonce_hash BLOB NOT NULL CHECK (length(nonce_hash) = 32),
-  user_id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   device_identifier TEXT NOT NULL,
   expires_at INTEGER NOT NULL,
-  consumed_at INTEGER NULL,
-  FOREIGN KEY (user_id, device_identifier)
-    REFERENCES devices (user_id, identifier) ON DELETE CASCADE
+  consumed_at INTEGER NULL
 ) STRICT;
 CREATE INDEX duo_states_user_device ON duo_states (user_id, device_identifier);
 CREATE INDEX duo_states_expires_at ON duo_states (expires_at);

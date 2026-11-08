@@ -79,10 +79,7 @@ const EXPECTED_FKS: Record<string, Array<[string, string, string]>> = {
   attachments: [["cipher_id", "ciphers", "id"]],
   sends: [["user_id", "users", "id"]],
   webauthn_challenges: [["user_id", "users", "id"]],
-  duo_states: [
-    ["user_id", "devices", "user_id"],
-    ["device_identifier", "devices", "identifier"],
-  ],
+  duo_states: [["user_id", "users", "id"]],
   user_verification_tokens: [
     ["user_id", "devices", "user_id"],
     ["device_id", "devices", "identifier"],

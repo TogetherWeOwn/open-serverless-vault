@@ -2,7 +2,7 @@
 
 # Parity matrix
 
-Baseline: Vaultwarden 1.37.4 (`7c188967`). 209 feature rows, 14 deviation rows. How to read and update this matrix: [README](README.md).
+Baseline: Vaultwarden 1.37.4 (`7c188967`). 210 feature rows, 14 deviation rows. How to read and update this matrix: [README](README.md).
 
 ## Status by domain
 
@@ -21,10 +21,10 @@ Baseline: Vaultwarden 1.37.4 (`7c188967`). 209 feature rows, 14 deviation rows. 
 | `OSV-EMAIL` Email | 4 |  | 4 |  |  |
 | `OSV-IMPEX` Import/export | 18 | 3 | 15 |  |  |
 | `OSV-BACKUP` Backup | 4 | 1 | 3 |  |  |
-| `OSV-CONFIG` Config and feature flags | 13 | 5 | 1 | 1 | 6 |
-| **Total** | **209** | 38 | 163 | 1 | 7 |
+| `OSV-CONFIG` Config and feature flags | 14 | 5 | 1 | 2 | 6 |
+| **Total** | **210** | 38 | 163 | 2 | 7 |
 
-Baseline parity and current-release parity are separate measures. Rows by `parity_measure`: `baseline-1.37.4` 177, `crp-1.37.5` 32.
+Baseline parity and current-release parity are separate measures. Rows by `parity_measure`: `baseline-1.37.4` 178, `crp-1.37.5` 32.
 
 ## M1 targets
 
@@ -327,7 +327,7 @@ Columns not shown take these values on every row unless the row says otherwise: 
 | `OSV-BACKUP-003` | Object-storage backend for attachments and Sends | S | in | Specified | V | unassigned | none | Not started | baseline-1.37.4 | — | — | — | — | VW can put files on S3 through OpenDAL. OSV uses R2 natively | — | — | — | RN-1.34.2 #5626; RN-1.37.0 #6127 |
 | `OSV-BACKUP-004` | Restore | S | in | Not researched | V | unassigned | none | Not started | baseline-1.37.4 | — | — | — | — | VW restore is manual (put the files back). Brief §23 requires a tested restore into a fresh deployment | — | — | — | WIKI Backing-up-your-vault |
 
-### `OSV-CONFIG` Config and feature flags (13)
+### `OSV-CONFIG` Config and feature flags (14)
 
 | ID | Name | Side | Scope | Status | Ev | Owner | Tests | Security | Measure | UX | Δ | Depends on | API endpoints (candidate) | Expected behaviour | Authorization | Crypto | Known limitations | Sources |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -344,3 +344,4 @@ Columns not shown take these values on every row unless the row says otherwise: 
 | `OSV-CONFIG-011` | biometrics-sdk-ipc feature flag (1.37.5) (ref 1.37.5 @ 6ed6921) (clients: desktop (versions to confirm)) | S | in | Not researched | U | unassigned | none | Not started | crp-1.37.5 | — | — | OSV-CONFIG-002 | (featureStates in /api/config) | The server can advertise the biometrics-sdk-ipc feature flag to clients | — | — | CRP row from the weekly upstream review (2026-11-02). Behaviour not yet researched against a 1.37.5 reference instance; the pinned baseline remains 1.37.4. | VW #7813 (commit df2cd3c869); CRP-013, VW 1.37.5 release notes |
 | `OSV-CONFIG-012` | Documented feature flags: related origins and Windows credential sync (1.37.5) (ref 1.37.5 @ 6ed6921) | S | in | Not researched | U | unassigned | none | Not started | crp-1.37.5 | — | — | OSV-CONFIG-002 | (featureStates in /api/config) | Two more flags are documented for operators: pm-30529-webauthn-related-origins (description) and windows-native-credential-sync | — | — | CRP row from the weekly upstream review (2026-11-02). Behaviour not yet researched against a 1.37.5 reference instance; the pinned baseline remains 1.37.4. | VW #7841 (commit b723afe08a); CRP-014, VW 1.37.5 release notes |
 | `OSV-CONFIG-013` | Configurable Fill Assist rules URL (1.37.5) (ref 1.37.5 @ 6ed6921) | S | in | Not researched | U | unassigned | none | Not started | crp-1.37.5 | — | — | OSV-CONFIG-001, OSV-CONFIG-002 | GET /api/config | FILL_ASSIST_RULES_URL configures the Fill Assist rules URL the server hands to clients in /api/config | — | — | CRP row from the weekly upstream review (2026-11-02). Behaviour not yet researched against a 1.37.5 reference instance; the pinned baseline remains 1.37.4. | VW #7791 (commit 863395f5e2); CRP-015, VW 1.37.5 release notes |
+| `OSV-CONFIG-014` | Offline full-address IP allow-list matcher (clients: None; offline helper only) | S | in | In development | U | Software Engineer 1 | unit: `apps/server/test/ip-allow-list.test.ts` | Not started | baseline-1.37.4 | — | — | — | None; pure offline helper with no runtime caller | Strict full-address IPv4/IPv6 literal and CIDR validation; mapped IPv6 identities normalize to IPv4 before network masking, with mapped /96-/128 converted to IPv4 /0-/32 and shorter mapped prefixes rejected. Canonicalization is deterministic and idempotent. Native IPv6 stays separate. Empty lists, malformed requests and any invalid candidate entry deny the entire predicate result without coercion or partial-list salvage. | Offline boolean predicate only; no enforcement, dry-run route or admin bypass | None | Synthetic offline contract coverage only; implementation and tests await merge. No reference-server parity, runtime enforcement, configuration writer, persistence, activation, recovery, trusted-ingress proof, client verification or full-feature acceptance is claimed. Contract review does not constitute implementation Security approval. | Clean-room full-address IP matching contract, N1-N5 (reviewed 2026-11-08); apps/server/src/policy/ip-allow-list.ts; apps/server/test/ip-allow-list.test.ts |

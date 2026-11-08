@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { matchesAllowList, validateAllowList } from "../src/policy/ip-allow-list";
 
-// Synthetic full-address policy cases; no reference-server parity or ingress claim.
+// OSV-CONFIG-014: synthetic full-address policy cases; no reference-server parity or ingress claim.
 const v4 = "192.0.2.10";
 const v6 = "2001:db8:1:2::10";
 const mapped = ["::ffff:192.0.2.10", "::ffff:c000:20a", "0:0:0:0:0:FFFF:C000:020A"];

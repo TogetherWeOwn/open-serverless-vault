@@ -60,9 +60,53 @@ permitted for this fixture.
 
 ## Retained boundaries
 
-No request builder, keyed proxy, runtime route/auth/config/egress, cache/rate limit,
-account/email ownership decision, icon/report/UI work, schema, token path or crypto
-dependency is introduced. This does not consume G-C1 or satisfy full route closure,
+The OC-3 response fixtures introduce no request builder, keyed proxy, runtime
+route/auth/config/egress, cache/rate limit, account/email ownership decision,
+icon/report/UI work, schema, token path or crypto dependency. This does not consume G-C1 or satisfy full route closure,
 milestone acceptance, launch or recovery evidence. The future live route retains
 M2 auth, A2-M1 cache/rate and A2-M2 verified-email proof/normalisation/denial facts,
 and OD-7 live-provider approval unchanged. Internal icons remain excluded.
+
+## OC-4 synthetic-only request builder
+
+`tools/contract/src/offline/hibp-request.ts` implements the accepted mocked request
+contract, revision `4355685e-d77a-4500-ba8c-e38f390425f5`. It synchronously returns
+an internal `Request` or the fixed `{ ok: false, reason: "request-refused" }`.
+There is no transport, environment lookup, real-key interface or mounted route.
+Only the exported `OC4_SYNTHETIC_KEY_NOT_A_CREDENTIAL` test sentinel is accepted.
+Extra input fields are refused. Usernames are nonempty, at most 1024 UTF-16 units,
+with no ASCII controls, lone surrogates or exact dot/double-dot segments. Input is
+neither normalized nor decoded; the platform encoder encodes it once as one segment.
+
+The selected mock is GET against the fixed HTTPS HIBP API-v3 origin and lowercase
+`/api/v3/breachedaccount/{encodedUsername}?truncateResponse=false`, with a null
+body, semantic `hibp-api-key` and `user-agent` headers, `redirect: error`,
+`credentials: omit`, and `cache: no-store`. The user agent derives from `PRODUCT.name`
+plus the literal ` offline-contract`; branding is not duplicated in tooling.
+
+Provenance is deliberately bounded: GET/API-v3/encoded account and required
+semantic headers are documentary facts. The accepted contract cites search-indexed
+[official documentation](https://haveibeenpwned.com/API/v3), a mutable
+[third-party API reference](https://skmtc.dev/haveibeenpwned/apis/have-i-been-pwned-api-v3/docs/breachedaccount/%3Aaccount/get),
+and [commit-pinned client API documentation](https://github.com/wKovacs64/hibp/blob/41a218cd6b879d4572e152dc29e1d14cc3ec5fbb/API.md).
+Lowercase path spelling, the explicit full-record query, user-agent value and
+safety restrictions are OSV choices, **not reference-server request parity**.
+There was no provider capture; exact reference request bytes and live compatibility
+remain unknown. This implementation consumes the accepted contract, not server source.
+
+`tools/contract/test/hibp-request.test.ts` exercises literal delimiter/Unicode URLs,
+malformed/override inputs, fixed failures and diagnostic contamination. It reuses
+the OC-3 not-found fixture plus existing check/report primitives without adding a
+response corpus or serializer. The successful sentinel-bearing Request stays inside
+the mock; fixed-label boolean checks do not print sensitive values. Mock response
+bodies, headers, status text and exceptions are not report payloads. These are offline
+artifact assertions, not a claim of production-wide redaction or a live response adapter.
+
+A recording-only integration injects an in-memory transport into the existing
+fixed-counterparty helper unchanged, with one trusted host/endpoint and zero
+redirects. The helper regenerates a `redirect: manual` Request (distinct from the
+builder's `error` policy). Every redirect status, already-followed response and
+transport throw refuses without a follow-up call. Global fetch and Node network
+entry-point guards must stay uninvoked. The existing Actions unit and
+builder-independence jobs discover this test; no local suite, dependency or workflow
+change is needed. All later-live prerequisites above remain in force.

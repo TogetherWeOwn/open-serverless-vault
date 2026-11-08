@@ -207,7 +207,10 @@ describe("corpus", () => {
       const { m, fx } = build();
       fx.file = file;
       let reads = 0;
-      const out = validateCorpus(m, FEATURES, () => (reads++, null)).join("\n");
+      const out = validateCorpus(m, FEATURES, () => {
+        reads++;
+        return null;
+      }).join("\n");
       expect(out).toMatch(/unsafe fixture path/);
       expect(reads).toBe(0);
     }

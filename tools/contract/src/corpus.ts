@@ -232,9 +232,15 @@ export function validateCorpus(
   else {
     manifest.sources.forEach((s: unknown, i) => {
       const w = `sources[${i}]`;
-      if (!isObj(s)) return void out.push(`${w}: must be an object`);
+      if (!isObj(s)) {
+        out.push(`${w}: must be an object`);
+        return;
+      }
       onlyKeys(s, ["id", "revision", "section"], w, out);
-      if (!isStr(s.id)) return void out.push(`${w}: id must be a non-empty string`);
+      if (!isStr(s.id)) {
+        out.push(`${w}: id must be a non-empty string`);
+        return;
+      }
       if (!isStr(s.revision)) out.push(`${w}: revision must be a non-empty string`);
       if (s.section !== undefined && !isStr(s.section)) out.push(`${w}: bad section`);
       if (revisions.has(s.id)) out.push(`duplicate source id ${s.id}`);
@@ -248,9 +254,15 @@ export function validateCorpus(
     const seen = new Set<string>();
     manifest.clients.forEach((c: unknown, i) => {
       const w = `clients[${i}]`;
-      if (!isObj(c)) return void out.push(`${w}: must be an object`);
+      if (!isObj(c)) {
+        out.push(`${w}: must be an object`);
+        return;
+      }
       onlyKeys(c, ["id", "version"], w, out);
-      if (!isStr(c.id) || !isStr(c.version)) return void out.push(`${w}: id and version required`);
+      if (!isStr(c.id) || !isStr(c.version)) {
+        out.push(`${w}: id and version required`);
+        return;
+      }
       if (seen.has(c.id)) out.push(`duplicate client id ${c.id}`);
       seen.add(c.id);
     });
@@ -264,7 +276,10 @@ export function validateCorpus(
   else {
     manifest.fixtures.forEach((r: unknown, i) => {
       const w = `fixtures[${i}]`;
-      if (!isObj(r)) return void out.push(`${w}: must be an object`);
+      if (!isObj(r)) {
+        out.push(`${w}: must be an object`);
+        return;
+      }
       onlyKeys(r, ["id", "file", "sha256", "source", "synthetic"], w, out);
       const id = isStr(r.id) ? r.id : null;
       if (id === null) out.push(`${w}: id must be a non-empty string`);
@@ -285,14 +300,18 @@ export function validateCorpus(
         out.push(`${name}: cannot read ${r.file}: ${e instanceof Error ? e.message : String(e)}`);
         return;
       }
-      if (bytes === null) return void out.push(`${name}: fixture file missing ${r.file}`);
+      if (bytes === null) {
+        out.push(`${name}: fixture file missing ${r.file}`);
+        return;
+      }
       if (SHA256.test(String(r.sha256)) && sha256Hex(bytes) !== r.sha256)
         out.push(`${name}: sha256 mismatch for ${r.file}`);
       let parsed: unknown;
       try {
         parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
       } catch (e) {
-        return void out.push(`${name}: ${r.file} is not valid JSON: ${(e as Error).message}`);
+        out.push(`${name}: ${r.file} is not valid JSON: ${(e as Error).message}`);
+        return;
       }
       if (!checkFixtureShape(parsed, `${name} (${r.file})`, out)) return;
       const f = parsed as CorpusFixture;
@@ -315,7 +334,10 @@ export function validateCorpus(
   else {
     manifest.rows.forEach((r: unknown, i) => {
       const w = `rows[${i}]`;
-      if (!isObj(r)) return void out.push(`${w}: must be an object`);
+      if (!isObj(r)) {
+        out.push(`${w}: must be an object`);
+        return;
+      }
       onlyKeys(
         r,
         [

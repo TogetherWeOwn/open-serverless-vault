@@ -26,7 +26,6 @@ CREATE TABLE admin_audit_events (
   change_json TEXT CHECK (change_json IS NULL OR (length(CAST(change_json AS BLOB)) <= 2048 AND json_valid(change_json))),
   risk_panel TEXT NOT NULL CHECK (risk_panel IN ('not_required', 'completed')),
   ip_prefix TEXT,
-  -- Initial keys have no RiskPanel toggle; future variants need review.
   CHECK (risk_panel = 'not_required'),
   CHECK (COALESCE(
     (event = 'audit_export' AND section = 'audit' AND target_kind = 'audit_view'

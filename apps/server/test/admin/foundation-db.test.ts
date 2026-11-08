@@ -69,7 +69,14 @@ beforeEach(async () => {
   const db = getTestDb();
   await emptyDatabase(db);
   await applyMigrations(db, MIGRATION_FILES);
-  await db.exec("UPDATE admin_state SET state = 'sealed' WHERE id = 1;");
+  // Synthetic opaque verifier storage satisfies the existing sealed-state CHECK;
+  // this fixture does not run password verification or introduce a credential.
+  await db
+    .prepare(
+      "UPDATE admin_state SET state = 'sealed', admin_verifier_alg = 'pbkdf2-sha256', admin_verifier_iterations = 600000, admin_verifier_salt = ?1, admin_verifier_hash = ?2 WHERE id = 1;",
+    )
+    .bind(new Uint8Array(32).fill(1), new Uint8Array(32).fill(2))
+    .run();
   await createSession(env(), sessionHash, NOW - 100, NOW + 100, NOW + 1000, null);
 });
 

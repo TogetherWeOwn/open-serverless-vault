@@ -234,7 +234,9 @@ describe("MT-2 upgrade path", () => {
     expect(oldValueDiffs(rowsBefore, rowsAfter)).toEqual([]);
     // Tamper control: the comparator must notice a changed value or a lost row.
     const tampered = structuredClone(rowsAfter);
-    const victim = Object.entries(tampered).find(([, rows]) => rows.length > 0);
+    const victim = Object.entries(tampered).find(
+      ([table, rows]) => rows.length > 0 && (rowsBefore[table]?.length ?? 0) > 0,
+    );
     const firstRow = victim?.[1][0];
     const firstCol = firstRow ? Object.keys(firstRow)[0] : undefined;
     if (!victim || !firstRow || !firstCol) throw new Error("fixture has no rows to tamper");
@@ -254,7 +256,7 @@ describe("MT-2 upgrade path", () => {
   });
 
   it("R-1: default fixtures carry no provider rows; the harness seeder is the only writer", async () => {
-    for (const version of ["0001", "0002", "0003", "0004", "0005"]) {
+    for (const version of ["0001", "0002", "0003", "0004", "0005", "0006"]) {
       const sql = FIXTURE_SQL_BY_VERSION[version] ?? "";
       expect(sql, `v${version} fixture mentions no twofactor INSERT`).not.toMatch(
         /INSERT INTO twofactor/i,
@@ -299,6 +301,7 @@ describe("MT-2 upgrade path", () => {
         "0003_m2_personal_vault.sql",
         "0004_m3_advanced_personal.sql",
         "0005_m4_org_schema.sql",
+        "0006_admin_foundation.sql",
       ]);
       return;
     }

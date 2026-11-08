@@ -93,7 +93,7 @@ const t01Facts: EaFacts = {
   granteeId: B,
 };
 
-describe("T01 create", () => {
+describe("OSV-EA-001 T01 create", () => {
   it("creates an invited grant with a normalized-unique email and mail intent", () => {
     const g = only(run("T01", [], ctx(), t01Facts, "new"));
     expect(g).toMatchObject({
@@ -160,6 +160,7 @@ describe("T01 create", () => {
         "new",
       );
       expect(plan(known).grants).toHaveLength(2);
+      expect(plan(known).intents.some((intent) => intent.kind === "create-stub")).toBe(false);
       expect(plan(known).grants[1]).toMatchObject({
         granteeId: C,
         status: mailEnabled ? 0 : 1,
@@ -192,6 +193,32 @@ describe("T01 create", () => {
     denied(run("T01", [], ctx(), facts({ ...t01Facts, domainAllowed: undefined }), "new"));
     denied(run("T01", [], ctx(), { ...t01Facts, email: "" }, "new"));
     denied(run("T01", [grant()], ctx(), t01Facts, "g1"));
+  });
+
+  it("rejects missing account lookup evidence without returning a snapshot or intents", () => {
+    const rows = [grant({ id: "old", granteeId: C })];
+    const before = rows.map((row) => ({ ...row }));
+    for (const mailEnabled of [true, false]) {
+      for (const invitationsAllowed of [true, false, undefined]) {
+        for (const granteeId of [B, null]) {
+          const result = run(
+            "T01",
+            rows,
+            ctx({ mailEnabled }),
+            facts({ ...t01Facts, accountExists: undefined, invitationsAllowed, granteeId }),
+            "new",
+          );
+          expect(result).toEqual({
+            kind: "denied",
+            status: 400,
+            message: "Grantee user does not exist",
+          });
+          expect(result).not.toHaveProperty("grants");
+          expect(result).not.toHaveProperty("intents");
+          expect(rows).toEqual(before);
+        }
+      }
+    }
   });
 
   it("switches on invitations for unknown accounts", () => {
@@ -296,7 +323,7 @@ describe("T02 to T05 invitation flow", () => {
   });
 });
 
-describe("T06 update", () => {
+describe("OSV-EA-003 T06 update", () => {
   const upd = { type: 1, waitTimeDays: 30 };
 
   it("checks the actor before payload and state errors", () => {

@@ -263,10 +263,13 @@ export function planEaTransition(
       )
     )
       return deny();
-    if (facts.accountExists !== true && facts.invitationsAllowed !== true)
+    if (
+      facts.accountExists !== true &&
+      (facts.accountExists !== false || facts.invitationsAllowed !== true)
+    )
       return deny("Grantee user does not exist");
     // Stub creation and invite signing are not executed by this model.
-    if (!facts.accountExists) intents.push({ kind: "create-stub", email: facts.email });
+    if (facts.accountExists === false) intents.push({ kind: "create-stub", email: facts.email });
     const auto = !context.mailEnabled && facts.accountExists === true;
     const created: EaGrant = {
       id: grantId,

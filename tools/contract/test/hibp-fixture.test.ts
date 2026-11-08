@@ -146,7 +146,14 @@ describe("OSV-VAULT-025 offline HIBP fixtures (R2 §A.5; m5-contracts §A.2 OC-3
     const pascalCase = Object.fromEntries(
       fields.map((f) => [f.charAt(0).toUpperCase() + f.slice(1), "SYNTHETIC UNKNOWN"]),
     );
-    for (const body of [[], [pascalCase], pascalCase, null, {}, { ...fixture.noKey.body, extra: true }]) {
+    for (const body of [
+      [],
+      [pascalCase],
+      pascalCase,
+      null,
+      {},
+      { ...fixture.noKey.body, extra: true },
+    ]) {
       expect(failures(noKeyChecks, captured({ status: 200, body })).length).toBeGreaterThan(0);
     }
     for (const field of fields) {
@@ -154,7 +161,9 @@ describe("OSV-VAULT-025 offline HIBP fixtures (R2 §A.5; m5-contracts §A.2 OC-3
       delete body[field];
       expect(failures(noKeyChecks, captured({ status: 200, body })).length).toBeGreaterThan(0);
     }
-    expect(failures(noKeyChecks, captured({ ...fixture.noKey, status: 201 })).length).toBeGreaterThan(0);
+    expect(
+      failures(noKeyChecks, captured({ ...fixture.noKey, status: 201 })).length,
+    ).toBeGreaterThan(0);
   });
 
   it("preserves exact upstream-not-found mapping 404 {} (not null, array or empty text)", () => {
@@ -182,8 +191,9 @@ describe("OSV-VAULT-025 offline HIBP fixtures (R2 §A.5; m5-contracts §A.2 OC-3
       { ...body, errorModel: { ...body.errorModel, message: "SYNTHETIC different" } },
       { ...body, errorModel: { ...body.errorModel, object: "SYNTHETIC different" } },
     ]) {
-      expect(failures(upstreamErrorChecks, captured({ status: 400, body: malformed })).length)
-        .toBeGreaterThan(0);
+      expect(
+        failures(upstreamErrorChecks, captured({ status: 400, body: malformed })).length,
+      ).toBeGreaterThan(0);
     }
     for (const field of e1Fields) {
       const missing = { ...body };
@@ -191,13 +201,18 @@ describe("OSV-VAULT-025 offline HIBP fixtures (R2 §A.5; m5-contracts §A.2 OC-3
       expect(isE1(missing)).toBe(false);
     }
     for (const field of [
-      "error", "error_description", "exceptionMessage", "exceptionStackTrace",
-      "innerExceptionMessage", "object",
+      "error",
+      "error_description",
+      "exceptionMessage",
+      "exceptionStackTrace",
+      "innerExceptionMessage",
+      "object",
     ]) {
       expect(isE1({ ...body, [field]: "SYNTHETIC wrong" })).toBe(false);
     }
-    expect(failures(upstreamErrorChecks, captured({ ...fixture.upstreamError, status: 500 })).length)
-      .toBeGreaterThan(0);
+    expect(
+      failures(upstreamErrorChecks, captured({ ...fixture.upstreamError, status: 500 })).length,
+    ).toBeGreaterThan(0);
   });
 
   it("keeps synthetic key/email/secret sentinels out of serialized diagnostics and logs", () => {
@@ -236,7 +251,11 @@ describe("OSV-VAULT-025 offline HIBP fixtures (R2 §A.5; m5-contracts §A.2 OC-3
         skipped: [],
       });
     }
-    const artifacts = JSON.stringify({ diagnostics, report: checkReport("osv", diagnostics), fixture });
+    const artifacts = JSON.stringify({
+      diagnostics,
+      report: checkReport("osv", diagnostics),
+      fixture,
+    });
     // Boolean assertions prevent a failing sentinel check from echoing a payload.
     expect(sentinels.some((s) => artifacts.includes(s))).toBe(false);
     expect(spies.every((spy) => spy.mock.calls.length === 0)).toBe(true);

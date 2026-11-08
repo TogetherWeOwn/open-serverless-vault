@@ -39,7 +39,7 @@ released envelope above:
 - `futureProjections` — count-only / marker-only examples for not-yet-
   admitted producers; exact CIDRs never appear as audit values.
 - `secretScan` — forbidden substrings and allowed IP prefixes; all files in
-  this directory must stay free of secret-shaped and exact-CIDR values.
+  this directory must stay free of secret material and exact-CIDR values.
 
 ## Consumer
 

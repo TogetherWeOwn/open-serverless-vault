@@ -103,6 +103,8 @@ const corpus = JSON.parse(
   secretScan: { forbiddenSubstrings: string[]; allowedPrefixes: string[] };
 };
 
+type Corpus = typeof corpus;
+
 const rowByRef = new Map(corpus.rows.map((row) => [row.rowRef, row]));
 
 // Pinned §4.1 sort: at descending, then namespaced row id descending in binary
@@ -205,6 +207,76 @@ function splitCells(record: string): string[] {
 // serialised as JSON text, or null when the row carries no change.
 function changeCell(row: Row): string | null {
   return row.change === null ? null : JSON.stringify(row.change);
+}
+
+// Secret-scan detectors shared by the positive sweep and its negative
+// controls: exact CIDRs (IPv4 or IPv6, including scheme-like forms) and
+// generic secret-shaped tokens.
+const exactCidrPattern =
+  /(?<![\w:])(\d{1,3}\.){3}\d{1,3}\/\d{1,2}|[0-9a-fA-F:]+:\/\/|\b[0-9a-fA-F]{0,4}:[0-9a-fA-F:]+\/\d{1,3}/g;
+const secretShapedPattern = /(?:secret|csrf|token)[-_][0-9a-z]{6,}|bearer\s+\S|akia[0-9a-z]{6,}/gi;
+
+function collectLiteralStrings(value: unknown, out: Set<string>): void {
+  if (typeof value === "string") {
+    out.add(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectLiteralStrings(item, out);
+    return;
+  }
+  if (typeof value === "object" && value !== null) {
+    for (const item of Object.values(value)) collectLiteralStrings(item, out);
+  }
+}
+
+// Literal-only exemptions for the secret-shaped detector: declared enum and
+// projection marker names (for example the redacted "secret_changed"
+// projection kind) are contract labels, not secret material. Anything not an
+// exact declared literal still fails. Exact CIDRs get no such exemption —
+// only the declared allowed prefixes are permitted.
+function declaredScanExemptions(scanCorpus: Corpus): Set<string> {
+  const literals = new Set<string>();
+  collectLiteralStrings(scanCorpus.closedEnums, literals);
+  collectLiteralStrings(scanCorpus.futureProjections, literals);
+  return literals;
+}
+
+// Applies every applicable absence check to every promised artifact: the
+// corpus JSON minus the denylist declaration itself (so rows, scenarios,
+// views, view error cases, pending reasons, provenance, CSV expectations
+// and projections are all covered) plus the fixture README. Members of the
+// forbidden list are still reported by their own substring check; other
+// detectors skip them only to avoid duplicate reporting.
+function findScanViolations(scanCorpus: Corpus, readmeText: string): string[] {
+  const scannedCorpus = {
+    ...scanCorpus,
+    secretScan: { ...scanCorpus.secretScan, forbiddenSubstrings: [] },
+  };
+  const artifacts: [string, string][] = [
+    ["corpus.json", JSON.stringify(scannedCorpus)],
+    ["README.md", readmeText],
+  ];
+  const exemptions = declaredScanExemptions(scanCorpus);
+  const violations: string[] = [];
+  for (const [name, artifact] of artifacts) {
+    for (const forbidden of scanCorpus.secretScan.forbiddenSubstrings) {
+      if (artifact.includes(forbidden)) {
+        violations.push(`${name}: forbidden substring ${JSON.stringify(forbidden)}`);
+      }
+    }
+    for (const match of artifact.match(exactCidrPattern) ?? []) {
+      if (!scanCorpus.secretScan.allowedPrefixes.includes(match)) {
+        violations.push(`${name}: exact CIDR ${match}`);
+      }
+    }
+    for (const match of artifact.match(secretShapedPattern) ?? []) {
+      if (!exemptions.has(match) && !scanCorpus.secretScan.forbiddenSubstrings.includes(match)) {
+        violations.push(`${name}: secret-shaped value ${match}`);
+      }
+    }
+  }
+  return violations;
 }
 
 describe("admin-foundation offline corpus (TWO-4814 rev 633b6df1; m5-contracts B.4 OC-B1)", () => {
@@ -638,36 +710,39 @@ describe("admin-foundation offline corpus (TWO-4814 rev 633b6df1; m5-contracts B
   });
 
   it("scans the entire corpus and directory for secrets, exact CIDRs and credential material", () => {
-    // Everything except the intentional denylist declaration itself is in
-    // scope: rows, scenarios, views, view error cases, pending reasons,
-    // provenance, CSV expectations and projections, plus the fixture README.
-    const scannedCorpus = {
-      ...corpus,
-      secretScan: { ...corpus.secretScan, forbiddenSubstrings: [] },
-    };
+    // Every file in fixtures/admin-foundation/ is in scope, and every
+    // detector applies to every artifact: rows, scenarios, views, view error
+    // cases, pending reasons, provenance, CSV expectations and projections
+    // plus the fixture README. Only the denylist declaration itself and
+    // exact declared literals are exempt.
     const readme = readFileSync(
       new URL("../fixtures/admin-foundation/README.md", import.meta.url),
       "utf8",
     );
-    const corpusArtifact = JSON.stringify(scannedCorpus);
-    for (const artifact of [corpusArtifact, readme]) {
-      for (const forbidden of corpus.secretScan.forbiddenSubstrings) {
-        expect(artifact).not.toContain(forbidden);
-      }
-    }
-    const cidr =
-      /(?<![\w:])(\d{1,3}\.){3}\d{1,3}\/\d{1,2}|[0-9a-fA-F:]+:\/\/|\b[0-9a-fA-F]{0,4}:[0-9a-fA-F:]+\/\d{1,3}/g;
-    for (const match of corpusArtifact.match(cidr) ?? []) {
-      expect(corpus.secretScan.allowedPrefixes).toContain(match);
-    }
-    const secretShapedToken =
-      /(?:secret|csrf|token)[-_][0-9a-z]{6,}|bearer\s+\S|akia[0-9a-z]{6,}/gi;
+    expect(findScanViolations(corpus, readme)).toEqual([]);
     for (const row of corpus.rows) {
-      const { credentialKind: _kind, ...scan } = row;
-      const json = JSON.stringify(scan);
-      expect(json).not.toMatch(secretShapedToken);
       const detail = (row as unknown as Record<string, unknown>).detail;
       expect(detail).toBeUndefined();
     }
+  });
+
+  it("rejects planted secrets and unlisted CIDRs in every scanned surface", () => {
+    // Negative controls for the absence sweep: each planted value must be
+    // rejected, proving no scanned surface silently skips a detector.
+    const readme = readFileSync(
+      new URL("../fixtures/admin-foundation/README.md", import.meta.url),
+      "utf8",
+    );
+    const doctored = JSON.parse(JSON.stringify(corpus)) as Corpus;
+    const firstError = doctored.viewErrorCases[0];
+    if (!firstError) throw new Error("missing error case");
+    (firstError as unknown as Record<string, unknown>).reason = "token-synthetic12345";
+    const firstPending = doctored.pending[0];
+    if (!firstPending) throw new Error("missing pending entry");
+    firstPending.reason = "csrf-token-synthetic99";
+    expect(findScanViolations(doctored, readme)).not.toEqual([]);
+    expect(findScanViolations(corpus, `${readme}\n203.0.113.7/32\n`)).not.toEqual([]);
+    expect(findScanViolations(corpus, `${readme}\ncsrf-token-deadbeef\n`)).not.toEqual([]);
+    expect(findScanViolations(doctored, `${readme}\n203.0.113.7/32\n`)).not.toEqual([]);
   });
 });

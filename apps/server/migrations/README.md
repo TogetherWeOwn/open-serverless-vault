@@ -80,6 +80,67 @@ the default fixture for every version contains no `twofactor` rows, the MT-2
 R-1 test pins both halves, and the secret-inventory lint (`R-1`) fails CI if
 anything under `apps/server/src` references the seeder or `test/migrations`.
 
+## What 0004 contains
+
+`0004_m3_advanced_personal.sql` prepares source schema only. It does not
+activate an endpoint, apply a live migration, implement crypto or establish
+milestone/auth readiness.
+
+- `twofactor` retains its composite PK and gains a nullable unique UUID `id`,
+  `secret_aead` (types 0/2/8 only, non-null id required) and a 32-byte
+  `recovery_code_hash` (type 8 only). No row or legacy data is backfilled.
+  Existing NULL-id harness rows are inert: no secret_aead, no verification or
+  fallback to `data`. That retained column is now non-secret provider metadata;
+  `last_used` is the type-0 TOTP step count, not a timestamp.
+- Future MFA writers must pair `kek_kid` with `secret_aead`, reject missing or
+  non-canonical ids and mismatched kids, and generate an immutable fresh UUID
+  on enrolment/replacement. KEK rotation and backups preserve the id. Enrolment
+  writes both recovery halves together; no runtime writer is added here.
+  No-backfill compatibility depends on the harness-only R-1 boundary and no
+  release of 0003 without 0004; if either changes, stop for Engineering review.
+
+- `attachments`: opaque filename/key, independent declared and actual byte
+  counts, pending/available state, ciphertext integrity hash and cleanup deadline.
+- `sends`: opaque metadata/key, nullable password verifier/salt/iteration triple
+  (32/64 bytes and server-set 100,000 iterations), counts, expiry/deletion and
+  file reservation/completion fields. Account PBKDF2 remains 600,000.
+- M2's `short_code_challenges.code_hash`/`kid`/`attempts` remain the sole short-code
+  scheme; `subject` carries a pending enrolment email. Only `invalidated_at` and
+  the `(user_id, purpose, consumed_at)` lookup are added. New purposes are
+  `email-2fa-login:v1`, `email-2fa-enrol:v1`, `protected-action-otp:v1`;
+  `new-device-otp:v1` is reserved, not activated. Existing purposes are unchanged.
+- WebAuthn, Duo and user-verification state tables are session-class, excluded
+  from backups. WebAuthn challenges are public; opaque library state must be
+  reviewed for absence of key material before its runtime writer ships. Duo
+  state/nonce and UVTs retain only SHA-256 comparison values for 256-bit inputs.
+  Pending Duo state references its user, retaining the submitted device identifier
+  without requiring a device row before full authentication. Later callbacks must
+  verify that binding. Post-authentication UVTs retain the composite device FK.
+- `delayed_object_deletions` retains original/trash locators and the deletion
+  deadline after the owning row disappears. No cascading owner FK may erase it.
+- Reuse `users.mfa_epoch`, `devices.twofactor_remember_hash`/`remember_epoch`/
+  `remember_expires_at`, every existing backup seal/abort/freeze field, and
+  `system_state` freeze/restore/install/schema fields. `mail_outbox.purpose`
+  already discriminates categories; no plaintext mail-token column is added.
+
+The v0004 fixture adds files, text/password/file Sends and MFA session state;
+provider seeding remains harness-only. v0001–v0003 generator streams are frozen.
+These are opaque PRNG fixtures, not cryptographic vectors: MT-4/MT-5 retain
+pre-release fail-closed activation, and `releases.json` remains unchanged.
+
+### Upgrade and rollback
+
+0004 adds tables, indexes and nullable columns; it removes/renames no M2
+field and rewrites no existing row or secret. MT-2 and MT-3 exercise old fixtures
+through the chain, while MT-6 continues probing the old guards on the expanded
+schema. Source regen uses an ephemeral in-memory SQLite database only; Actions
+runs the D1 six-test gate and scratch-only wrangler apply path.
+
+Rollback is to the prior application build while leaving the additive schema
+in place; never run a down migration or delete retained objects. Any future
+live application still needs its own backup/bookmark and release process.
+This card neither selects a backup encryption format nor installs this schema.
+
 ## Files
 
 - `0001_initial.sql` — the migration. **Never edit an applied migration.**

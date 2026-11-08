@@ -11,11 +11,12 @@
  * with zero test changes.
  */
 import { describe, expect, it } from "vitest";
-import { ENCRYPTED_COLUMN_EXCLUSIONS, ENCRYPTED_COLUMNS } from "./fixtures";
+import { ENCRYPTED_COLUMN_EXCLUSIONS, ENCRYPTED_COLUMNS, seedTwoFactorForTest } from "./fixtures";
 import {
   applyMigrations,
   applySqlScript,
   compareEncryptedColumns,
+  compareLegacyProviderMetadata,
   emptyDatabase,
   FIXTURE_SQL_BY_VERSION,
   foreignKeyCheck,
@@ -33,6 +34,9 @@ import {
  */
 const SENSITIVE_NAME_RULES: Array<(column: string) => boolean> = [
   (c) => c.endsWith("_wrapped"),
+  (c) => c.endsWith("_aead"),
+  (c) => c.endsWith("_hmac"),
+  (c) => c.endsWith("_sha256"),
   (c) => c.endsWith("_hash"),
   (c) => c.endsWith("_salt"),
   (c) => c.endsWith("_jwk"),
@@ -47,6 +51,26 @@ const SENSITIVE_NAME_RULES: Array<(column: string) => boolean> = [
 ];
 
 describe("MT-3 ciphertext preservation", () => {
+  it("tracks the MFA secret columns, not public provider metadata", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES);
+    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0004"] ?? "");
+    const user = await db.prepare("SELECT id FROM users LIMIT 1;").first<{ id: string }>();
+    await seedTwoFactorForTest(db, user?.id ?? "", 8);
+    const before = await snapshotEncryptedTables(db);
+    expect(compareLegacyProviderMetadata(before, await snapshotEncryptedTables(db))).toEqual([]);
+    await db.exec("UPDATE twofactor SET data = '{\"fixture\":true}';");
+    expect(compareEncryptedColumns(before, await snapshotEncryptedTables(db))).toEqual([]);
+    expect(compareLegacyProviderMetadata(before, await snapshotEncryptedTables(db))).toHaveLength(
+      1,
+    );
+    await db.exec("UPDATE twofactor SET recovery_code_hash = zeroblob(32);");
+    expect(compareEncryptedColumns(before, await snapshotEncryptedTables(db))).toHaveLength(1);
+    await db.exec("UPDATE twofactor SET secret_aead = 'fixture-changed';");
+    expect(compareEncryptedColumns(before, await snapshotEncryptedTables(db))).toHaveLength(2);
+  });
+
   it("every registry column exists in the current schema", async () => {
     const db = getTestDb();
     await emptyDatabase(db);
@@ -93,10 +117,17 @@ describe("MT-3 ciphertext preservation", () => {
       if (idx < 0) throw new Error(`fixture v${version} has no migration file`);
       await applyMigrations(db, MIGRATION_FILES.slice(0, idx + 1));
       await applySqlScript(db, fixture);
+      if (version >= "0003") {
+        const user = await db.prepare("SELECT id FROM users LIMIT 1;").first<{ id: string }>();
+        await seedTwoFactorForTest(db, user?.id ?? "");
+      }
       const before = await snapshotEncryptedTables(db);
       await applyMigrations(db, MIGRATION_FILES.slice(idx + 1));
       const after = await snapshotEncryptedTables(db);
       expect(compareEncryptedColumns(before, after), `v${version} ciphertext survives`).toEqual([]);
+      expect(compareLegacyProviderMetadata(before, after), `v${version} metadata survives`).toEqual(
+        [],
+      );
       expect(await foreignKeyCheck(db), `v${version} FK check empty`).toEqual([]);
     }
   });

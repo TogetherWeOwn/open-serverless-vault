@@ -48,6 +48,12 @@ const EXPECTED_TABLES = [
   "twofactor",
   "user_stamp_exceptions",
   "users",
+  "attachments",
+  "sends",
+  "webauthn_challenges",
+  "duo_states",
+  "user_verification_tokens",
+  "delayed_object_deletions",
 ];
 
 /** table -> [[from column, referenced table, referenced column]] */
@@ -70,6 +76,14 @@ const EXPECTED_FKS: Record<string, Array<[string, string, string]>> = {
   ciphers: [["user_id", "users", "id"]],
   folders: [["user_id", "users", "id"]],
   mail_outbox: [["user_id", "users", "id"]],
+  attachments: [["cipher_id", "ciphers", "id"]],
+  sends: [["user_id", "users", "id"]],
+  webauthn_challenges: [["user_id", "users", "id"]],
+  duo_states: [["user_id", "users", "id"]],
+  user_verification_tokens: [
+    ["user_id", "devices", "user_id"],
+    ["device_id", "devices", "identifier"],
+  ],
 };
 
 describe("MT-1 fresh apply", () => {
@@ -106,7 +120,7 @@ describe("MT-1 fresh apply", () => {
     });
   });
 
-  it("creates exactly the M1+M2 tables, all STRICT", async () => {
+  it("creates exactly the M1–M3 tables, all STRICT", async () => {
     const db = getTestDb();
     await emptyDatabase(db);
     await applyMigrations(db, MIGRATION_FILES);

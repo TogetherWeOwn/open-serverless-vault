@@ -18,6 +18,7 @@ import { generateFixtureTables, seedTwoFactorForTest } from "./fixtures";
 import {
   applyMigrations,
   applySqlScript,
+  cellKey,
   countRows,
   emptyDatabase,
   FIXTURE_SQL_BY_VERSION,
@@ -32,6 +33,42 @@ function versionOf(migrationName: string): string {
   const m = /^(\d+)_/.exec(migrationName);
   if (!m?.[1]) throw new Error(`migration without numeric prefix: ${migrationName}`);
   return m[1];
+}
+
+type RowSnapshot = Record<string, Record<string, unknown>[]>;
+
+/** Every row of every table, ordered by PRAGMA primary-key order (rowid if none). */
+async function snapshotRows(db: ReturnType<typeof getTestDb>): Promise<RowSnapshot> {
+  const snapshot: RowSnapshot = {};
+  for (const table of Object.keys(await countRows(db))) {
+    const pk = (await tableInfo(db, table))
+      .filter((c) => c.pk > 0)
+      .sort((a, b) => a.pk - b.pk)
+      .map((c) => `"${c.name}"`);
+    const order = pk.length > 0 ? pk.join(", ") : "rowid";
+    const res = await db
+      .prepare(`SELECT * FROM "${table}" ORDER BY ${order};`)
+      .all<Record<string, unknown>>();
+    snapshot[table] = res.results;
+  }
+  return snapshot;
+}
+
+/** Differences for every pre-existing column of every pre-existing row. */
+function oldValueDiffs(before: RowSnapshot, after: RowSnapshot): string[] {
+  const diffs: string[] = [];
+  for (const [table, rows] of Object.entries(before)) {
+    const next = after[table] ?? [];
+    if (next.length !== rows.length) diffs.push(`${table}: row count`);
+    rows.forEach((row, i) => {
+      for (const [col, value] of Object.entries(row)) {
+        if (cellKey(next[i]?.[col]) !== cellKey(value)) {
+          diffs.push(`${table}[${i}].${col}`);
+        }
+      }
+    });
+  }
+  return diffs;
 }
 
 describe("MT-2 upgrade path", () => {
@@ -79,8 +116,71 @@ describe("MT-2 upgrade path", () => {
     expect(await foreignKeyCheck(db)).toEqual([]);
   });
 
+  it("v0004 fixture loads files, Sends and session-class MFA state", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES);
+    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0004"] ?? "");
+    const expected: Record<string, number> = {};
+    for (const t of generateFixtureTables("0004")) {
+      if (t.name.startsWith("__")) continue;
+      expected[t.name] = (expected[t.name] ?? 0) + t.rows.length;
+    }
+    expect(await countRows(db)).toMatchObject({ ...expected, admin_state: 1 });
+    expect(expected.attachments).toBe(2);
+    expect(expected.sends).toBe(2);
+    expect(await foreignKeyCheck(db)).toEqual([]);
+  });
+
+  it("M2 fixtures upgrade without removing columns or rewriting rows", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES.slice(0, 3));
+    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0003"] ?? "");
+    const user = await db.prepare("SELECT id FROM users LIMIT 1;").first<{ id: string }>();
+    await seedTwoFactorForTest(db, user?.id ?? "");
+    const legacy = await db.prepare("SELECT * FROM twofactor;").first();
+    const before = await countRows(db);
+    const rowsBefore = await snapshotRows(db);
+    const columns = new Map<string, string[]>();
+    for (const table of Object.keys(before)) {
+      columns.set(
+        table,
+        (await tableInfo(db, table)).map((c) => c.name),
+      );
+    }
+    await applyMigrations(db, MIGRATION_FILES.slice(3));
+    const after = await countRows(db);
+    const rowsAfter = await snapshotRows(db);
+    // The legacy twofactor row gains only the new columns, all NULL (no backfill).
+    const legacyAfter = { ...legacy, id: null, secret_aead: null, recovery_code_hash: null };
+    expect(await db.prepare("SELECT * FROM twofactor;").first()).toEqual(legacyAfter);
+    expect(rowsBefore.twofactor?.length).toBe(1);
+    // Every old value of every old row survives, in primary-key order.
+    expect(oldValueDiffs(rowsBefore, rowsAfter)).toEqual([]);
+    // Tamper control: the comparator must notice a changed value or a lost row.
+    const tampered = structuredClone(rowsAfter);
+    const victim = Object.entries(tampered).find(([, rows]) => rows.length > 0);
+    const firstRow = victim?.[1][0];
+    const firstCol = firstRow ? Object.keys(firstRow)[0] : undefined;
+    if (!victim || !firstRow || !firstCol) throw new Error("fixture has no rows to tamper");
+    firstRow[firstCol] = `${String(firstRow[firstCol])}-tampered`;
+    expect(oldValueDiffs(rowsBefore, tampered)).toContain(`${victim[0]}[0].${firstCol}`);
+    victim[1].pop();
+    expect(oldValueDiffs(rowsBefore, tampered)).toContain(`${victim[0]}: row count`);
+    // The retained synthetic row has no AAD identity and cannot acquire a blob.
+    await expect(db.exec("UPDATE twofactor SET secret_aead = 'fixture';")).rejects.toThrow();
+    for (const [table, count] of Object.entries(before)) {
+      expect(after[table], `${table} row count`).toBe(count);
+      expect((await tableInfo(db, table)).map((c) => c.name)).toEqual(
+        expect.arrayContaining(columns.get(table) ?? []),
+      );
+    }
+    expect(await foreignKeyCheck(db)).toEqual([]);
+  });
+
   it("R-1: default fixtures carry no provider rows; the harness seeder is the only writer", async () => {
-    for (const version of ["0001", "0002", "0003"]) {
+    for (const version of ["0001", "0002", "0003", "0004"]) {
       const sql = FIXTURE_SQL_BY_VERSION[version] ?? "";
       expect(sql, `v${version} fixture mentions no twofactor INSERT`).not.toMatch(
         /INSERT INTO twofactor/i,
@@ -123,6 +223,7 @@ describe("MT-2 upgrade path", () => {
         "0001_initial.sql",
         "0002_admin_audit.sql",
         "0003_m2_personal_vault.sql",
+        "0004_m3_advanced_personal.sql",
       ]);
       return;
     }

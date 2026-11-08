@@ -17,11 +17,12 @@ import { generateFixtureSql, plaintextRecord } from "./fixtures";
 import fixtureV0001 from "./fixtures/v0001.sql?raw";
 import fixtureV0002 from "./fixtures/v0002.sql?raw";
 import fixtureV0003 from "./fixtures/v0003.sql?raw";
+import fixtureV0004 from "./fixtures/v0004.sql?raw";
 import { RELEASES } from "./harness";
 
 describe("MT-4 decrypt after migration", () => {
   it("generator is reproducible (same seed, same bytes)", () => {
-    for (const version of ["0001", "0002", "0003"]) {
+    for (const version of ["0001", "0002", "0003", "0004"]) {
       expect(generateFixtureSql(version), `v${version} reproducible`).toBe(
         generateFixtureSql(version),
       );
@@ -40,6 +41,10 @@ describe("MT-4 decrypt after migration", () => {
 
   it("committed v0003.sql is exactly what the generator emits", () => {
     expect(fixtureV0003).toBe(generateFixtureSql("0003"));
+  });
+
+  it("committed v0004.sql is exactly what the generator emits", () => {
+    expect(fixtureV0004).toBe(generateFixtureSql("0004"));
   });
 
   it("decrypt vectors run over every released version (activates at first release)", () => {

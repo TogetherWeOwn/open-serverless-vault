@@ -148,9 +148,7 @@ function deviceIdentifier(value: unknown): value is string {
 
 function ids(value: unknown): value is string[] {
   return (
-    Array.isArray(value) &&
-    Array.from(value).every(uuid) &&
-    new Set(value).size === value.length
+    Array.isArray(value) && Array.from(value).every(uuid) && new Set(value).size === value.length
   );
 }
 

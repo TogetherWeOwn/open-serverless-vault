@@ -23,12 +23,12 @@ types 17–29 and the internal no-emission marker 100 cannot form an intent.
 
 Payload keys retain the research contract's casing:
 
-| Types | Payload keys |
-| --- | --- |
-| 0, 1, 2 | `Id`, `UserId`, `OrganizationId`, `CollectionIds`, `RevisionDate` |
-| 3, 7, 8, 12, 13, 14 | `Id`, `UserId`, `RevisionDate` |
-| 4, 5, 6, 10, 11 | `UserId`, `Date` |
-| 15, 16 | `Id`, `UserId` |
+| Types               | Payload keys                                                      |
+| ------------------- | ----------------------------------------------------------------- |
+| 0, 1, 2             | `Id`, `UserId`, `OrganizationId`, `CollectionIds`, `RevisionDate` |
+| 3, 7, 8, 12, 13, 14 | `Id`, `UserId`, `RevisionDate`                                    |
+| 4, 5, 6, 10, 11     | `UserId`, `Date`                                                  |
+| 15, 16              | `Id`, `UserId`                                                    |
 
 Payloads have only UUIDs, UUID lists, nulls and UTC dates. No encrypted vault fields,
 plaintext contents, tokens, keys, `Reason`, names or arbitrary extension fields are

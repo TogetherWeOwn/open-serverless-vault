@@ -407,19 +407,16 @@ describe("payload metadata", () => {
     7,
     null,
   ];
-  it.each(BAD_IDS)(
-    "rejects malformed payload id %j",
-    (bad) => {
-      for (const event of ["cipher.update", "folder.delete", "auth-request.create"]) {
-        const i = intent(event);
-        i.payload.Id = bad;
-        expect(isNotificationIntent(i), event).toBe(false);
-      }
-      const u = intent("settings.domains.update");
-      u.payload.UserId = bad;
-      expect(isNotificationIntent(u)).toBe(false);
-    },
-  );
+  it.each(BAD_IDS)("rejects malformed payload id %j", (bad) => {
+    for (const event of ["cipher.update", "folder.delete", "auth-request.create"]) {
+      const i = intent(event);
+      i.payload.Id = bad;
+      expect(isNotificationIntent(i), event).toBe(false);
+    }
+    const u = intent("settings.domains.update");
+    u.payload.UserId = bad;
+    expect(isNotificationIntent(u)).toBe(false);
+  });
 });
 
 describe("explicit origin inputs", () => {

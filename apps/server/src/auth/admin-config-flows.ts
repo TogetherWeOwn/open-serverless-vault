@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/** Separate admin admission and bounded JSON decoding, without SQL or new proofs. */
+import type { Env } from "../env";
+import type { AdminWriteContext } from "../services/admin-config";
+import { type AdminSite, admitAdminConfigRequest } from "./admin-flows";
+import { adminHeaders } from "./admin-guard";
+
+// biome-ignore lint/suspicious/noExplicitAny: Hono context type varies by route.
+type Ctx = any;
+const MAX_BODY_BYTES = 16 * 1024;
+
+function json(c: Ctx, value: unknown, status: number): Response {
+  return c.json(value, status, { ...adminHeaders(), "X-Content-Type-Options": "nosniff" });
+}
+
+/** Bound actual stream bytes, including chunked requests or a false length header. */
+async function readBody(request: Request): Promise<{ value: unknown } | { status: 400 | 413 }> {
+  const reader = request.body?.getReader();
+  if (!reader) return { status: 400 };
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        await reader.cancel();
+        return { status: 413 };
+      }
+      chunks.push(chunk.value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { value: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) };
+  } catch {
+    return { status: 400 };
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function admitConfigSection(
+  c: Ctx,
+  env: Env,
+  site: AdminSite | null,
+  write: boolean,
+): Promise<Response | { context: AdminWriteContext; section: string; input: unknown }> {
+  try {
+    const admission = await admitAdminConfigRequest(c, env, site, write);
+    if (!admission.ok) return admission.response;
+    let input: unknown;
+    if (write) {
+      const body = await readBody(c.req.raw);
+      if ("status" in body)
+        return json(c, { error: body.status === 413 ? "body_limit" : "bad_request" }, body.status);
+      input = body.value;
+    }
+    return {
+      section: c.req.param("section"),
+      input,
+      context: {
+        sessionIdHash: admission.sessionIdHash,
+        nowUs: Date.now() * 1000,
+        ipPrefix: admission.ipPrefix,
+      },
+    };
+  } catch {
+    return json(c, { error: "store_unavailable" }, 503);
+  }
+}

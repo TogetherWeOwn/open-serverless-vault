@@ -179,6 +179,7 @@ async function sha256Bytes(data: Uint8Array): Promise<Uint8Array> {
 
 interface LiveSession {
   secret: Uint8Array;
+  idHash: Uint8Array;
   csrfToken: string;
 }
 
@@ -191,7 +192,7 @@ async function liveSession(c: Ctx, env: Env): Promise<LiveSession | null> {
   if (!row) return null;
   const now = nowUs();
   if (row.idleExpiresAt <= now || row.absoluteExpiresAt <= now) return null;
-  return { secret, csrfToken: await deriveCsrfToken(secret) };
+  return { secret, idHash, csrfToken: await deriveCsrfToken(secret) };
 }
 
 /** Verify the synchronizer token for a state-changing request. */
@@ -204,6 +205,32 @@ function checkCsrf(c: Ctx, session: LiveSession): boolean {
   const b = base64urlDecode(session.csrfToken);
   if (!a || !b) return false;
   return timingSafeEqual(a, b);
+}
+
+/** Reuse the existing session/Origin/CSRF admission for typed admin producers.
+ * The caller takes a fresh commit time after its bounded body read. */
+export async function admitAdminConfigRequest(
+  c: Ctx,
+  env: Env,
+  site: AdminSite | null,
+  write: boolean,
+): Promise<
+  | { ok: true; sessionIdHash: Uint8Array; ipPrefix: string | null }
+  | { ok: false; response: Response }
+> {
+  const session = await liveSession(c, env);
+  if (!session) return { ok: false, response: unauthorized(c) };
+  if (write) {
+    const precheck = admissionPrechecks(c, site);
+    if (precheck) return { ok: false, response: precheck };
+    if (!checkCsrf(c, session)) return { ok: false, response: forbidden(c, "csrf") };
+  }
+  const prefix = requestPrefix(c);
+  return {
+    ok: true,
+    sessionIdHash: session.idHash,
+    ipPrefix: prefix === "unknown" ? null : prefix,
+  };
 }
 
 interface SetupPost {

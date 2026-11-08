@@ -41,7 +41,7 @@ const FEATURE_ID = /^OSV-([A-Z]+)-(\d{3})$/;
 const DELTA_ID = /^OSV-DELTA-\d{3}$/;
 const DOMAIN_WILDCARD = /^OSV-([A-Z]+)-\*$/;
 const SCOPE = /^(in|out|OD-\d+|in \(OD-\d+\))$/;
-const PARITY_MEASURE = /^(baseline-1\.37\.4|crp-[0-9A-Za-z.-]+)$/;
+const PARITY_MEASURE = /^(baseline-1\.37\.4|crp-[0-9A-Za-z.-]+|local-only)$/;
 const UX_REF = /^(WV|AD)-\d{2}$/;
 const MILESTONE = /^M\d+$/;
 // Any token shaped like an ID counts as a citation, so a typo is caught, not skipped.
@@ -121,7 +121,7 @@ export function validateMatrix(doc) {
       err(at, `security_review must be one of ${SECURITY_REVIEW.join(", ")}`);
     }
     if (!PARITY_MEASURE.test(f.parity_measure ?? "")) {
-      err(at, "parity_measure must be baseline-1.37.4 or crp-<version>");
+      err(at, "parity_measure must be baseline-1.37.4, crp-<version> or local-only");
     }
     if (!isList(f.sources) || f.sources.length === 0 || !f.sources.every(isText)) {
       err(at, "sources must be a non-empty list of text");
@@ -302,7 +302,7 @@ export function render(doc) {
 
   const measures = [...new Set(doc.features.map((f) => f.parity_measure))];
   push(
-    "Baseline parity and current-release parity are separate measures. Rows by `parity_measure`: " +
+    "Baseline parity, current-release parity and local-only requirements are separate measures. Rows by `parity_measure`: " +
       `${measures.map((m) => `\`${m}\` ${doc.features.filter((f) => f.parity_measure === m).length}`).join(", ")}.`,
     "",
   );

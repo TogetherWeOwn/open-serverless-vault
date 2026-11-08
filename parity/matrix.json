@@ -5277,7 +5277,7 @@
       "scope": "in",
       "status": "In development",
       "evidence": "U",
-      "reference_version": "1.37.4 @ 7c188967 (tracking baseline only; no reference-server parity claim)",
+      "reference_version": "None; local-only clean-room contract (reviewed 2026-11-08)",
       "sources": [
         "Clean-room full-address IP matching contract, N1-N5 (reviewed 2026-11-08)",
         "apps/server/src/policy/ip-allow-list.ts",
@@ -5297,7 +5297,7 @@
       ],
       "security_review": "Not started",
       "known_limitations": "Synthetic offline contract coverage only; implementation and tests await merge. No reference-server parity, runtime enforcement, configuration writer, persistence, activation, recovery, trusted-ingress proof, client verification or full-feature acceptance is claimed. Contract review does not constitute implementation Security approval.",
-      "parity_measure": "baseline-1.37.4",
+      "parity_measure": "local-only",
       "depends_on": [],
       "ux_ref": []
     }

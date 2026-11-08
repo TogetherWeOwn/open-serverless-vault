@@ -334,6 +334,28 @@ describe("OC-5 synthetic injected four-report evaluation", () => {
     expect(evaluateReports(hostile, provider)).toEqual({ ok: false, reason: "invalid-input" });
   });
 
+  it("rejects trailing line terminators in tokens and directory domains", () => {
+    const provider = services();
+    provider.registrableDomain = (host) => host;
+    for (const ending of ["\n", "\r", " ", " "]) {
+      for (const key of ["id", "ownerSubjectId", "organizationId"]) {
+        const item = { ...login(), [key]: `a${ending}` };
+        expect(evaluateReports(snapshot([item]), provider)).toEqual({
+          ok: false,
+          reason: "invalid-input",
+        });
+      }
+      expect(evaluateReports({ ...snapshot(), subjectId: `a${ending}` }, provider)).toEqual({
+        ok: false,
+        reason: "invalid-input",
+      });
+      expect(
+        success({ ...snapshot([]), directory: { domains: [`example.com${ending}`] } }, provider)
+          .inactive2FA,
+      ).toEqual({ status: "unavailable", reason: "directory-invalid" });
+    }
+  });
+
   it("accepts exact structural maxima and arbitrarily long scalar passwords", () => {
     const input = snapshot(
       Array.from({ length: 256 }, (_, i) =>

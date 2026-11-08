@@ -11,6 +11,7 @@ import migration0002 from "../../migrations/0002_admin_audit.sql?raw";
 import migration0003 from "../../migrations/0003_m2_personal_vault.sql?raw";
 import migration0004 from "../../migrations/0004_m3_advanced_personal.sql?raw";
 import migration0005 from "../../migrations/0005_m4_org_schema.sql?raw";
+import migration0006 from "../../migrations/0006_admin_foundation.sql?raw";
 import manifestJson from "../../migrations/manifest.json";
 import releasesJson from "../../migrations/releases.json";
 import snapshotSql from "../../schema/schema.snapshot.sql?raw";
@@ -21,6 +22,7 @@ import fixtureV0002 from "./fixtures/v0002.sql?raw";
 import fixtureV0003 from "./fixtures/v0003.sql?raw";
 import fixtureV0004 from "./fixtures/v0004.sql?raw";
 import fixtureV0005 from "./fixtures/v0005.sql?raw";
+import fixtureV0006 from "./fixtures/v0006.sql?raw";
 
 export interface Manifest {
   version: number;
@@ -40,6 +42,7 @@ export const MIGRATION_FILES: MigrationFile[] = [
   { name: "0003_m2_personal_vault.sql", sql: migration0003 },
   { name: "0004_m3_advanced_personal.sql", sql: migration0004 },
   { name: "0005_m4_org_schema.sql", sql: migration0005 },
+  { name: "0006_admin_foundation.sql", sql: migration0006 },
 ];
 
 export const SCHEMA_SNAPSHOT_SQL: string = snapshotSql;
@@ -50,6 +53,7 @@ export const FIXTURE_SQL_BY_VERSION: Record<string, string> = {
   "0003": fixtureV0003,
   "0004": fixtureV0004,
   "0005": fixtureV0005,
+  "0006": fixtureV0006,
 };
 export const RELEASES: { released: string[] } = releasesJson;
 

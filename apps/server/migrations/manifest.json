@@ -6,6 +6,7 @@
     "0002_admin_audit.sql": "5132996297536397127c7c7e2a3f8d469f932e41192727b921e413c9355de6c8",
     "0003_m2_personal_vault.sql": "0dceee3052550eb0765ba3c6760aad32c5f3dfb506dd33ced2a52e8ec218d33a",
     "0004_m3_advanced_personal.sql": "c3f8dfa3f761cf816bc2f008d622da9a5c59522eb63f8f9b93627ea87ad51b8b",
-    "0005_m4_org_schema.sql": "11625f6e7a420113abe61b15a06a2df01b0f4bf9e0d131ffb7d25a5a6d4d57e9"
+    "0005_m4_org_schema.sql": "11625f6e7a420113abe61b15a06a2df01b0f4bf9e0d131ffb7d25a5a6d4d57e9",
+    "0006_admin_foundation.sql": "b84e3e06f040a5ef1ae161edd8e5be904a52f8255baedd293bc5a52d8d565f36"
   }
 }

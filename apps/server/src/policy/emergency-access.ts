@@ -352,7 +352,7 @@ export function planEaTransition(
       normalizeEaEmail(facts.tokenEmail) !== email ||
       !(
         row.granteeId === context.callerId ||
-        (row.email !== null && normalizeEaEmail(row.email) === email)
+        (row.granteeId === null && row.email !== null && normalizeEaEmail(row.email) === email)
       )
     )
       return deny();

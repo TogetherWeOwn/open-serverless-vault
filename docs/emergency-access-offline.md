@@ -36,6 +36,11 @@ or job code. No application entry point imports it.
   rather than assuming the legacy style. T01 requires a resolved `granteeId` for
   every known account, regardless of the mail switch, before duplicate checks.
   Unknown-account invitations may retain a null identity until registration.
+  T04/T05 treat a non-null `granteeId` as authoritative; normalized row-email
+  fallback applies only while unbound. A conflicting bound identity yields the
+  generic denial without effects, before state-specific checks. Same-ID callers
+  still need valid token, grant-id and current normalized token/caller-email
+  evidence. T02 recipient behavior and mail-disabled auto-accept rules are unchanged.
 - `planEaTransition` returns `plan`, `denied`, `unresolved` or `unused`. A denial
   contains only the contract's status/message pair; future HTTP adapters own the
   existing error envelope. Integer waits outside [1, 90] use exactly HTTP 400 and

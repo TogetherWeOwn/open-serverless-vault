@@ -260,7 +260,7 @@ describe("OSV-EA-001 T01 create", () => {
   });
 });
 
-describe("T02 to T05 invitation flow", () => {
+describe("OSV-EA-002 / OSV-AUTH-001 T02 to T05 invitation flow", () => {
   const invited = grant({ status: 0, hasKey: false, granteeId: B, email: "b@x.test" });
 
   it("T02 resends the invite for the grantor only, while pending", () => {
@@ -309,6 +309,115 @@ describe("T02 to T05 invitation flow", () => {
     denied(run("T04", [invited], asB, facts({ ...tok, tokenEmail: undefined })));
     denied(run("T04", [invited], asCaller(C, "c@x.test"), { ...tok, tokenEmail: "c@x.test" }));
     denied(run("T04", [grant()], asB, tok));
+  });
+
+  it("T04/T05 reject a conflicting bound identity without effects", () => {
+    const directory = new Map([
+      [A, "a@x.test"],
+      [B, "b@x.test"],
+      [C, "c@x.test"],
+    ]);
+    for (const transition of ["T04", "T05"] as const) {
+      for (const mailEnabled of [true, false]) {
+        for (const status of [0, 1, 2, 3, 4] as const) {
+          const row = Object.freeze(
+            grant({ status, email: status === 0 ? " C@X.TEST " : null, hasKey: status >= 2 }),
+          );
+          const rows = Object.freeze([row]);
+          const context = Object.freeze(ctx({ callerId: C, callerEmail: "c@x.test", mailEnabled }));
+          const evidence = Object.freeze({
+            tokenValid: true,
+            tokenGrantId: row.id,
+            tokenEmail: " C@X.test ",
+            tokenGrantorMatches: true,
+          });
+          const before = JSON.stringify({ rows, context, evidence });
+          expect(eaInvariantViolations(rows, directory)).toEqual([]);
+          const result = planEaTransition(transition, rows, row.id, context, evidence);
+          denied(result);
+          expect(result).not.toHaveProperty("grants");
+          expect(result).not.toHaveProperty("intents");
+          expect(eaHasSecretField(result)).toBe(false);
+          expect(JSON.stringify({ rows, context, evidence })).toBe(before);
+          expect(eaInvariantViolations(rows, directory)).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it("T04/T05 bind unbound email matches and preserve same-ID behavior in both mail modes", () => {
+    const directory = new Map([
+      [A, "a@x.test"],
+      [B, "b@x.test"],
+    ]);
+    for (const transition of ["T04", "T05"] as const) {
+      for (const mailEnabled of [true, false]) {
+        for (const binding of [
+          { granteeId: null, email: " B@X.TEST " },
+          { granteeId: B, email: "historical@x.test" },
+          { granteeId: B, email: null },
+        ]) {
+          const row = Object.freeze({ ...invited, ...binding });
+          const rows = Object.freeze([row]);
+          const context = Object.freeze({ ...asB, mailEnabled });
+          const evidence = Object.freeze({ ...tok, tokenGrantorMatches: true });
+          const before = JSON.stringify({ rows, context, evidence });
+          expect(eaInvariantViolations(rows, directory)).toEqual([]);
+          const result = planEaTransition(transition, rows, row.id, context, evidence);
+          const accepted = transition === "T05" || !mailEnabled;
+          expect(plan(result).grants).toEqual([
+            { ...row, granteeId: B, status: accepted ? 1 : 0, email: accepted ? null : row.email },
+          ]);
+          expect(plan(result).intents).toEqual([
+            ...(transition === "T05" && mailEnabled
+              ? [{ kind: "mail", template: "accepted", recipient: A }]
+              : []),
+            ...(accepted ? [{ kind: "revision", userId: A }] : []),
+          ]);
+          assertEaInvariants(rows, result, directory, true);
+          expect(JSON.stringify({ rows, context, evidence })).toBe(before);
+        }
+      }
+    }
+  });
+
+  it("T04/T05 retain token, pending-email and check-order denials in both mail modes", () => {
+    for (const transition of ["T04", "T05"] as const) {
+      for (const mailEnabled of [true, false]) {
+        for (const granteeId of [null, B]) {
+          const row = { ...invited, granteeId };
+          const context = { ...asB, mailEnabled };
+          const valid = { ...tok, tokenGrantorMatches: true };
+          for (const evidence of [
+            { ...valid, tokenValid: false },
+            facts({ ...valid, tokenValid: undefined }),
+            { ...valid, tokenGrantId: "other" },
+            { ...valid, tokenEmail: "c@x.test" },
+            facts({ ...valid, tokenEmail: undefined }),
+          ]) {
+            denied(run(transition, [row], context, evidence));
+          }
+          denied(run(transition, [row], { ...context, callerEmail: "new@x.test" }, valid));
+          if (transition === "T05") {
+            denied(run(transition, [row], context, { ...valid, tokenGrantorMatches: false }));
+          }
+        }
+        denied(
+          run(
+            transition,
+            [{ ...invited, granteeId: null, email: "c@x.test" }],
+            { ...asB, mailEnabled },
+            { ...tok, tokenGrantorMatches: true },
+          ),
+        );
+        const accepted = { ...invited, status: 1 as const, email: null };
+        expect(run(transition, [accepted], { ...asB, mailEnabled }, tok)).toEqual({
+          kind: "denied",
+          status: 400,
+          message: transition === "T05" ? "Emergency contact already accepted." : EA_INVALID,
+        });
+      }
+    }
   });
 
   it("T05 accepts with a grantor-matching token and notifies the grantor", () => {

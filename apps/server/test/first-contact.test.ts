@@ -254,9 +254,7 @@ describe.each([
     expect(config.featureFlags).toEqual([FORCED_FEATURE_FLAG]);
     expect(config.serverVersion).toBe("");
     expect(config.gitHash).toBe("");
-    await expect(resolve({ ...bindings, DOMAIN: raw } as Env, db)).rejects.toThrowError(
-      /DOMAIN/,
-    );
+    await expect(resolve({ ...bindings, DOMAIN: raw } as Env, db)).rejects.toThrowError(/DOMAIN/);
   });
 
   it.each([
@@ -273,9 +271,7 @@ describe.each([
       .prepare("UPDATE config_overrides SET value = ?1 WHERE key = ?2;")
       .bind(value, key)
       .run();
-    await expect(resolve(testEnv(db, absentConfigVars), db)).rejects.toThrowError(
-      new RegExp(key),
-    );
+    await expect(resolve(testEnv(db, absentConfigVars), db)).rejects.toThrowError(new RegExp(key));
   });
 
   it.each([false, 0])("does not treat a malformed falsy boolean %s as absent", async (raw) => {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// OSV-AUTH-029: synthetic offline contract coverage only; no runtime or client parity.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { verifyAccessAssertion } from "../src/auth/access-assertion";
 import {

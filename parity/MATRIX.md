@@ -2,14 +2,14 @@
 
 # Parity matrix
 
-Baseline: Vaultwarden 1.37.4 (`7c188967`). 210 feature rows, 14 deviation rows. How to read and update this matrix: [README](README.md).
+Baseline: Vaultwarden 1.37.4 (`7c188967`). 211 feature rows, 14 deviation rows. How to read and update this matrix: [README](README.md).
 
 ## Status by domain
 
 | Domain | Rows | Not researched | Specified | In development | Integration-tested |
 |---|---|---|---|---|---|
 | `OSV-VAULT` Personal vault items and operations | 32 | 4 | 28 |  |  |
-| `OSV-AUTH` Auth: accounts, sessions, devices | 28 | 3 | 25 |  |  |
+| `OSV-AUTH` Auth: accounts, sessions, devices | 29 | 3 | 25 | 1 |  |
 | `OSV-MFA` Auth: two-factor (MFA) | 13 | 4 | 9 |  |  |
 | `OSV-CRYPTO` Crypto and keys | 13 |  | 13 |  |  |
 | `OSV-ORG` Orgs, collections, groups, roles, policies | 36 | 9 | 27 |  |  |
@@ -22,9 +22,9 @@ Baseline: Vaultwarden 1.37.4 (`7c188967`). 210 feature rows, 14 deviation rows. 
 | `OSV-IMPEX` Import/export | 18 | 3 | 15 |  |  |
 | `OSV-BACKUP` Backup | 4 | 1 | 3 |  |  |
 | `OSV-CONFIG` Config and feature flags | 14 | 5 | 1 | 2 | 6 |
-| **Total** | **210** | 38 | 163 | 2 | 7 |
+| **Total** | **211** | 38 | 163 | 3 | 7 |
 
-Baseline parity, current-release parity and local-only requirements are separate measures. Rows by `parity_measure`: `baseline-1.37.4` 177, `crp-1.37.5` 32, `local-only` 1.
+Baseline parity, current-release parity and local-only requirements are separate measures. Rows by `parity_measure`: `baseline-1.37.4` 177, `crp-1.37.5` 32, `local-only` 2.
 
 ## M1 targets
 
@@ -103,7 +103,7 @@ Columns not shown take these values on every row unless the row says otherwise: 
 | `OSV-VAULT-031` | Bump the user revision once for a bulk cipher move (1.37.5) (ref 1.37.5 @ 6ed6921) | S | in | Not researched | U | unassigned | none | Not started | crp-1.37.5 | — | — | OSV-VAULT-015 | POST /api/ciphers/move (candidate) | A bulk cipher move advances the user revision date once for the whole operation instead of once per cipher | Unchanged from the baseline row(s) in depends_on (confirm on research) | No new crypto expected (confirm on research) | CRP row from the weekly upstream review (2026-11-02). Behaviour not yet researched against a 1.37.5 reference instance; the pinned baseline remains 1.37.4. | VW #7840 (commit f1c7eccd4a); CRP-026, VW 1.37.5 release notes |
 | `OSV-VAULT-032` | Remove expired cookies from the icon cookie jar (1.37.5) (ref 1.37.5 @ 6ed6921) | S | in | Not researched | U | unassigned | none | Not started | crp-1.37.5 | — | — | OSV-VAULT-023 | (icon fetching) | Expired cookies are dropped from the cookie jar the website icon service uses when fetching icons | Unchanged from the baseline row(s) in depends_on (confirm on research) | No new crypto expected (confirm on research) | CRP row from the weekly upstream review (2026-11-02). Behaviour not yet researched against a 1.37.5 reference instance; the pinned baseline remains 1.37.4. | VW #7905 (commit e2d63cfca3); CRP-027, VW 1.37.5 release notes |
 
-### `OSV-AUTH` Auth: accounts, sessions, devices (28)
+### `OSV-AUTH` Auth: accounts, sessions, devices (29)
 
 | ID | Name | Side | Scope | Status | Ev | Owner | Tests | Security | Measure | UX | Δ | Depends on | API endpoints (candidate) | Expected behaviour | Authorization | Crypto | Known limitations | Sources |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -135,6 +135,7 @@ Columns not shown take these values on every row unless the row says otherwise: 
 | `OSV-AUTH-026` | Registration verification email clicked endpoint (1.37.5) (ref 1.37.5 @ 6ed6921) | S | in | Not researched | U | unassigned | none | Not started | crp-1.37.5 | — | — | OSV-AUTH-001 | (registration verification; exact route to confirm) | The server exposes an endpoint that records that the registration verification email was clicked | Unauthenticated, token-bearing (confirm on research) | No new crypto expected (confirm on research) | CRP row from the weekly upstream review (2026-11-02). Behaviour not yet researched against a 1.37.5 reference instance; the pinned baseline remains 1.37.4. | VW #7790 (commit 42660af757); CRP-016, VW 1.37.5 release notes |
 | `OSV-AUTH-027` | Delete auth requests when a user is deleted (1.37.5) (ref 1.37.5 @ 6ed6921) | S | in | Not researched | U | unassigned | none | Not started | crp-1.37.5 | — | — | OSV-AUTH-012, OSV-AUTH-016 | (account deletion cascade) | Deleting a user also deletes that user's pending login-with-device auth requests | Unchanged from the baseline row(s) in depends_on (confirm on research) | No new crypto expected (confirm on research) | CRP row from the weekly upstream review (2026-11-02). Behaviour not yet researched against a 1.37.5 reference instance; the pinned baseline remains 1.37.4. | VW #7837 (commit 64895524e4); CRP-017, VW 1.37.5 release notes |
 | `OSV-AUTH-028` | Logout notification when a user is deleted (1.37.5) (ref 1.37.5 @ 6ed6921) | S | in | Not researched | U | unassigned | none | Not started | crp-1.37.5 | — | — | OSV-AUTH-012, OSV-NOTIF-003 | (account deletion cascade, notification hub) | Deleting a user sends a logout notification so the deleted user's connected clients sign out | Unchanged from the baseline row(s) in depends_on (confirm on research) | No new crypto expected (confirm on research) | CRP row from the weekly upstream review (2026-11-02). Behaviour not yet researched against a 1.37.5 reference instance; the pinned baseline remains 1.37.4. | VW #7839 (commit e056359a42); CRP-018, VW 1.37.5 release notes |
+| `OSV-AUTH-029` | Inert offline Access assertion verifier (ref None; local-only clean-room contract (reviewed 2026-11-08)) (clients: None; offline helper only) | S | in | In development | U | Software Engineer 2 | unit: `apps/server/test/auth-access-assertion.test.ts` | In review | local-only | — | — | — | None; pure offline helper with no runtime caller | Validate explicit clock, active issuer/audience config and a bounded offline public-key bundle before verifying the original RS256 assertion signing bytes and signed issuer/audience/time claims. Invalid inputs fail closed with fixed reasons and precedence. Return only a boolean proof or a fixed rejection reason, with no identity or reusable authority. | Offline verification only; no authentication, runtime enforcement, session, admin credential or reusable grant | Existing WebCrypto RS256 verification helpers; synthetic signing fixtures and RFC 7515 Appendix A.2 primitive control | Synthetic offline contract coverage only; implementation and tests await merge. No runtime wiring, enforcement, configuration writer, key acquisition, persistence, activation, recovery, reference-server or client parity, or full Access acceptance is claimed. Contract review does not constitute implementation Security approval. | Clean-room offline Access assertion verification contract, sections 1-3 and applicable pure section 4.1 matrix (reviewed 2026-11-08); RFC 7515 Appendix A.2, RFC 7518 and RFC 7519; apps/server/src/auth/access-assertion.ts; apps/server/test/auth-access-assertion.test.ts |
 
 ### `OSV-MFA` Auth: two-factor (MFA) (13)
 

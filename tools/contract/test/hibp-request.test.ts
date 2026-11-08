@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+/// <reference lib="dom" />
 import dns from "node:dns";
 import { readFileSync } from "node:fs";
 import http from "node:http";
@@ -57,7 +58,10 @@ function checkRequest(request: Request, encoded: string, redirect = "error"): vo
   verify("fixed origin", url.origin === origin && url.hostname === "haveibeenpwned.com");
   verify("literal path", url.pathname === `${prefix}${encoded}`);
   verify("sole query", url.search === query && [...url.searchParams].length === 1);
-  verify("no fragment or authority input", !url.hash && !url.username && !url.password && !url.port);
+  verify(
+    "no fragment or authority input",
+    !url.hash && !url.username && !url.password && !url.port,
+  );
   verify("method and body", request.method === "GET" && request.body === null);
   verify("redirect policy", request.redirect === redirect);
   verify("internal synthetic header", request.headers.get("HIBP-API-KEY") === key);
@@ -226,7 +230,9 @@ describe("OSV-VAULT-025 offline synthetic keyed-HIBP request (OC-4)", () => {
       refused({ username: account, syntheticKey: key, [field]: secret });
     }
     refused({ username: account, syntheticKey: key, [Symbol("extra")]: secret });
-    refused(Object.defineProperty({ username: account, syntheticKey: key }, "extra", { value: secret }));
+    refused(
+      Object.defineProperty({ username: account, syntheticKey: key }, "extra", { value: secret }),
+    );
     refused({
       get username() {
         throw new Error(secret, { cause: account });
@@ -234,11 +240,14 @@ describe("OSV-VAULT-025 offline synthetic keyed-HIBP request (OC-4)", () => {
       syntheticKey: key,
     });
     refused(
-      new Proxy({}, {
-        ownKeys() {
-          throw new Error(secret);
+      new Proxy(
+        {},
+        {
+          ownKeys() {
+            throw new Error(secret);
+          },
         },
-      }),
+      ),
     );
     const revocable = Proxy.revocable({}, {});
     revocable.revoke();
@@ -332,7 +341,11 @@ describe("OSV-VAULT-025 offline synthetic keyed-HIBP request (OC-4)", () => {
       const mock = recorded(() => response);
       const internal = await mock.call();
       const failure = empty404.test(
-        capture(internal.status, await internal.json(), internal.headers.get("x-synthetic-private")!),
+        capture(
+          internal.status,
+          await internal.json(),
+          internal.headers.get("x-synthetic-private")!,
+        ),
       );
       verify("contaminated body rejected", failure === "synthetic response refused");
       diagnostics.push({ case: "hibp-mock", outcome: "fail", failures: [failure!], skipped: [] });
@@ -357,8 +370,17 @@ describe("OSV-VAULT-025 offline synthetic keyed-HIBP request (OC-4)", () => {
     diagnostics.push({ case: "hibp-mock", outcome: "pass", failures: [], skipped: [] });
     const artifacts = { diagnostics, report: checkReport("osv", diagnostics), routeLike };
     verify("no sensitive diagnostic artifacts", clean(artifacts));
-    verify("no console sink invoked", spies.every((spy) => spy.mock.calls.length === 0));
-    verify("no sensitive console arguments", spies.every((spy) => clean(spy.mock.calls)));
-    verify("leak detector positive controls", markers.every((marker) => !clean({ body: marker })));
+    verify(
+      "no console sink invoked",
+      spies.every((spy) => spy.mock.calls.length === 0),
+    );
+    verify(
+      "no sensitive console arguments",
+      spies.every((spy) => clean(spy.mock.calls)),
+    );
+    verify(
+      "leak detector positive controls",
+      markers.every((marker) => !clean({ body: marker })),
+    );
   });
 });

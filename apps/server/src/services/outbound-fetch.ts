@@ -89,7 +89,7 @@ export function createFixedCounterpartyFetch(
         if (visited.has(url.href)) throw refused();
         visited.add(url.href);
         const response = await transport(
-          new Request(url.href, { method, headers, body, redirect: "manual" }),
+          new Request(url.href, { method, headers, body: body ?? null, redirect: "manual" }),
         );
         // A transport which has already followed a redirect violates its contract.
         if (response.redirected) throw refused();

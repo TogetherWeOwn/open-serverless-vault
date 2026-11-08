@@ -100,7 +100,7 @@ describe("configuration", () => {
     endpoints.extra = `${BASE}/extra`;
     allowedHosts.push("evil.test");
     await call("send");
-    expect(seen[0].url).toBe(`${BASE}/v1/send`);
+    expect(seen[0]?.url).toBe(`${BASE}/v1/send`);
     await expect(call("extra")).rejects.toThrow();
     expect(seen).toHaveLength(1);
   });
@@ -111,9 +111,9 @@ describe("configured calls", () => {
     const { seen, call } = harness([new Response("hi", { status: 200 })]);
     const res = await call("status");
     expect(await res.text()).toBe("hi");
-    expect(seen[0].method).toBe("GET");
-    expect(seen[0].url).toBe(`${BASE}/v1/status`);
-    expect(seen[0].redirect).toBe("manual");
+    expect(seen[0]?.method).toBe("GET");
+    expect(seen[0]?.url).toBe(`${BASE}/v1/status`);
+    expect(seen[0]?.redirect).toBe("manual");
   });
 
   it("performs POST with headers and body", async () => {
@@ -123,9 +123,9 @@ describe("configured calls", () => {
       headers: { "content-type": "application/json", "x-k": "v" },
       body: '{"a":1}',
     });
-    expect(seen[0].method).toBe("POST");
-    expect(seen[0].headers.get("x-k")).toBe("v");
-    expect(await seen[0].text()).toBe('{"a":1}');
+    expect(seen[0]?.method).toBe("POST");
+    expect(seen[0]?.headers.get("x-k")).toBe("v");
+    expect(await seen[0]?.text()).toBe('{"a":1}');
   });
 
   it("fails unknown endpoint before transport", async () => {
@@ -159,7 +159,7 @@ describe("redirects", () => {
   it("follows an absolute same-origin target", async () => {
     const { seen, call } = harness([redirect(302, `${BASE}/abs`), new Response("done")]);
     await call("status");
-    expect(seen[1].url).toBe(`${BASE}/abs`);
+    expect(seen[1]?.url).toBe(`${BASE}/abs`);
   });
 
   it.each([301, 302, 303])(
@@ -171,10 +171,10 @@ describe("redirects", () => {
         headers: { "content-type": "text/plain", "x-keep": "1" },
         body: bodyCanary,
       });
-      expect(seen[1].method).toBe("GET");
-      expect(seen[1].headers.get("content-type")).toBeNull();
-      expect(seen[1].headers.get("x-keep")).toBe("1");
-      expect(await seen[1].text()).toBe("");
+      expect(seen[1]?.method).toBe("GET");
+      expect(seen[1]?.headers.get("content-type")).toBeNull();
+      expect(seen[1]?.headers.get("x-keep")).toBe("1");
+      expect(await seen[1]?.text()).toBe("");
     },
   );
 
@@ -185,9 +185,9 @@ describe("redirects", () => {
       headers: { "content-type": "text/plain" },
       body: "payload",
     });
-    expect(seen[1].method).toBe("POST");
-    expect(seen[1].headers.get("content-type")).toBe("text/plain");
-    expect(await seen[1].text()).toBe("payload");
+    expect(seen[1]?.method).toBe("POST");
+    expect(seen[1]?.headers.get("content-type")).toBe("text/plain");
+    expect(await seen[1]?.text()).toBe("payload");
   });
 
   it("returns non-redirect 304 responses untouched", async () => {

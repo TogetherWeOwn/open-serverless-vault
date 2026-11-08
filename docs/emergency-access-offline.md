@@ -30,7 +30,9 @@ or job code. No application entry point imports it.
   KDF parameter and normalized grantor-email salt matches in both submitted
   structures; the model neither parses nor adopts submitted KDF parameters.
   T19 requires an explicit password-style fact: absent `newStyle` evidence denies,
-  rather than assuming the legacy style.
+  rather than assuming the legacy style. T01 requires a resolved `granteeId` for
+  every known account, regardless of the mail switch, before duplicate checks.
+  Unknown-account invitations may retain a null identity until registration.
 - `planEaTransition` returns `plan`, `denied`, `unresolved` or `unused`. A denial
   contains only the contract's status/message pair; future HTTP adapters own the
   existing error envelope. Integer waits outside [1, 90] use exactly HTTP 400 and
@@ -39,6 +41,10 @@ or job code. No application entry point imports it.
 - A `plan` returns metadata plus **intents**, never delivered mail, persisted
   revisions/audit, ciphertext or plaintext. `access-eligible` is only a guard
   result: it is not permission to release material without integration review.
+  T06 emits `replace-wrapped-keys` for just the updated grant when valid replacement
+  evidence is supplied; metadata-only updates emit no such intent. The intent
+  carries only grant ids. Any future adapter must apply the supplied ciphertext
+  atomically with the metadata update without passing key bytes into this model.
   A T22 result is a selected metadata projection, not the full persisted snapshot.
 - Every eventual write must re-check the expected status, actor, release predicate
   and (where needed) credential epoch atomically. This pure function is not a

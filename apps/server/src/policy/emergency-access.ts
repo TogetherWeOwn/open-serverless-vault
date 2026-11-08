@@ -253,6 +253,7 @@ export function planEaTransition(
     const email = normalizeEaEmail(facts.email);
     if (email === normalizeEaEmail(context.callerEmail) || facts.granteeId === context.callerId)
       return deny();
+    if (facts.accountExists === true && !facts.granteeId) return deny();
     if (
       grants.some(
         (item) =>
@@ -267,7 +268,6 @@ export function planEaTransition(
     // Stub creation and invite signing are not executed by this model.
     if (!facts.accountExists) intents.push({ kind: "create-stub", email: facts.email });
     const auto = !context.mailEnabled && facts.accountExists === true;
-    if (auto && !facts.granteeId) return deny();
     const created: EaGrant = {
       id: grantId,
       grantorId: context.callerId,
@@ -391,6 +391,7 @@ export function planEaTransition(
       if (badWait) return badWait;
       if (facts.replacementKey && (row.status < 2 || facts.keySyntaxValid !== true)) return deny();
       if (row.status >= 3 && type !== row.type) return { kind: "unresolved", question: "OQ-EA-15" };
+      if (facts.replacementKey) intents.push({ kind: "replace-wrapped-keys", grantIds: [row.id] });
       revision(row.grantorId);
       return replace({ ...row, type, waitTimeDays: facts.waitTimeDays });
     }

@@ -124,12 +124,65 @@ describe("T01 create", () => {
       status: 0,
       hasKey: false,
     });
-    denied(run("T01", [existing], ctx(), { ...t01Facts, granteeId: null }, "new"));
+    denied(run("T01", [existing], ctx(), t01Facts, "new"));
     denied(run("T01", [grant({ id: "old" })], ctx(), t01Facts, "new"));
     // another grantor's identical grantee is not a duplicate
     expect(run("T01", [grant({ id: "old", grantorId: C })], ctx(), t01Facts, "new").kind).toBe(
       "plan",
     );
+  });
+
+  it("requires a resolved identity for known accounts with or without mail", () => {
+    for (const mailEnabled of [true, false]) {
+      for (const rows of [[], [grant({ id: "old" })]]) {
+        for (const granteeId of [null, undefined, ""]) {
+          denied(run("T01", rows, ctx({ mailEnabled }), facts({ ...t01Facts, granteeId }), "new"));
+        }
+      }
+    }
+  });
+
+  it("preserves identity invariants for distinct known and unknown grantees", () => {
+    const rows = [grant({ id: "old" })];
+    const directory = new Map([
+      [A, "a@x.test"],
+      [B, "bob@x.test"],
+      [C, "c@x.test"],
+    ]);
+    for (const mailEnabled of [true, false]) {
+      const context = ctx({ mailEnabled });
+      denied(run("T01", rows, context, t01Facts, "new"));
+      const known = run(
+        "T01",
+        rows,
+        context,
+        { ...t01Facts, email: "C@X.test", granteeId: C },
+        "new",
+      );
+      expect(plan(known).grants).toHaveLength(2);
+      expect(plan(known).grants[1]).toMatchObject({
+        granteeId: C,
+        status: mailEnabled ? 0 : 1,
+        email: mailEnabled ? "C@X.test" : null,
+      });
+      assertEaInvariants(rows, known, directory, true);
+      const unknown = run(
+        "T01",
+        rows,
+        context,
+        {
+          ...t01Facts,
+          email: "new@x.test",
+          accountExists: false,
+          granteeId: null,
+          invitationsAllowed: true,
+        },
+        "new",
+      );
+      expect(plan(unknown).grants[1]).toMatchObject({ status: 0, granteeId: null });
+      expect(plan(unknown).intents).toContainEqual({ kind: "create-stub", email: "new@x.test" });
+      assertEaInvariants(rows, unknown, directory, true);
+    }
   });
 
   it("rejects self by email or id, unknown domain, missing email, reused grant id", () => {
@@ -283,18 +336,44 @@ describe("T06 update", () => {
     expect(only(run("T06", [grant()], ctx(), { type: 0, waitTimeDays: 7 })).type).toBe(0);
   });
 
-  it("rejects a replacement key before confirmation or with bad syntax", () => {
-    denied(
-      run("T06", [grant({ status: 1, hasKey: false })], ctx(), {
-        ...upd,
-        replacementKey: true,
-        keySyntaxValid: true,
-      }),
-    );
-    denied(run("T06", [grant()], ctx(), { ...upd, replacementKey: true, keySyntaxValid: false }));
-    expect(
-      run("T06", [grant()], ctx(), { ...upd, replacementKey: true, keySyntaxValid: true }).kind,
-    ).toBe("plan");
+  it("rejects replacement without an authorized actor, confirmation and syntax evidence", () => {
+    const replacement = { ...upd, replacementKey: true, keySyntaxValid: true };
+    for (const status of [0, 1] as const) {
+      denied(run("T06", [grant({ status, hasKey: false })], ctx(), replacement));
+    }
+    for (const callerId of [B, C]) {
+      denied(run("T06", [grant()], asCaller(callerId), replacement));
+    }
+    for (const keySyntaxValid of [false, undefined]) {
+      denied(run("T06", [grant()], ctx(), facts({ ...replacement, keySyntaxValid })));
+    }
+    expect(run("T06", [waiting()], ctx(), { ...replacement, type: 0 })).toEqual({
+      kind: "unresolved",
+      question: "OQ-EA-15",
+    });
+  });
+
+  it("distinguishes replacement from metadata-only updates without carrying key bytes", () => {
+    const directory = new Map([
+      [A, "a@x.test"],
+      [B, "bob@x.test"],
+      [C, "c@x.test"],
+    ]);
+    const replacementIntent = { kind: "replace-wrapped-keys", grantIds: ["g1"] };
+    for (const status of [2, 3, 4] as const) {
+      const rows = [grant({ status }), grant({ id: "other", granteeId: C })];
+      const withReplacement = plan(
+        run("T06", rows, ctx(), { ...upd, replacementKey: true, keySyntaxValid: true }),
+      );
+      expect(withReplacement.intents).toEqual([replacementIntent, { kind: "revision", userId: A }]);
+      assertEaInvariants(rows, withReplacement, directory, true);
+      for (const replacementKey of [false, undefined]) {
+        const metadataOnly = plan(run("T06", rows, ctx(), facts({ ...upd, replacementKey })));
+        expect(metadataOnly.grants).toEqual(withReplacement.grants);
+        expect(metadataOnly.intents).toEqual([{ kind: "revision", userId: A }]);
+        assertEaInvariants(rows, metadataOnly, directory, true);
+      }
+    }
   });
 
   it("updating the wait keeps the recovery start; deadline follows the new wait", () => {

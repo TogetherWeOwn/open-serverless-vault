@@ -452,6 +452,37 @@ describe("explicit origin inputs", () => {
     }
   });
 
+  it("rejects C0 and DEL device identifiers with or without device context", () => {
+    const controls = [...Array.from({ length: 32 }, (_, code) => code), 0x7f];
+    for (const code of controls) {
+      const device = `synthetic-${String.fromCodePoint(code)}-device`;
+      for (const event of ["folder.create", "send.update"]) {
+        const accepted = isNotificationIntent(intent(event, U1, device));
+        expect(accepted, `${event} code ${code}`).toBe(false);
+      }
+    }
+  });
+
+  it("does not extend the ASCII control guard to C1 device identifiers", () => {
+    for (let code = 0x80; code <= 0x9f; code++) {
+      const device = `synthetic-${String.fromCodePoint(code)}-device`;
+      for (const event of ["folder.create", "send.update"]) {
+        const accepted = isNotificationIntent(intent(event, U1, device));
+        expect(accepted, `${event} code ${code}`).toBe(true);
+      }
+    }
+  });
+
+  it("accepts opaque device characters adjacent to the control ranges", () => {
+    for (const code of [0x20, 0x7e, 0xa0]) {
+      const device = `synthetic-${String.fromCodePoint(code)}-device`;
+      for (const event of ["folder.create", "send.update"]) {
+        const accepted = isNotificationIntent(intent(event, U1, device));
+        expect(accepted, `${event} code ${code}`).toBe(true);
+      }
+    }
+  });
+
   it("rejects a missing contextId", () => {
     const i = intent("send.update");
     delete (i as Obj).contextId;

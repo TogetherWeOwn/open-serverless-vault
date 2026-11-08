@@ -47,9 +47,12 @@ values from the committed operation.
 `origin` requires all three fields: `senderUserId`, `deviceIdentifier`, `sessionId`.
 Server user/session identifiers are UUIDs or explicit nulls. The device identifier is
 an opaque nonblank string or null, as R2 specifies, not an assumed server row UUID.
-Control characters are rejected. These inputs contain identifiers only, never session
-credentials or an HTTP Origin URL. A missing sender/device/session is represented by
-null, not inferred from a token, global or current request. An administrative sender
+The local shape guard rejects ASCII C0 controls (U+0000–U+001F) and DEL (U+007F),
+not Unicode C1 controls (U+0080–U+009F). R2 does not establish a broader character
+restriction; this is not a claim of live compatibility for every opaque string.
+These inputs contain identifiers only, never session credentials or an HTTP Origin URL.
+A missing sender/device/session is represented by null, not inferred from a token,
+global or current request. An administrative sender
 can differ from the affected owner; shape validation grants them no authority.
 
 `contextId` equals `origin.deviceIdentifier` for cipher, folder and auth-request

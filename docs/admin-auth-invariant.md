@@ -34,7 +34,7 @@ an explicit classification/coverage update.
 
 ## Current configuration and prefix coverage
 
-`src/services/config.ts` resolves defaults < Worker vars < `config_overrides` for
+`src/services/config.ts` resolves defaults < `config_overrides` < Worker vars for
 `DOMAIN`, `SIGNUPS_ALLOWED`, `CLIENT_SUPPRESS_ONBOARDING`,
 `EXPERIMENTAL_CLIENT_FEATURE_FLAGS`, `SERVER_VERSION` and `GIT_HASH`. No current
 resolved setting disables admin authentication. `src/env.ts` separately declares
@@ -43,8 +43,8 @@ There is no current SSO or Cloudflare Access provider/setting to exercise.
 
 Fixtures use the real synthetic D1 config store and both load/validate entry
 points, including a repeated cached load. Profiles cover defaults with absent
-admin secrets, enabled Worker vars, D1 overriding enabled vars with disabled
-values, and the reverse conflict. Enabled profiles include every current allowed
+admin secrets, enabled Worker vars, enabled vars winning over disabled D1
+values, and disabled vars winning over enabled D1 values. Enabled profiles include every current allowed
 client flag and generated, format-valid synthetic admin secrets. The resolved
 field-name assertion makes additions visible for a new coverage assessment.
 
@@ -56,11 +56,12 @@ Requests carry a valid same-origin header, so an unrelated Origin rejection is
 not mistaken for session enforcement. Fallback counters are reset per probe;
 a rate-limit response cannot make the invariant pass.
 
-The edge and admin-site resolution currently read Worker `DOMAIN` directly,
-whereas the shared config resolver permits a D1 override. These checks do not
-change or claim to align that existing precedence split: each prefix fixture
-uses the same domain for both. General setting-writer/reset alignment, deployment
-qualification and ingress provenance are not established by this offline output.
+The edge and admin-site resolution currently read Worker `DOMAIN` directly.
+The shared config resolver also prefers Worker `DOMAIN`, but can use a D1 override
+when the Worker var is absent. Each prefix fixture supplies Worker `DOMAIN`;
+these checks do not establish override-only prefix routing. General setting-writer/reset
+alignment, deployment qualification and ingress provenance are not established by
+this offline output.
 
 ## Negative controls and limits
 

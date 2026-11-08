@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /// <reference lib="dom" />
+/// <reference lib="dom.iterable" />
 import dns from "node:dns";
 import { readFileSync } from "node:fs";
 import http from "node:http";

@@ -27,6 +27,13 @@ record behaviour we observed on the oracle that the spec does not state. Every c
 checks the global response headers. Feature ids cite parity-matrix rows (`OSV-…`) or
 out-of-scope rows (`OOS-…`).
 
+## Offline organization source corpus
+
+[`src/offline/README.md`](src/offline/README.md) documents the source-pinned §D
+route/fixture corpus, shared syntax-only type-3 values and lab scenario plans.
+These are not live `CASES` or runtime parity results. Their integrity tests run in
+the existing Actions unit job; live differential, unlock and golden evidence remain pending.
+
 ## Pending cases (`pending.json`)
 
 A case OSV does not pass yet. The PR check expects it to fail and **fails if it passes**, so

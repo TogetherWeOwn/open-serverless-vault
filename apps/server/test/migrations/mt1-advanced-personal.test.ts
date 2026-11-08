@@ -43,7 +43,9 @@ describe("MT-1 advanced-personal schema", () => {
     expect(rows.results).toHaveLength(4);
     expect(new Set(rows.results.map((r) => r.id)).size).toBe(4);
     for (const row of rows.results) {
-      expect(row.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(row.id).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
       expect(row.data).toBe("{}");
       expect(row.kek_kid === null).toBe(row.secret_aead === null);
       expect(row.recovery_code_hash === null).toBe(row.type !== 8);

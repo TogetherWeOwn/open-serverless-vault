@@ -69,6 +69,23 @@ const relations = [
 ] as const;
 
 describe("MT-1 org schema: same-org relations", () => {
+  it("cleans populated org relations before reapplying the migration chain", async () => {
+    const db = getTestDb();
+    await emptyDatabase(db);
+    await applyMigrations(db, MIGRATION_FILES);
+    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0005"] ?? "");
+    await emptyDatabase(db);
+    const remaining = await db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' AND name <> 'd1_migrations';",
+      )
+      .all<{ name: string }>();
+    expect(remaining.results).toEqual([]);
+    await applyMigrations(db, MIGRATION_FILES);
+    await applySqlScript(db, FIXTURE_SQL_BY_VERSION["0005"] ?? "");
+    expect(await foreignKeyCheck(db)).toEqual([]);
+  });
+
   for (const relation of relations) {
     it(`${relation.table} accepts same-org pairs and rejects every foreign, orphan and NULL endpoint`, async () => {
       const db = await seededDb();

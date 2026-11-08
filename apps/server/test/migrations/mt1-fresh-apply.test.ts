@@ -272,6 +272,10 @@ describe("MT-1 fresh apply", () => {
     await expect(db.exec("UPDATE users SET kdf_legacy = 2 WHERE id = 'u-m2';")).rejects.toThrow(
       /CHECK/i,
     );
+    // Keep both FK targets valid so these cases isolate the owner XOR.
+    await db.exec(
+      "INSERT INTO organizations (id, name, created_at, updated_at) VALUES ('o1', 'Fixture Org', 1, 1);",
+    );
     // Ciphers need exactly one owner: both NULL and both set fail the XOR.
     await expect(
       db.exec(

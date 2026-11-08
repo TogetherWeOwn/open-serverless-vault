@@ -117,14 +117,27 @@ export async function emptyDatabase(db: D1Database): Promise<void> {
       `SELECT type, name FROM sqlite_master WHERE ${INTERNAL_OBJECTS_GLOB} AND name <> 'd1_migrations'`,
     )
     .all<{ type: string; name: string }>();
+  // Teardown must not run resource guards against a partially dropped schema.
   for (const o of objs.results) {
-    if (o.type !== "table" && o.type !== "index") continue;
-    // Index names cannot be DROPped after their table is gone; ignore those.
-    try {
-      await db.exec(`DROP ${o.type === "table" ? "TABLE" : "INDEX"} IF EXISTS "${o.name}";`);
-    } catch {
-      // Already gone with its parent table.
+    if (o.type === "trigger" || o.type === "view") {
+      await db.exec(`DROP ${o.type.toUpperCase()} "${o.name}";`);
     }
+  }
+  // Drop children before parents, keeping foreign-key enforcement enabled.
+  // Indexes disappear with their tables; never swallow a failed table drop.
+  const parents = new Map<string, Set<string>>();
+  for (const o of objs.results) {
+    if (o.type !== "table") continue;
+    const keys = await db.prepare(`PRAGMA foreign_key_list("${o.name}");`).all<{ table: string }>();
+    parents.set(o.name, new Set(keys.results.map((key) => key.table)));
+  }
+  while (parents.size > 0) {
+    const child = [...parents.keys()].find(
+      (name) => ![...parents].some(([other, refs]) => other !== name && refs.has(name)),
+    );
+    if (child === undefined) throw new Error("test database teardown: cyclic foreign keys");
+    await db.exec(`DROP TABLE "${child}";`);
+    parents.delete(child);
   }
 }
 

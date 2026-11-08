@@ -111,106 +111,155 @@ function rejectionClass(error, phase) {
   throw error;
 }
 
-export async function executeVector(path, mode, api) {
-  const { meta, unknown, body: compressed } = parseVector(readFileSync(path));
-  const row = {
-    expected: meta.expect[0],
-    mode,
-    corpusPayloadSha256: meta.payload?.[0] ?? null,
-    status: "ERROR",
+export function diagnostic(error, phase, seen = new Set()) {
+  if (seen.has(error)) return { name: "CircularCause", message: "cyclic cause", phase };
+  if (seen.size >= 8) return { name: "CauseLimit", message: "cause depth exceeds 8", phase };
+  seen.add(error);
+  const result = {
+    name: error?.name ?? typeof error,
+    message: error?.message ?? String(error),
+    phase,
   };
-  if (unknown.length)
-    return { ...row, status: "SKIP", reason: `unknown metadata keys: ${unknown.join(",")}` };
-  if (meta.compressed && (meta.compressed.length !== 1 || meta.compressed[0] !== "zlib"))
-    return { ...row, status: "SKIP", reason: "unsupported compression" };
-  let body;
+  if (error?.code !== undefined) result.code = String(error.code);
+  if (error?.cause !== undefined) result.cause = diagnostic(error.cause, phase, seen);
+  return result;
+}
+
+export function childReceipt(child) {
+  let result;
   try {
-    body = meta.compressed
-      ? inflateSync(compressed, { maxOutputLength: MAX_EXPANDED })
-      : compressed;
+    result = JSON.parse(child.stdout);
+    if (!result || !["PASS", "FAIL", "ERROR", "SKIP"].includes(result.status))
+      throw new Error("invalid receipt status");
   } catch (error) {
-    if (error.code === "ERR_BUFFER_TOO_LARGE")
+    result = {
+      status: "ERROR",
+      reason: "missing or invalid child receipt",
+      receiptError: diagnostic(error, "child-receipt"),
+      stdout: child.stdout,
+    };
+  }
+  return {
+    ...result,
+    status: child.error || child.signal || child.status !== 0 ? "ERROR" : result.status,
+    childReason: result.reason ?? null,
+    processError: child.error ? diagnostic(child.error, "child-process") : null,
+    signal: child.signal,
+    exitCode: child.status,
+    stderr: child.stderr,
+  };
+}
+
+export async function executeVector(path, mode, api) {
+  const row = { expected: null, mode, inputSha256: null, status: "ERROR" };
+  const hash = createHash("sha256");
+  let releasedBytes = 0;
+  let phase = "input";
+  try {
+    const raw = readFileSync(path);
+    row.inputSha256 = createHash("sha256").update(raw).digest("hex");
+    phase = "metadata";
+    const { meta, unknown, body: compressed } = parseVector(raw);
+    row.expected = meta.expect[0];
+    row.corpusPayloadSha256 = meta.payload?.[0] ?? null;
+    if (unknown.length)
+      return { ...row, status: "SKIP", reason: `unknown metadata keys: ${unknown.join(",")}` };
+    if (meta.compressed && (meta.compressed.length !== 1 || meta.compressed[0] !== "zlib"))
+      return { ...row, status: "SKIP", reason: "unsupported compression" };
+    phase = "decompression";
+    let body;
+    try {
+      body = meta.compressed
+        ? inflateSync(compressed, { maxOutputLength: MAX_EXPANDED })
+        : compressed;
+    } catch (error) {
+      if (error.code === "ERR_BUFFER_TOO_LARGE")
+        return {
+          ...row,
+          status: "SKIP",
+          reason: `expanded input exceeds ${MAX_EXPANDED}-byte tooling bound`,
+        };
+      throw error;
+    }
+    if (body.length > MAX_EXPANDED)
+      return { ...row, status: "SKIP", reason: "expanded input exceeds tooling bound" };
+    row.inputBytes = body.length;
+    if (mode === "buffer" && body.length > MAX_BUFFER)
       return {
         ...row,
         status: "SKIP",
-        reason: `expanded input exceeds ${MAX_EXPANDED}-byte tooling bound`,
+        reason: `buffer input exceeds ${MAX_BUFFER}-byte tooling bound; streaming tested separately`,
       };
-    throw error;
-  }
-  if (body.length > MAX_EXPANDED)
-    return { ...row, status: "SKIP", reason: "expanded input exceeds tooling bound" };
-  row.inputBytes = body.length;
-  if (mode === "buffer" && body.length > MAX_BUFFER)
-    return {
-      ...row,
-      status: "SKIP",
-      reason: `buffer input exceeds ${MAX_BUFFER}-byte tooling bound; streaming tested separately`,
-    };
-  if (mode === "bytewise" && body.length > 1024)
-    return {
-      ...row,
-      status: "SKIP",
-      reason:
-        "one-byte slow path exceeds explicit 1024-byte bound; normal streaming tested separately",
-    };
-  if (typeof api.Decrypter !== "function") throw new TypeError("missing Decrypter API");
-  const d = new api.Decrypter();
-  if (typeof d.decrypt !== "function") throw new TypeError("missing decrypt API");
-  for (const identity of meta.identity ?? []) d.addIdentity(identity);
-  for (const passphrase of meta.passphrase ?? []) d.addPassphrase(passphrase);
-  if (meta.armored?.[0] === "yes" && typeof api.armor?.decode !== "function")
-    throw new TypeError("missing armor API");
-  const hash = createHash("sha256");
-  let releasedBytes = 0;
-  let phase = "armor";
-  let error = null;
-  let actual = "success";
-  try {
-    if (meta.armored?.[0] === "yes") body = Buffer.from(api.armor.decode(body.toString("utf8")));
-    phase = "header";
-    if (mode === "buffer") {
-      const plaintext = await d.decrypt(body);
-      releasedBytes += plaintext.length;
-      hash.update(plaintext);
-    } else {
-      const stream = await d.decrypt(sourceStream(body, mode === "bytewise" ? 1 : 65536));
-      phase = "payload";
-      const reader = stream.getReader();
-      try {
-        for (;;) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          releasedBytes += chunk.value.length;
-          hash.update(chunk.value);
-        }
-      } finally {
-        reader.releaseLock();
-      }
-    }
-  } catch (e) {
-    error = { name: e.name, message: e.message, phase };
-    try {
-      actual = rejectionClass(e, phase);
-    } catch {
+    if (mode === "bytewise" && body.length > 1024)
       return {
         ...row,
-        status: "ERROR",
-        actual: null,
-        error,
-        reason: `unclassified runtime error: ${e.name}: ${e.message}`,
-        releasedBytes,
-        releasedSha256: hash.digest("hex"),
+        status: "SKIP",
+        reason:
+          "one-byte slow path exceeds explicit 1024-byte bound; normal streaming tested separately",
       };
+    phase = "api";
+    if (typeof api.Decrypter !== "function") throw new TypeError("missing Decrypter API");
+    const d = new api.Decrypter();
+    if (typeof d.decrypt !== "function") throw new TypeError("missing decrypt API");
+    phase = "identity";
+    for (const identity of meta.identity ?? []) d.addIdentity(identity);
+    for (const passphrase of meta.passphrase ?? []) d.addPassphrase(passphrase);
+    if (meta.armored?.[0] === "yes" && typeof api.armor?.decode !== "function")
+      throw new TypeError("missing armor API");
+    let error = null;
+    let actual = "success";
+    phase = "armor";
+    try {
+      if (meta.armored?.[0] === "yes") body = Buffer.from(api.armor.decode(body.toString("utf8")));
+      phase = "header";
+      if (mode === "buffer") {
+        const plaintext = await d.decrypt(body);
+        releasedBytes += plaintext.length;
+        hash.update(plaintext);
+      } else {
+        const stream = await d.decrypt(sourceStream(body, mode === "bytewise" ? 1 : 65536));
+        phase = "payload";
+        const reader = stream.getReader();
+        try {
+          for (;;) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            releasedBytes += chunk.value.length;
+            hash.update(chunk.value);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      }
+    } catch (e) {
+      error = diagnostic(e, phase);
+      actual = rejectionClass(e, phase);
+      // Buffered decrypt has no partial plaintext return: a rejected promise releases zero.
     }
-    // Buffered decrypt has no partial plaintext return: a rejected promise releases zero.
+    const expectedReleasedSha256 =
+      mode === "buffer" && row.expected !== "success"
+        ? EMPTY_HASH
+        : (row.corpusPayloadSha256 ?? (row.expected === "success" ? null : EMPTY_HASH));
+    const observation = {
+      actual,
+      error,
+      releasedBytes,
+      releasedSha256: hash.copy().digest("hex"),
+      expectedReleasedSha256,
+    };
+    return { ...row, ...observation, status: evaluate(row.expected, mode, observation) };
+  } catch (e) {
+    const error = diagnostic(e, phase);
+    return {
+      ...row,
+      status: "ERROR",
+      actual: null,
+      error,
+      reason: `unclassified runtime error: ${error.name}: ${error.message}`,
+      releasedBytes,
+      releasedSha256: hash.copy().digest("hex"),
+    };
   }
-  const releasedSha256 = hash.digest("hex");
-  const expectedReleasedSha256 =
-    mode === "buffer" && row.expected !== "success"
-      ? EMPTY_HASH
-      : (row.corpusPayloadSha256 ?? (row.expected === "success" ? null : EMPTY_HASH));
-  const observation = { actual, error, releasedBytes, releasedSha256, expectedReleasedSha256 };
-  return { ...row, ...observation, status: evaluate(row.expected, mode, observation) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -218,7 +267,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const api = await import("age-encryption");
     console.log(JSON.stringify(await executeVector(process.argv[2], process.argv[3], api)));
   } catch (e) {
-    console.log(JSON.stringify({ status: "ERROR", reason: `${e.name}: ${e.message}` }));
+    const error = diagnostic(e, "module");
+    console.log(
+      JSON.stringify({ status: "ERROR", error, reason: `${error.name}: ${error.message}` }),
+    );
     process.exitCode = 1;
   }
 }

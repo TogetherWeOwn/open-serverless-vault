@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseVector } from "./age-case.mjs";
+import { childReceipt, parseVector } from "./age-case.mjs";
 import {
   generateKeyPairDer,
   NOBLE_STRICT_VERIFIER,
@@ -136,22 +136,7 @@ try {
           env: { PATH: process.env.PATH },
         },
       );
-      let result;
-      try {
-        result = JSON.parse(child.stdout);
-      } catch {
-        result = { status: "ERROR", reason: "missing or invalid child receipt" };
-      }
-      if (child.error || child.signal || child.status !== 0)
-        result = {
-          ...result,
-          status: "ERROR",
-          reason: result.reason ?? child.error?.message ?? child.signal ?? `exit ${child.status}`,
-          processError: child.error?.message ?? null,
-          signal: child.signal,
-          exitCode: child.status,
-          stderr: child.stderr,
-        };
+      const result = childReceipt(child);
       const row = {
         sourceRevision: current.revision,
         name,

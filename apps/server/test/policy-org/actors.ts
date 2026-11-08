@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
  * Deterministic synthetic actor generator and hand-coded expectation matrix for
- * the offline org policy. OFFLINE FIXTURES ONLY: these are not a live-oracle
+ * the offline org policy. OFFLINE FIXTURES ONLY: these are not a live-reference
  * pass and say nothing about reference-instance behaviour. All data is synthetic.
  *
  * The expectations below are written by hand per actor category. They must never

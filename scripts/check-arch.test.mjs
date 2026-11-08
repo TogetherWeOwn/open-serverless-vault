@@ -641,7 +641,9 @@ for (const table of ORG_ACCESS_TABLES) {
   test(`org-access table ${table} is denied outside policy/ and db/`, () => {
     expectFail(
       `org-access-services-${table}`,
-      { [`${SRC_PREFIX}services/x.ts`]: `export const q = "select 1 from ${table} where a = ?";\n` },
+      {
+        [`${SRC_PREFIX}services/x.ts`]: `export const q = "select 1 from ${table} where a = ?";\n`,
+      },
       /\[no-direct-org-access-sql\]/,
     );
     expectFail(

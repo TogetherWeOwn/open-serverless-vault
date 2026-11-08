@@ -86,7 +86,7 @@ async function sqlTruth(
   );
 }
 
-describe("offline org predicates (not live-oracle qualification)", () => {
+describe("offline org predicates (not live-reference qualification)", () => {
   it("computes collection triples, direct precedence and group unions", () => {
     const base = fixture();
     expect(effectiveOrgTriple("u", TARGET, base, OPTIONS)).toEqual({

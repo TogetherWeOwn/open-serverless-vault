@@ -2,7 +2,7 @@
 /**
  * Offline org policy matrix: 26 synthetic actors x every ORG_ACTIONS entry x
  * groups on/off x direct/group grant source. Offline fixtures only; this is
- * not a live-oracle pass. Expectations are hand-coded in ./actors.
+ * not a live-reference pass. Expectations are hand-coded in ./actors.
  */
 import { describe, expect, it } from "vitest";
 import { compileOrgPredicate, decideOrg, ORG_ACTIONS, type OrgAction } from "../../src/policy/org";
@@ -26,6 +26,11 @@ import { seedFactDatabase } from "./fact-db";
 
 const ACTIONS = Object.keys(ORG_ACTIONS) as OrgAction[];
 const actors = buildActors();
+function actorNamed(name: string) {
+  const actor = actors.find((candidate) => candidate.name === name);
+  if (!actor) throw new Error(`Missing actor fixture: ${name}`);
+  return actor;
+}
 
 describe("actor generator", () => {
   it("is deterministic and has the 26 distinct actors", () => {
@@ -37,7 +42,9 @@ describe("actor generator", () => {
   });
   it("fact rows carry the documented columns", () => {
     const facts = buildFacts("group");
-    expect(Object.keys(facts.memberships[0]!).sort()).toEqual([
+    const first = facts.memberships[0];
+    if (!first) throw new Error("Missing membership fixture");
+    expect(Object.keys(first).sort()).toEqual([
       "access_all",
       "create_new_collections",
       "delete_any_collection",
@@ -163,7 +170,7 @@ describe.each(VARIANTS)("groupsEnabled=$groupsEnabled grantSource=$grantSource",
   });
 
   it("a resource id from another org never resolves, even for the owner", () => {
-    const owner = actors.find((a) => a.name === "Owner")!;
+    const owner = actorNamed("Owner");
     for (const [kind, id] of [
       ["collection", FOREIGN_COLLECTION],
       ["cipher", FOREIGN_CIPHER],
@@ -182,7 +189,7 @@ describe.each(VARIANTS)("groupsEnabled=$groupsEnabled grantSource=$grantSource",
   });
 
   it("conflicting request organisation ids are a scope mismatch", () => {
-    const owner = actors.find((a) => a.name === "Owner")!;
+    const owner = actorNamed("Owner");
     expect(
       decideOrg(owner.principal, "org.read", targetFor("organization"), facts, options, [
         ORG,
@@ -205,7 +212,7 @@ describe.each(VARIANTS)("groupsEnabled=$groupsEnabled grantSource=$grantSource",
 describe("named regressions (offline)", () => {
   const facts = buildFacts("direct");
   const options = { groupsEnabled: true };
-  const by = (n: string) => actors.find((a) => a.name === n)!;
+  const by = actorNamed;
 
   it("owner and admin without any grant are denied cipher.sync but may read the cipher", () => {
     for (const n of ["Owner", "Admin"]) {

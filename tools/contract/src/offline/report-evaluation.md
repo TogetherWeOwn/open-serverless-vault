@@ -17,15 +17,15 @@ server source was consulted. The repository baseline is
 `481756820df59a2bca55505074234302d70ec93b`; previous offline work is retained, not
 replaced or relabelled as this coverage.
 
-| Source | Immutable revision / pin | Use and limitation |
-| --- | --- | --- |
-| M5 contracts, A.3 / OC-5 | `f28fc2de-001a-41c0-9e39-6aa7a1335ae1` | Cohesive reuse, weak, unsecured and inactive2FA tooling; actual directory remains absent. |
-| Scope boundaries, section 4.1 | `c480119e-c1c6-4631-bf7b-b312b9c41e11` | Pure synthetic offline computation only, not UI or real-vault authorization. |
-| R1 research, WEB-009 | `930011e9-a2d1-49ce-a576-c3e2b3325e5f` | Report family; no estimator, parser or directory parity evidence. |
-| Personal safety UX, sections 4.1, 7.2–7.5 | `e315b95a-6578-4924-9b44-e93c10ff248b` | Personal-only isolation; reuse excludes empty strings; no displayed numeric score or health verdict. |
-| M5 safety UX delta, sections 2.2, 8 | `75920db1-c8cd-42ff-8052-87151aa077bb` | Missing directory is unavailable, never a clean zero. |
-| Future estimator documentation | [zxcvbn README at v4.4.2](https://github.com/dropbox/zxcvbn/blob/v4.4.2/README.md), source reviewed 2026-11-08 | Integer score vocabulary and forward shared empty-context candidate only. No installed library, generator adapter or real score vectors. |
-| Future estimator licence | [MIT licence at v4.4.2](https://github.com/dropbox/zxcvbn/blob/v4.4.2/LICENSE.txt), source reviewed 2026-11-08 | Source contract records MIT compatibility and future copyright/notice retention. Documentation review is not an artifact audit or installation approval. No third-party code is redistributed here. |
+| Source                                    | Immutable revision / pin                                                                                       | Use and limitation                                                                                                                                                                                  |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M5 contracts, A.3 / OC-5                  | `f28fc2de-001a-41c0-9e39-6aa7a1335ae1`                                                                         | Cohesive reuse, weak, unsecured and inactive2FA tooling; actual directory remains absent.                                                                                                           |
+| Scope boundaries, section 4.1             | `c480119e-c1c6-4631-bf7b-b312b9c41e11`                                                                         | Pure synthetic offline computation only, not UI or real-vault authorization.                                                                                                                        |
+| R1 research, WEB-009                      | `930011e9-a2d1-49ce-a576-c3e2b3325e5f`                                                                         | Report family; no estimator, parser or directory parity evidence.                                                                                                                                   |
+| Personal safety UX, sections 4.1, 7.2–7.5 | `e315b95a-6578-4924-9b44-e93c10ff248b`                                                                         | Personal-only isolation; reuse excludes empty strings; no displayed numeric score or health verdict.                                                                                                |
+| M5 safety UX delta, sections 2.2, 8       | `75920db1-c8cd-42ff-8052-87151aa077bb`                                                                         | Missing directory is unavailable, never a clean zero.                                                                                                                                               |
+| Future estimator documentation            | [zxcvbn README at v4.4.2](https://github.com/dropbox/zxcvbn/blob/v4.4.2/README.md), source reviewed 2026-11-08 | Integer score vocabulary and forward shared empty-context candidate only. No installed library, generator adapter or real score vectors.                                                            |
+| Future estimator licence                  | [MIT licence at v4.4.2](https://github.com/dropbox/zxcvbn/blob/v4.4.2/LICENSE.txt), source reviewed 2026-11-08 | Source contract records MIT compatibility and future copyright/notice retention. Documentation review is not an artifact audit or installation approval. No third-party code is redistributed here. |
 
 ## Fixed behavior and limits
 

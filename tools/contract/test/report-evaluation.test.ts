@@ -9,10 +9,10 @@ import tls from "node:tls";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type Evaluation,
+  evaluateReports,
   type Fixture,
   type FixtureItem,
   type ReportServices,
-  evaluateReports,
 } from "../src/offline/report-evaluation.ts";
 
 // OC-5: own synthetic contract, never real-library strength vectors or PSL facts.
@@ -28,6 +28,11 @@ const corpus = JSON.parse(
   invalidInputs: unknown[];
   scoreCategories: string[];
 };
+function entry<T>(values: readonly T[], index: number): T {
+  const value = values[index];
+  if (value === undefined) throw new Error("synthetic expectation missing");
+  return value;
+}
 function services(): ReportServices {
   return {
     estimatorId: "zxcvbn-4.4.2-empty-context-v1",
@@ -231,10 +236,10 @@ describe("OC-5 synthetic injected four-report evaluation", () => {
 
   it("sorts groups/members by UTF-16 name then ID independently of input order", () => {
     const items = [login("z", "one"), login("b", "two"), login("a", "two"), login("y", "one")];
-    items[0].name = "é";
-    items[1].name = "Z";
-    items[2].name = "Z";
-    items[3].name = "😀";
+    entry(items, 0).name = "é";
+    entry(items, 1).name = "Z";
+    entry(items, 2).name = "Z";
+    entry(items, 3).name = "😀";
     const result = success(snapshot(items));
     expect(result.reused.findings).toEqual([{ itemIds: ["a", "b"] }, { itemIds: ["z", "y"] }]);
     const reversed = success(snapshot([...items].reverse()));
@@ -275,7 +280,7 @@ describe("OC-5 synthetic injected four-report evaluation", () => {
 
   it("rejects structural errors, limits and unpaired surrogates without partial outputs", () => {
     const base = snapshot();
-    const item = base.items[0];
+    const item = entry(base.items, 0);
     const data = item.data;
     const changed = (patch: Record<string, unknown>) => ({
       ...base,
@@ -365,7 +370,7 @@ describe("OC-5 synthetic injected four-report evaluation", () => {
     for (const item of input.items) item.name = "😀".repeat(128);
     const result = success(input);
     expect(result.reused.items).toHaveLength(256);
-    expect(result.reused.findings[0].itemIds).toHaveLength(256);
+    expect(entry(result.reused.findings, 0).itemIds).toHaveLength(256);
     expect(result.weak.items.every((item) => item.reason === "password-too-long")).toBe(true);
     const provider = services();
     provider.registrableDomain = (host) => host;
@@ -621,8 +626,8 @@ describe("OC-5 synthetic injected four-report evaluation", () => {
     expect(JSON.stringify(first)).not.toMatch(
       /SYNTHETIC_NAME_SECRET|same-synthetic-password|unique-synthetic-password|https?:|authenticator/,
     );
-    first.reused.findings[0].itemIds.push("changed");
-    first.weak.items[0].id = "changed";
+    entry(first.reused.findings, 0).itemIds.push("changed");
+    entry(first.weak.items, 0).id = "changed";
     expect(JSON.stringify(input)).toBe(before);
     expect(success(input).reused.findings).toEqual([{ itemIds: ["a", "b", "l"] }]);
   });

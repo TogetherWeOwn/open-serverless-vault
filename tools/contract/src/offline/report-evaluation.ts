@@ -156,7 +156,9 @@ export function evaluateReuse(items: readonly FixtureItem[]): Report<ReuseFindin
     group.push(item);
     groups.set(password, group);
   }
-  const repeated = [...groups.values()].filter((group) => group.length > 1);
+  const repeated = [...groups.values()].filter(
+    (group): group is [FixtureItem, FixtureItem, ...FixtureItem[]] => group.length > 1,
+  );
   for (const group of repeated) group.sort(compare);
   repeated.sort((a, b) => compare(a[0], b[0]));
   result.findings = repeated.map((group) => ({ itemIds: group.map((item) => item.id) }));
@@ -168,13 +170,13 @@ export function evaluateWeak(
   services: ReportServices,
 ): Report<WeakFinding> {
   const result: Report<WeakFinding> = { status: "evaluated", items: [], findings: [] };
-  const categories: WeakCategory[] = [
+  const categories = [
     "s0_too_guessable",
     "s1_very_guessable",
     "s2_somewhat_guessable",
     "s3_safely_unguessable",
     "s4_very_unguessable",
-  ];
+  ] as const;
   for (const item of items) {
     const state = passwordState(item);
     if (state) {
@@ -203,7 +205,7 @@ export function evaluateWeak(
       continue;
     }
     result.items.push(checked(item.id));
-    if (score < 3) result.findings.push({ id: item.id, category: categories[score] });
+    if (score < 3) result.findings.push({ id: item.id, category: categories[score as 0 | 1 | 2] });
   }
   return result;
 }
@@ -225,7 +227,13 @@ function domain(value: unknown): value is string {
   return typeof value === "string" && dnsName(value) && value.includes(".") && !ip(value);
 }
 function website(uri: string): Website {
-  if (!uri || /[\u0000- \u007f\\]/.test(uri) || !/^[a-z][a-z0-9+.-]*:/i.test(uri))
+  if (
+    !uri ||
+    [...uri].some(
+      (char) => char.charCodeAt(0) <= 32 || char.charCodeAt(0) === 127 || char === "\\",
+    ) ||
+    !/^[a-z][a-z0-9+.-]*:/i.test(uri)
+  )
     return { kind: "invalid" };
   const web = /^https?:/i.test(uri);
   if (web && !/^https?:\/\/[^/?#]+/i.test(uri)) return { kind: "invalid" };

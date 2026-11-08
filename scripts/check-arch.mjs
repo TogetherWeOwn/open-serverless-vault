@@ -380,6 +380,7 @@ const ENV_DECL_LINE_RE = /^\s*(DB|BLOBS)\s*:\s*[A-Za-z_$][\w$]*(<[^>]*>)?\s*;?\s
 // offline fact tables). Whole-identifier, case-insensitive match, so mixed
 // case SQL (`FrOm Organization_Users`) and quoted names are caught.
 const ORG_ACCESS_TABLES = [
+  "memberships",
   "offline_memberships",
   "offline_groups",
   "offline_group_members",

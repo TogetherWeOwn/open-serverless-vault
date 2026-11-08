@@ -618,6 +618,7 @@ test("bare package imports stay external", () => {
 
 // Org-access boundary: grant relations are named only in policy/ and db/.
 const ORG_ACCESS_TABLES = [
+  "memberships",
   "offline_memberships",
   "offline_groups",
   "offline_group_members",
@@ -628,6 +629,22 @@ const ORG_ACCESS_TABLES = [
   "collections_users",
   "collections_groups",
 ];
+
+// ADR-002 defines memberships as the repository's organization-membership relation.
+test("canonical memberships SQL respects the org-access module boundary", () => {
+  const sql = `export const q = "SELECT type, status FROM memberships WHERE user_id = ?";\n`;
+  for (const module of ["services", "http"]) {
+    expectFail(
+      `canonical-memberships-${module}`,
+      { [`${SRC_PREFIX}${module}/x.ts`]: sql },
+      /\[no-direct-org-access-sql\]/,
+    );
+  }
+  expectPass("canonical-memberships-allowed", {
+    [`${SRC_PREFIX}policy/org.ts`]: sql,
+    [`${SRC_PREFIX}db/read.ts`]: sql,
+  });
+});
 
 test("org-access tables are allowed in policy/ and db/", () => {
   const sql = ORG_ACCESS_TABLES.map((t) => `"SELECT 1 FROM ${t}"`).join(",\n  ");

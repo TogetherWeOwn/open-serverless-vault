@@ -208,6 +208,7 @@ describe("admin authentication cannot be disabled", () => {
     expect(operations.map((e) => key(e.method, e.path)).sort()).toEqual([
       "GET /admin",
       "GET /admin/api/diagnostics",
+      "GET /admin/api/diagnostics/error-pages",
       "GET /admin/api/session",
       "POST /admin/api/session/keepalive",
       "POST /admin/api/signout",

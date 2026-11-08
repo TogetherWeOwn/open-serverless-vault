@@ -59,6 +59,7 @@ export const ROUTE_INVENTORY: readonly RouteAuthEntry[] = [
   { method: "POST", path: "/admin/api/session/keepalive", auth: "admin" },
   { method: "POST", path: "/admin/api/signout", auth: "admin" },
   { method: "GET", path: "/admin/api/diagnostics", auth: "admin" },
+  { method: "GET", path: "/admin/api/diagnostics/error-pages", auth: "admin" },
   { method: "GET", path: "/admin/app.js", auth: "public" },
   { method: "GET", path: "/admin/styles.css", auth: "public" },
 ];

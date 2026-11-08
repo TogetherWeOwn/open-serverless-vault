@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  assertEaInvariants,
   EA_DAY,
   EA_INVALID,
   EA_WAIT_BOUNDS,
@@ -16,7 +17,6 @@ import {
   type EaResult,
   type EaTimerRow,
   type EaTransition,
-  assertEaInvariants,
   eaDeadline,
   eaFrozen,
   eaHasSecretField,
@@ -65,6 +65,10 @@ function ctx(over: Partial<EaContext> = {}): EaContext {
 }
 function run(t: EaTransition, rows: EaGrant[], c: EaContext, f: EaFacts = {}, id = "g1"): EaResult {
   return planEaTransition(t, rows, id, c, f);
+}
+/** Drops undefined values so facts satisfy exactOptionalPropertyTypes. */
+function facts(f: Record<string, unknown>): EaFacts {
+  return Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) as EaFacts;
 }
 function plan(r: EaResult) {
   if (r.kind !== "plan") throw new Error(`expected plan, got ${JSON.stringify(r)}`);
@@ -132,7 +136,7 @@ describe("T01 create", () => {
     denied(run("T01", [], ctx(), { ...t01Facts, email: " A@X.test " }, "new"));
     denied(run("T01", [], ctx(), { ...t01Facts, email: "z@x.test", granteeId: A }, "new"));
     denied(run("T01", [], ctx(), { ...t01Facts, domainAllowed: false }, "new"));
-    denied(run("T01", [], ctx(), { ...t01Facts, domainAllowed: undefined }, "new"));
+    denied(run("T01", [], ctx(), facts({ ...t01Facts, domainAllowed: undefined }), "new"));
     denied(run("T01", [], ctx(), { ...t01Facts, email: "" }, "new"));
     denied(run("T01", [grant()], ctx(), t01Facts, "g1"));
   });
@@ -219,10 +223,10 @@ describe("T02 to T05 invitation flow", () => {
       email: null,
     });
     denied(run("T04", [invited], asB, { ...tok, tokenValid: false }));
-    denied(run("T04", [invited], asB, { ...tok, tokenValid: undefined }));
+    denied(run("T04", [invited], asB, facts({ ...tok, tokenValid: undefined })));
     denied(run("T04", [invited], asB, { ...tok, tokenGrantId: "other" }));
     denied(run("T04", [invited], asB, { ...tok, tokenEmail: "c@x.test" }));
-    denied(run("T04", [invited], asB, { ...tok, tokenEmail: undefined }));
+    denied(run("T04", [invited], asB, facts({ ...tok, tokenEmail: undefined })));
     denied(run("T04", [invited], asCaller(C, "c@x.test"), { ...tok, tokenEmail: "c@x.test" }));
     denied(run("T04", [grant()], asB, tok));
   });
@@ -463,6 +467,12 @@ describe("T15 to T19 lazy release", () => {
       denied(run("T19", [ready], asCaller(B), { ...f, newStyle: true }));
     });
 
+    it("denies a missing style discriminator even when other facts hold", () => {
+      const { newStyle: _omitted, ...noStyle } = f;
+      denied(run("T19", [ready], asCaller(B), noStyle));
+      denied(run("T19", [ready], asCaller(B), { ...noStyle, kdfAndSaltMatch: true }));
+    });
+
     it("rejects stale or missing epoch facts and bad payloads", () => {
       denied(run("T19", [ready], asCaller(B), { ...f, credentialEpochMatches: false }));
       denied(run("T19", [ready], asCaller(B), { ...f, passwordPayloadValid: false }));
@@ -492,6 +502,16 @@ describe("T16, T20 to T22 and deletion cascades", () => {
       message: "Not Found",
     });
     expect(run("T16", [grant()], asCaller(C))).toMatchObject({ status: 404 });
+    for (const c of [ctx({ enabled: false }), ctx({ enabled: false, callerId: C })]) {
+      for (const rows of [[grant()], []]) {
+        expect(run("T16", rows, c, {}, "absent")).toEqual({
+          kind: "denied",
+          status: 404,
+          message: "Not Found",
+        });
+        expect(run("T16", rows, c)).toEqual({ kind: "denied", status: 404, message: "Not Found" });
+      }
+    }
   });
 
   it("T08 is unused", () => {
@@ -547,13 +567,13 @@ describe("T16, T20 to T22 and deletion cascades", () => {
   });
 
   it("T22 lists by role and gets only for the grantor", () => {
-    const list = (read: EaFacts["read"], c: EaContext) =>
+    const list = (read: "trusted" | "granted", c: EaContext) =>
       plan(run("T22", rows, c, { read })).grants.map((g) => g.id);
     expect(list("trusted", ctx())).toEqual(["own"]);
     expect(list("granted", ctx())).toEqual(["as-grantee"]);
     expect(list("trusted", asCaller(C))).toEqual(["as-grantee", "pending", "other"]);
-    expect(only(run("T22", rows, ctx(), { read: "get" }))).toEqual(rows[0]);
-    denied(run("T22", rows, asCaller(B), { read: "get" }));
+    expect(only(run("T22", rows, ctx(), { read: "get" }, "own"))).toEqual(rows[0]);
+    denied(run("T22", rows, asCaller(B), { read: "get" }, "own"));
     denied(run("T22", rows, ctx(), { read: "get" }, "missing"));
     denied(run("T22", rows, ctx(), {}));
   });
@@ -593,8 +613,8 @@ describe("T25 rotation and T26", () => {
   });
 
   it("rejects missing, duplicate, foreign, pending and malformed keys", () => {
+    denied(run("T25", rows, ctx()));
     for (const rotationKeys of [
-      undefined,
       [],
       [key("k1")],
       [key("k1"), key("k1")],
@@ -690,7 +710,7 @@ describe("planEaTimers", () => {
   });
 });
 
-describe("invariants and secret-free observations", () => {
+describe("OSV-EA-008: invariants and secret-free observations", () => {
   const emails = new Map([[A, "a@x.test"]]);
 
   it("I1 key flag follows status and the epoch only exists when approved", () => {
@@ -863,7 +883,7 @@ describe("deterministic fuzz", () => {
           email: pick([null, ...strings]),
         }),
       ];
-      const facts: EaFacts = {
+      const fuzzFacts = facts({
         type: pick([0, 1, 2, "0", "View", "Takeover", null, "x"]),
         waitTimeDays: pick(waits),
         email: pick(strings),
@@ -876,14 +896,14 @@ describe("deterministic fuzz", () => {
         tokenEmail: pick(strings),
         read: pick(["trusted", "granted", "get", undefined]),
         rotationKeys: pick([undefined, [], [{ id: "g1", syntaxValid: true }]]),
-      };
+      });
       const c = ctx({
         callerId: pick([A, B, C]),
         now: pick([NOW, NOW + 100 * EA_DAY, Number.NaN, 1.5]),
         enabled: pick([true, false]),
       });
       const t = pick(transitions);
-      const r = run(t, rows, c, facts);
+      const r = run(t, rows, c, fuzzFacts);
       expect(["plan", "denied", "unresolved", "unused"]).toContain(r.kind);
       if (r.kind !== "plan") expect(Object.keys(r)).not.toContain("intents");
       else expect(eaHasSecretField(r)).toBe(false);

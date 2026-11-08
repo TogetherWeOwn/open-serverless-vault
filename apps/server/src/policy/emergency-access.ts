@@ -216,13 +216,13 @@ export function planEaTransition(
   facts: EaFacts = {},
 ): EaResult {
   if (transition === "T08") return { kind: "unused" };
+  // T16 represents an unserved surface, independent of feature enablement.
+  if (transition === "T16") return deny("Not Found", 404);
   if (!context.enabled) {
     if (transition === "T22" && facts.read !== "get")
       return { kind: "plan", grants: [], intents: [] };
     return deny("Emergency access is not enabled.");
   }
-  // T16 represents an unserved surface, not an authorization decision.
-  if (transition === "T16") return deny("Not Found", 404);
   if (!validClock(context.now)) return deny();
   const row = grants.find((item) => item.id === grantId);
   const intents: EaIntent[] = [];
@@ -453,7 +453,10 @@ export function planEaTransition(
         (!row.hasCredentialEpoch ||
           facts.credentialEpochMatches !== true ||
           facts.passwordPayloadValid !== true ||
-          (facts.newStyle && facts.kdfAndSaltMatch !== true))
+          !(
+            facts.newStyle === false ||
+            (facts.newStyle === true && facts.kdfAndSaltMatch === true)
+          ))
       )
         return deny();
       // Inline T13 is a metadata plan only. No ciphertext enters this branch.

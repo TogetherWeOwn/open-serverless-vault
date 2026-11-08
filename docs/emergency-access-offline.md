@@ -29,6 +29,8 @@ or job code. No application entry point imports it.
   their eventual owning modules. New-style KDF/salt equality means every stored
   KDF parameter and normalized grantor-email salt matches in both submitted
   structures; the model neither parses nor adopts submitted KDF parameters.
+  T19 requires an explicit password-style fact: absent `newStyle` evidence denies,
+  rather than assuming the legacy style.
 - `planEaTransition` returns `plan`, `denied`, `unresolved` or `unused`. A denial
   contains only the contract's status/message pair; future HTTP adapters own the
   existing error envelope. Integer waits outside [1, 90] use exactly HTTP 400 and
@@ -45,19 +47,19 @@ or job code. No application entry point imports it.
 
 ## Transition coverage
 
-| Transitions | Offline behavior |
-| --- | --- |
-| T01–T05 | Invite/reinvite, mail-off auto-accept, registration binding and token-bound acceptance; stub/mail intents only |
-| T06–T07 | Wait/type update and confirmation from supplied syntax/public-key facts |
-| T08 | Explicitly unused in S1 |
-| T09–T12 | Start, approve, reject and revoke; rejection clears timer/epoch presence and retains the key-presence flag |
-| T13–T14 | Timeout and reminder guards, total deadlines, independent per-row plans, redacted skip intents |
-| T15 | View guard and lazy timeout metadata; no ciphers or keys |
-| T16 | Unserved attachment behavior (404), not an attachment implementation |
-| T17–T19 | Takeover/policies guards, epoch record/compare/advance intents; no credential write or takeover round trip |
-| T20–T24 | Side-specific deletion, read selection and account-deletion cascades, including normalized pending email |
-| T25 | Exact all-or-nothing set validation for owned confirmed-or-later rotation keys; no re-encryption |
-| T26 | Grants unchanged; credential-epoch advancement intent. A future token adapter must check current grantor claims |
+| Transitions | Offline behavior                                                                                                |
+| ----------- | --------------------------------------------------------------------------------------------------------------- |
+| T01–T05     | Invite/reinvite, mail-off auto-accept, registration binding and token-bound acceptance; stub/mail intents only  |
+| T06–T07     | Wait/type update and confirmation from supplied syntax/public-key facts                                         |
+| T08         | Explicitly unused in S1                                                                                         |
+| T09–T12     | Start, approve, reject and revoke; rejection clears timer/epoch presence and retains the key-presence flag      |
+| T13–T14     | Timeout and reminder guards, total deadlines, independent per-row plans, redacted skip intents                  |
+| T15         | View guard and lazy timeout metadata; no ciphers or keys                                                        |
+| T16         | Unserved attachment behavior (404), not an attachment implementation                                            |
+| T17–T19     | Takeover/policies guards, epoch record/compare/advance intents; no credential write or takeover round trip      |
+| T20–T24     | Side-specific deletion, read selection and account-deletion cascades, including normalized pending email        |
+| T25         | Exact all-or-nothing set validation for owned confirmed-or-later rotation keys; no re-encryption                |
+| T26         | Grants unchanged; credential-epoch advancement intent. A future token adapter must check current grantor claims |
 
 The `takeover-atomic-effects` intent denotes the indivisible S1 T19 integration
 requirement: replace verifier/wrapped user key, advance epoch and security stamp,

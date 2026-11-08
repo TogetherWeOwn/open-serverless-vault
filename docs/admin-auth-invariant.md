@@ -11,13 +11,19 @@ Source of truth: `src/http/admin-routes.ts`, `src/http/route-inventory.ts`,
 `src/http/router.ts`, `src/http/admission.ts` and `src/auth/admin-flows.ts`
 (all paths below are relative to `apps/server/`).
 
-| Kind | Current entries | Session requirement |
-| --- | --- | --- |
-| Bootstrap | `GET /admin/setup`, `POST /admin/setup` | Public admission; setup state and setup-token checks remain with the handlers |
-| Login | `GET /admin/login`, `POST /admin/api/login` | Public admission; establishes, rather than requires, an admin session |
-| Static assets | `GET /admin/app.js`, `GET /admin/styles.css` | Public admission; no admin operation |
-| Concealed setup | `ALL /admin/setup/*`; `PUT`, `PATCH`, `DELETE`, `OPTIONS /admin/setup` | Public admission; handler returns the concealed setup response |
-| Protected operations | `GET /admin`, `GET /admin/api/session`, `POST /admin/api/session/keepalive`, `POST /admin/api/signout`, `GET /admin/api/diagnostics` | `admin` admission class verifies the cookie session; handlers also recheck session state |
+- Bootstrap: `GET /admin/setup`, `POST /admin/setup`. Public admission; setup
+  state and setup-token checks remain with the handlers.
+- Login: `GET /admin/login`, `POST /admin/api/login`. Public admission;
+  establishes, rather than requires, an admin session.
+- Static assets: `GET /admin/app.js`, `GET /admin/styles.css`. Public admission;
+  no admin operation.
+- Concealed setup: `ALL /admin/setup/*`, `PUT /admin/setup`, `PATCH /admin/setup`,
+  `DELETE /admin/setup`, `OPTIONS /admin/setup`. Public admission; handler returns
+  the concealed setup response.
+- Protected operations: `GET /admin`, `GET /admin/api/session`,
+  `POST /admin/api/session/keepalive`, `POST /admin/api/signout`,
+  `GET /admin/api/diagnostics`. The `admin` admission class verifies the cookie
+  session; handlers also recheck session state.
 
 The test independently records the public categories, requires the remaining
 admin entries to have the `admin` class, and compares them with the handler map.
@@ -59,8 +65,9 @@ qualification and ingress provenance are not established by this offline output.
 ## Negative controls and limits
 
 The same denial assertion is applied to test-only Hono fixtures derived from the
-current protected entries. A sentinel handler proves registration refuses the
-request before handler-level session rechecks can mask a missing admission guard.
+current protected entries. Under every configuration profile, a sentinel handler
+proves real registration refuses the request before handler-level session
+rechecks can mask a missing or settings-dependent admission guard.
 For each operation, removing that fixture's guard must make the assertion fail.
 Another fixture deliberately skips admission when the existing `SIGNUPS_ALLOWED`
 value is `true`: its default configuration passes and its enabled configuration

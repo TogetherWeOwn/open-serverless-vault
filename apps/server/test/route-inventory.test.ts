@@ -276,6 +276,23 @@ describe("admin authentication cannot be disabled", () => {
           basePath,
           ["", "/"],
         );
+        // Probe real registration with sentinels under every config profile:
+        // handler-level rechecks must not mask a settings-dependent guard gap.
+        const fixture = new Hono<GuardedEnv>();
+        const operations = adminOperations(ROUTE_INVENTORY);
+        let reached = 0;
+        for (const entry of operations) {
+          registerRoute(fixture, entry, (c) => {
+            reached += 1;
+            return c.json({ sentinel: true });
+          });
+        }
+        await assertAdminDenied(
+          (request, e) => Promise.resolve(fixture.fetch(request, e)),
+          operations,
+          bindings,
+        );
+        expect(reached).toBe(0);
         if (basePath !== "") {
           for (const entry of adminOperations(ROUTE_INVENTORY)) {
             const response = await worker.fetch(
@@ -290,24 +307,6 @@ describe("admin authentication cannot be disabled", () => {
     }
   }
 
-  it("checks registration independently of the handlers' own session rechecks", async () => {
-    const operations = adminOperations(ROUTE_INVENTORY);
-    const fixture = new Hono<GuardedEnv>();
-    let reached = 0;
-    for (const entry of operations) {
-      registerRoute(fixture, entry, (c) => {
-        reached += 1;
-        return c.json({ sentinel: true });
-      });
-    }
-    await assertAdminDenied(
-      (request, e) => Promise.resolve(fixture.fetch(request, e)),
-      operations,
-      { DB: (env as Env).DB, DOMAIN: "https://example.com" } as Env,
-    );
-    expect(reached).toBe(0);
-  });
-
   it("detects a missing guard on every protected-operation fixture", async () => {
     const operations = adminOperations(ROUTE_INVENTORY);
     for (const missing of operations) {
@@ -318,11 +317,10 @@ describe("admin authentication cannot be disabled", () => {
         else registerRoute(fixture, entry, handler);
       }
       await expect(
-        assertAdminDenied(
-          (request, e) => Promise.resolve(fixture.fetch(request, e)),
-          operations,
-          { DB: (env as Env).DB, DOMAIN: "https://example.com" } as Env,
-        ),
+        assertAdminDenied((request, e) => Promise.resolve(fixture.fetch(request, e)), operations, {
+          DB: (env as Env).DB,
+          DOMAIN: "https://example.com",
+        } as Env),
       ).rejects.toThrow("admin authentication required");
     }
   });
@@ -336,8 +334,7 @@ describe("admin authentication cannot be disabled", () => {
     fixture.on(
       entry.method,
       entry.path,
-      (c, next) =>
-        c.env.SIGNUPS_ALLOWED === "true" ? next() : admissionGuard(entry)(c, next),
+      (c, next) => (c.env.SIGNUPS_ALLOWED === "true" ? next() : admissionGuard(entry)(c, next)),
       (c) => c.json({ sentinel: true }),
     );
     const probe: FetchProbe = (request, e) => Promise.resolve(fixture.fetch(request, e));

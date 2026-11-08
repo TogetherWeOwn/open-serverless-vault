@@ -12,6 +12,22 @@ describe("org scenario fixtures (integrity only, not live acceptance)", () => {
     expect(checkOrgScenarios()).toEqual([]);
   });
 
+  it.each([
+    "232e1a43-740c-4ac4-852e-437893892e8b",
+    "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "unknown-revision",
+  ])("reject a revision not approved for its document: %s", (revision) => {
+    const org11 = structuredClone(ORG_11);
+    const source = org11.rows
+      .flatMap((r) => r.source)
+      .find((r) => r.doc === "org-crypto-review");
+    if (!source) throw new Error("no crypto review source");
+    source.revision = revision;
+    expect(checkOrgScenarios(org11)).toContain(
+      `incorrect revision for ${source.doc} ${source.section}`,
+    );
+  });
+
   it("keep ORG-11 open on the unproved inputs and the weaker assumptions", () => {
     expect(ORG_11.closesOnlyWith).toEqual(["Q8", "Q11", "OQ-17"]);
     const rotation = ORG_11.rows.find((r) => r.id === "user-key-rotation");

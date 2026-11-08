@@ -18,10 +18,15 @@ export interface SourceRef {
 const M2 = "232e1a43-740c-4ac4-852e-437893892e8b";
 const CRYPTO = "e396a06b-1a6b-4204-905b-c38bd1a65ab3";
 const R2 = "14f9f3cd-d283-46bb-90bc-05cd865cb313";
+const SOURCE_REVISIONS: Record<SourceRef["doc"], string> = {
+  "m2-spec": M2,
+  "org-crypto-review": CRYPTO,
+  research: R2,
+};
 
 const ref = (doc: SourceRef["doc"], section: string): SourceRef => ({
   doc,
-  revision: doc === "m2-spec" ? M2 : doc === "research" ? R2 : CRYPTO,
+  revision: SOURCE_REVISIONS[doc],
   section,
 });
 
@@ -421,9 +426,9 @@ export function checkOrgScenarios(
     ...kv.contexts.flatMap((c) => c.source),
     ...kv.source,
   ];
-  const known = new Set([M2, CRYPTO, R2]);
   for (const r of refs) {
-    if (!known.has(r.revision)) p.push(`unknown revision for ${r.doc} ${r.section}`);
+    if (r.revision !== SOURCE_REVISIONS[r.doc])
+      p.push(`incorrect revision for ${r.doc} ${r.section}`);
     if (!r.section) p.push(`empty section for ${r.doc}`);
   }
   if (org11.status !== "specified") p.push("ORG-11 is not merely specified");

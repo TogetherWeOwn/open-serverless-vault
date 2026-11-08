@@ -190,6 +190,72 @@ describe("redirects", () => {
     expect(await seen[1]?.text()).toBe("payload");
   });
 
+  it.each([
+    ["follows", "/next"],
+    ["refuses", "https://other.counterparty.test/next"],
+  ])("%s redirects while body cancellation is pending", async (outcome, location) => {
+    let finishCancellation!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finishCancellation = resolve;
+    });
+    const response = new Response("unused", { status: 302, headers: { location } });
+    const cancel = vi.spyOn(response.body!, "cancel").mockReturnValue(pending);
+    const terminal = new Response("done");
+    const { seen, call } = harness([response, terminal]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        call("status").then(
+          (value) => value,
+          (error: unknown) => error,
+        ),
+        new Promise<string>((resolve) => {
+          timer = setTimeout(() => resolve("timed out"), 100);
+        }),
+      ]);
+      expect(cancel).toHaveBeenCalledOnce();
+      if (outcome === "follows") {
+        expect(result).toBe(terminal);
+        expect(seen.map((r) => r.url)).toEqual([`${BASE}/v1/status`, `${BASE}/next`]);
+      } else {
+        expect(result).toBeInstanceOf(Error);
+        expect((result as Error).message).toBe("Outbound request refused");
+        expect(seen).toHaveLength(1);
+      }
+    } finally {
+      clearTimeout(timer);
+      finishCancellation();
+    }
+  });
+
+  it.each(["synchronous", "asynchronous"])(
+    "ignores %s redirect-body cancellation errors",
+    async (mode) => {
+      const response = new Response("unused", {
+        status: 302,
+        headers: { location: "/next" },
+      });
+      vi.spyOn(response.body!, "cancel").mockImplementation(() => {
+        const error = new Error(canary);
+        if (mode === "synchronous") throw error;
+        return Promise.reject(error);
+      });
+      const terminal = new Response("done");
+      const { call, seen } = harness([response, terminal]);
+      expect(await call("status")).toBe(terminal);
+      expect(seen).toHaveLength(2);
+    },
+  );
+
+  it("leaves terminal response bodies owned by the caller", async () => {
+    const response = new Response("done");
+    const cancel = vi.spyOn(response.body!, "cancel");
+    const { call } = harness([response]);
+    expect(await call("status")).toBe(response);
+    expect(cancel).not.toHaveBeenCalled();
+    expect(await response.text()).toBe("done");
+  });
+
   it("returns non-redirect 304 responses untouched", async () => {
     const { seen, call } = harness([new Response(null, { status: 304 })]);
     expect((await call("status")).status).toBe(304);

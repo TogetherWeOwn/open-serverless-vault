@@ -95,9 +95,9 @@ export function createFixedCounterpartyFetch(
         if (response.redirected) throw refused();
         if (!REDIRECTS.has(response.status)) return response;
         const location = response.headers.get("location");
-        // Release redirect bodies even when the next target is refused.
+        // Best-effort cleanup must not wait on a retained streaming tee branch.
         try {
-          await response.body?.cancel();
+          void response.body?.cancel().catch(() => {});
         } catch {
           // Cleanup failure cannot permit a target or expose transport diagnostics.
         }

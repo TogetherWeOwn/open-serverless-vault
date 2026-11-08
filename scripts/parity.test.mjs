@@ -58,7 +58,10 @@ describe("matrix in the repo", () => {
     assert.equal(base.length, 177);
     assert.equal(new Set(real.features.map((f) => f.id)).size, real.features.length);
     const local = real.features.filter((f) => f.parity_measure === "local-only");
-    assert.deepEqual(local.map((f) => f.id), [id("OSV", "CONFIG", "014")]);
+    assert.deepEqual(
+      local.map((f) => f.id),
+      [id("OSV", "CONFIG", "014")],
+    );
     assert.equal(local[0].evidence, "U");
     assert.deepEqual(validateMatrix(real), []);
     for (const features of [real.features, [...real.features].reverse()]) {

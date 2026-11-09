@@ -59,7 +59,7 @@ and `coverage`.
 | `test_coverage`                                 | List of `{ "kind", "path" }`. `kind` is `unit`, `integration`, `contract`, `differential` or `client`. `path` is repo-relative and must cite the row's ID |
 | `security_review`                               | `Not started`, `In review`, `Findings open`, `Passed`                                                                                                     |
 | `known_limitations`                             | Text                                                                                                                                                      |
-| `parity_measure`                                | `baseline-1.37.4`, or `crp-<version>` for current-release-parity rows                                                                                     |
+| `parity_measure`                                | `baseline-1.37.4`, `crp-<version>` for current-release parity, or `local-only` for non-reference requirements                                             |
 | `depends_on`                                    | Feature IDs, or a whole domain as `OSV-<DOMAIN>-*`                                                                                                        |
 | `ux_ref`                                        | Web-vault (`WV-nn`) and admin (`AD-nn`) capability IDs from the UX inventory                                                                              |
 | `target`                                        | Optional: `{ "milestone", "status", "note" }`, the status this row must reach in that milestone                                                           |
@@ -107,7 +107,7 @@ closes, its PR:
 
 The reviewer checks that each status change matches its gate in the table above.
 
-### Baseline parity and current-release parity
+### Baseline parity, current-release parity and local-only requirements
 
 They are separate measures and never mix:
 
@@ -116,6 +116,11 @@ They are separate measures and never mix:
 - **Current-release rows** (`parity_measure: "crp-<version>"`) are added by the weekly
   upstream-review routine for changes upstream made after the baseline. The routine adds new
   rows with new IDs and never edits baseline rows. Moving the baseline is an owner decision.
+- **Local-only rows** (`parity_measure: "local-only"`) track requirements with no reference-server
+  counterpart, including offline helpers. They retain feature IDs, coverage links and status gates,
+  but are excluded from baseline and current-release row counts. Their `reference_version` names
+  the local contract instead of a reference-server version; `evidence: "U"` claims no verified
+  baseline behavior. Aggregate domain/status totals include all measures, not parity acceptance.
 
 ### What stays out of this file
 

@@ -209,6 +209,7 @@ describe("admin authentication cannot be disabled", () => {
       "GET /admin",
       "GET /admin/api/config/sections/:section",
       "GET /admin/api/diagnostics",
+      "GET /admin/api/diagnostics/error-pages",
       "GET /admin/api/session",
       "POST /admin/api/config/sections/:section/reset",
       "POST /admin/api/session/keepalive",

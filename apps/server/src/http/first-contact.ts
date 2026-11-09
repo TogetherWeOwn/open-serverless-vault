@@ -126,7 +126,7 @@ function respond(status: number, body: string | null, opts: RespondOptions): Res
 }
 
 /** Generic 500: fail closed without leaking the cause (config, D1). */
-function internalError(): Response {
+export function internalError(): Response {
   return respond(500, JSON.stringify({ error: "internal" }), {
     contentType: "application/json",
     cacheControl: DYNAMIC_CACHE,

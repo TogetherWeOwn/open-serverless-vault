@@ -5268,6 +5268,38 @@
       "parity_measure": "crp-1.37.5",
       "depends_on": ["OSV-CONFIG-001", "OSV-CONFIG-002"],
       "ux_ref": []
+    },
+    {
+      "id": "OSV-CONFIG-014",
+      "name": "Offline full-address IP allow-list matcher",
+      "domain": "OSV-CONFIG",
+      "side": "S",
+      "scope": "in",
+      "status": "In development",
+      "evidence": "U",
+      "reference_version": "None; local-only clean-room contract (reviewed 2026-11-08)",
+      "sources": [
+        "Clean-room full-address IP matching contract, N1-N5 (reviewed 2026-11-08)",
+        "apps/server/src/policy/ip-allow-list.ts",
+        "apps/server/test/ip-allow-list.test.ts"
+      ],
+      "api_endpoints": "None; pure offline helper with no runtime caller",
+      "expected_behaviour": "Strict full-address IPv4/IPv6 literal and CIDR validation; mapped IPv6 identities normalize to IPv4 before network masking, with mapped /96-/128 converted to IPv4 /0-/32 and shorter mapped prefixes rejected. Canonicalization is deterministic and idempotent. Native IPv6 stays separate. Empty lists, malformed requests and any invalid candidate entry deny the entire predicate result without coercion or partial-list salvage.",
+      "authorization": "Offline boolean predicate only; no enforcement, dry-run route or admin bypass",
+      "crypto": "None",
+      "supported_clients": "None; offline helper only",
+      "implementation_owner": "Software Engineer 1",
+      "test_coverage": [
+        {
+          "kind": "unit",
+          "path": "apps/server/test/ip-allow-list.test.ts"
+        }
+      ],
+      "security_review": "Not started",
+      "known_limitations": "Synthetic offline contract coverage only; implementation and tests await merge. No reference-server parity, runtime enforcement, configuration writer, persistence, activation, recovery, trusted-ingress proof, client verification or full-feature acceptance is claimed. Contract review does not constitute implementation Security approval.",
+      "parity_measure": "local-only",
+      "depends_on": [],
+      "ux_ref": []
     }
   ],
   "deviations": [

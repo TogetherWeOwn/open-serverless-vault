@@ -178,6 +178,9 @@ jobs:
 
   supply-chain:
     # Existing required check also gates the isolated, test-only artifact qualification.
+    permissions:
+      contents: read
+      actions: read # Download only the pinned historical receipt artifact.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

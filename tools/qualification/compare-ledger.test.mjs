@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { compareLedger } from "./compare-ledger.mjs";
 
@@ -34,6 +35,15 @@ test("ledger comparison preserves each observation and separates additive diagno
   assert.deepEqual(changed.before, { PASS: 0, FAIL: 1, ERROR: 0, SKIP: 0 });
   const prefix = compareLedger([row], [{ ...row, releasedBytes: 6 }], 1);
   assert.deepEqual(prefix.rows[0].changedFields, ["releasedBytes"]);
+});
+
+test("historical artifact download has confined read-only Actions permission", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const job = workflow.split("  supply-chain:\n")[1].split("\n  dependency-scan:")[0];
+  assert.match(job, /permissions:\n      contents: read\n      actions: read/);
+  assert.match(job, /GH_TOKEN: \$\{\{ github.token \}\}/);
+  assert.match(job, /actions\/artifacts\/13624309544\/zip/);
+  assert.doesNotMatch(workflow, /:\s*write\b/);
 });
 
 test("ledger comparison refuses missing, duplicate and changed identities", () => {

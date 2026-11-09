@@ -125,12 +125,14 @@ class ReaderPrerequisites(unittest.TestCase):
         started = {"status": "STARTED", "output": ""}
         denied = {"status": "UNAVAILABLE", "output": "synthetic namespace denied", "exitCode": 1}
         responses = [started, {**started, "output": " ".join(reader.BWRAP_OPTIONS)}, denied,
-                     started, started, {**started, "output": "ActiveState=inactive\nMainPID=0\n"}, started]
+                     started, started, started, {**started, "output": "ActiveState=inactive\nMainPID=0\n"}, started]
         with tempfile.TemporaryDirectory() as scratch, patch.object(reader.os, "getuid", return_value=1001), patch.object(
             reader.os, "getgid", return_value=1001
         ), patch.object(reader, "secure_file", return_value={"sha256": reader.BWRAP_HASH}), patch.object(
             reader, "runtime_mounts", return_value=mounts
-        ), patch.object(reader, "probe", side_effect=responses) as probe:
+        ), patch.object(reader, "probe", side_effect=responses) as probe, patch.object(
+            reader, "diagnostic_support", return_value={"status": "SUPPORT_OBSERVED"}
+        ):
             result = reader.strict_bwrap_probe({}, scratch)
         commands = [call.args[0] for call in probe.call_args_list]
         launches = [command for command in commands if command[0] == "/usr/bin/systemd-run"]
@@ -151,7 +153,7 @@ class ReaderPrerequisites(unittest.TestCase):
             if path.name == "cgroup.events":
                 return "populated 1\nfrozen 0\n"
             return original_read(path, *args, **kwargs)
-        def command(command, environment, scratch):
+        def command(command, environment, scratch, **kwargs):
             if command == ["/usr/bin/bwrap", "--help"]:
                 return {**started, "output": " ".join(reader.BWRAP_OPTIONS)}
             if command[0] == "/usr/bin/systemd-run":
@@ -169,11 +171,183 @@ class ReaderPrerequisites(unittest.TestCase):
             reader, "runtime_mounts", return_value=[]
         ), patch.object(reader, "probe", side_effect=command), patch.object(
             reader.Path, "exists", return_value=True
-        ), patch.object(reader.Path, "read_text", read):
+        ), patch.object(reader.Path, "read_text", read), patch.object(
+            reader, "diagnostic_support", return_value={"status": "SUPPORT_OBSERVED"}
+        ):
             result = reader.strict_bwrap_probe({}, scratch)
         self.assertTrue(result["unitInactiveObserved"])
         self.assertFalse(result["cleanupVerified"])
         self.assertEqual(result["status"], "HOLD")
+
+
+class BoundedJournal(unittest.TestCase):
+    unit = "osv-synthetic-" + "a" * 32 + ".service"
+    start = "2026-11-09 01:00:00.123456 UTC"
+    end = "2026-11-09 01:00:01.654321 UTC"
+
+    def test_journal_query_is_exact_user_unit_window_and_preserves_only_diagnostic_fields(self):
+        message = "synthetic capability setup: Operation not permitted ::warning::inert"
+        budget = Mock()
+        budget.run.return_value = {"status": "STARTED", "output": json.dumps({
+            "USER_UNIT": self.unit, "MESSAGE": message, "ERRNO": "1",
+            "INVOCATION_ID": "synthetic-invocation", "ENVIRONMENT": "must not retain",
+        }), "outputBytes": 200}
+        result = reader.unit_journal(budget, self.unit, self.start, self.end)
+        budget.run.assert_called_once_with([
+            "/usr/bin/journalctl", "--user", f"--unit={self.unit}",
+            f"--since={self.start}", f"--until={self.end}", "--lines=64", "--output=json", "--no-pager",
+        ])
+        self.assertEqual(result["status"], "RECORDS_OBSERVED")
+        self.assertEqual(result["records"][0]["MESSAGE"], message)
+        self.assertNotIn("ENVIRONMENT", result["records"][0])
+        self.assertNotIn("output", result)
+
+    def test_no_globs_or_other_units_can_reach_journal(self):
+        for unit in ("osv-synthetic-*", "other.service", self.unit + " --system"):
+            budget = Mock()
+            with self.subTest(unit=unit), self.assertRaises(ValueError):
+                reader.unit_journal(budget, unit, self.start, self.end)
+            budget.run.assert_not_called()
+
+    def test_empty_malformed_denied_and_record_overflow_are_not_observed_success(self):
+        for observation, status in (
+            ({"status": "STARTED", "output": ""}, "EMPTY"),
+            ({"status": "STARTED", "output": "not JSON"}, "MALFORMED_JSON"),
+            ({"status": "STARTED", "output": "[]"}, "MALFORMED_JSON"),
+            ({"status": "STARTED", "output": "{}\n" * 65}, "RECORD_LIMIT"),
+            ({"status": "UNAVAILABLE", "output": "synthetic access denied"}, "UNAVAILABLE"),
+            ({"status": "OUTPUT_LIMIT", "output": "{}"}, "OUTPUT_LIMIT"),
+            ({"status": "TIME_LIMIT", "output": "{}"}, "TIME_LIMIT"),
+        ):
+            with self.subTest(status=status):
+                budget = Mock()
+                budget.run.return_value = observation
+                result = reader.unit_journal(budget, self.unit, self.start, self.end)
+                self.assertEqual(result["status"], status)
+                self.assertNotIn("records", result)
+
+    def test_aggregate_budget_is_not_reset_per_subprocess(self):
+        environment = {"LANG": "C"}
+        budget = reader.DiagnosticBudget(environment, "/synthetic")
+        with patch.object(reader.time, "monotonic", side_effect=[0, 3, 10, 14]), patch.object(
+            reader, "probe", side_effect=[
+                {"status": "STARTED", "outputBytes": 100},
+                {"status": "STARTED", "outputBytes": 200},
+            ]
+        ) as probe:
+            budget.run(["/usr/bin/systemctl", "--version"])
+            budget.run(["/usr/bin/journalctl", "--version"])
+        self.assertEqual(probe.call_args_list[0].kwargs, {"timeout": 10, "output_limit": 65536})
+        self.assertEqual(probe.call_args_list[1].kwargs, {"timeout": 7, "output_limit": 65436})
+        self.assertEqual(budget.receipt["elapsedSeconds"], 7)
+        self.assertEqual(budget.receipt["outputBytes"], 300)
+        self.assertEqual(probe.call_args.args[1], environment)
+
+    def test_exhausted_budget_never_starts_another_command(self):
+        for field, value in (("elapsedSeconds", 10), ("outputBytes", 65536)):
+            budget = reader.DiagnosticBudget({}, "/synthetic")
+            budget.receipt[field] = value
+            with self.subTest(field=field), patch.object(reader, "probe") as probe:
+                result = budget.run(["/usr/bin/journalctl"])
+            probe.assert_not_called()
+            self.assertEqual(result["status"], "BUDGET_EXHAUSTED")
+
+    def test_timeout_and_output_limit_have_explicit_outcomes(self):
+        for observation, status in (
+            ({"status": "UNAVAILABLE", "timedOut": True}, "TIME_LIMIT"),
+            ({"status": "UNAVAILABLE", "outputLimitReached": True, "outputBytes": 65536}, "OUTPUT_LIMIT"),
+        ):
+            budget = reader.DiagnosticBudget({}, "/synthetic")
+            with self.subTest(status=status), patch.object(reader.time, "monotonic", side_effect=[0, 1]), patch.object(
+                reader, "probe", return_value=observation
+            ):
+                self.assertEqual(budget.run(["/usr/bin/journalctl"])["status"], status)
+
+    def test_read_is_bounded_before_capture_not_by_postprocessing(self):
+        output = Mock()
+        output.read.return_value = b"12345"
+        child = Mock(returncode=0)
+        with patch.object(reader.Path, "is_file", return_value=True), patch.object(
+            reader.tempfile, "TemporaryFile"
+        ) as temporary, patch.object(reader.subprocess, "Popen", return_value=child) as launch, patch.object(
+            reader, "probe_limits"
+        ) as limits:
+            temporary.return_value.__enter__.return_value = output
+            result = reader.probe(["/usr/bin/journalctl"], {}, "/synthetic", timeout=2, output_limit=5)
+            launch.call_args.kwargs["preexec_fn"]()
+        limits.assert_called_once_with(5)
+        child.wait.assert_called_once_with(timeout=2)
+        output.read.assert_called_once_with(5)
+        self.assertTrue(result["outputLimitReached"])
+        self.assertEqual(result["status"], "UNAVAILABLE")
+
+    def test_installed_support_missing_or_unsupported_does_not_install(self):
+        for help_output in ("--user --unit", "--user --unit --since --until --lines --output --no-pager"):
+            budget = Mock()
+            budget.run.side_effect = [
+                {"status": "STARTED", "output": "synthetic systemd"},
+                {"status": "STARTED", "output": "synthetic journalctl"},
+                {"status": "STARTED", "output": help_output},
+            ]
+            with self.subTest(help_output=help_output), patch.object(reader, "identity", return_value={}):
+                result = reader.diagnostic_support(budget)
+            self.assertEqual(result["status"], "HOLD")
+            self.assertEqual(budget.run.call_count, 3)
+        budget = Mock()
+        budget.run.return_value = {"status": "UNAVAILABLE", "reason": "missing platform file"}
+        with patch.object(reader, "identity", return_value={}):
+            result = reader.diagnostic_support(budget)
+        self.assertEqual(result["status"], "HOLD")
+        budget.run.assert_called_once_with(["/usr/bin/systemctl", "--version"])
+
+    def strict_observation(self, journal):
+        commands = []
+        started = {"status": "STARTED", "output": ""}
+        def command(argv, environment, scratch, **kwargs):
+            commands.append(argv)
+            if argv == ["/usr/bin/bwrap", "--help"]:
+                return {**started, "output": " ".join(reader.BWRAP_OPTIONS)}
+            if argv[0] == "/usr/bin/systemd-run":
+                return {"status": "UNAVAILABLE", "exitCode": 218, "output": ""}
+            if argv[0] == "/usr/bin/journalctl":
+                if isinstance(journal, Exception):
+                    raise journal
+                return journal
+            if argv[:3] == ["/usr/bin/systemctl", "--user", "show"]:
+                return {**started, "output": "ActiveState=inactive\nMainPID=0\nInvocationID=synthetic\n"}
+            return started
+        with tempfile.TemporaryDirectory() as scratch, patch.object(reader.os, "getuid", return_value=1001), patch.object(
+            reader.os, "getgid", return_value=1001
+        ), patch.object(reader, "secure_file", return_value={"sha256": reader.BWRAP_HASH}), patch.object(
+            reader, "runtime_mounts", return_value=[]
+        ), patch.object(reader, "diagnostic_support", return_value={"status": "SUPPORT_OBSERVED"}), patch.object(
+            reader, "probe", side_effect=command
+        ):
+            result = reader.strict_bwrap_probe({}, scratch)
+        return result, commands
+
+    def test_journal_is_before_stop_reset_and_exit_218_does_not_prove_cause_or_cleanup(self):
+        result, commands = self.strict_observation({"status": "STARTED", "output": ""})
+        journal_index = next(i for i, argv in enumerate(commands) if argv[0] == "/usr/bin/journalctl")
+        stop_index = next(i for i, argv in enumerate(commands) if argv[:3] == ["/usr/bin/systemctl", "--user", "stop"])
+        self.assertLess(journal_index, stop_index)
+        launch = next(argv for argv in commands if argv[0] == "/usr/bin/systemd-run")
+        self.assertEqual(sum(argv[0] == "/usr/bin/systemd-run" for argv in commands), 1)
+        for value in reader.SERVICE_PROPERTIES + ["CapabilityBoundingSet=", "AmbientCapabilities="]:
+            self.assertIn(f"--property={value}", launch)
+        self.assertEqual(result["journal"]["status"], "EMPTY")
+        self.assertIn("UNRESOLVED", result["underlyingCause"])
+        self.assertFalse(result["cleanupVerified"])
+        self.assertEqual(result["readerExecution"], "NOT_RELEASED")
+        self.assertEqual(result["status"], "HOLD")
+        self.assertIn("InvocationID", commands[journal_index - 1][4])
+
+    def test_diagnostic_exception_still_attempts_all_cleanup_without_retry(self):
+        result, commands = self.strict_observation(ValueError("synthetic journal failure"))
+        self.assertEqual(result["status"], "HOLD")
+        self.assertIn("synthetic journal failure", result["reason"])
+        self.assertEqual([argv[2] for argv in commands[-3:]], ["stop", "show", "reset-failed"])
+        self.assertEqual(sum(argv[0] == "/usr/bin/systemd-run" for argv in commands), 1)
 
 
 if __name__ == "__main__":

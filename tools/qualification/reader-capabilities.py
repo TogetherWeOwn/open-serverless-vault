@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Probe existing unprivileged launch prerequisites, never a reader or target."""
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ import uuid
 import subprocess
 import sys
 import tempfile
+import time
 
 
 DRIVER = Path("/opt/hostedtoolcache/go/1.26.10/x64/bin/go")
@@ -39,13 +41,13 @@ def identity(path):
     return {"path": str(path.resolve()), "bytes": path.stat().st_size, "sha256": digest}
 
 
-def probe_limits():
+def probe_limits(output_limit=OUTPUT_LIMIT):
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (OUTPUT_LIMIT, OUTPUT_LIMIT))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (output_limit, output_limit))
     resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
 
 
-def probe(command, environment, cwd):
+def probe(command, environment, cwd, *, timeout=10, output_limit=OUTPUT_LIMIT):
     # Only fixed platform launchers and /usr/bin/true are operands. These limits
     # bound the probe, not the future reader's required aggregate resource tree.
     if any(not Path(path).is_file() for path in (command[0], "/usr/bin/true")):
@@ -55,28 +57,124 @@ def probe(command, environment, cwd):
             child = subprocess.Popen(
                 command, cwd=cwd, env=environment, stdin=subprocess.DEVNULL,
                 stdout=output, stderr=subprocess.STDOUT, close_fds=True,
-                start_new_session=True, preexec_fn=probe_limits,
+                start_new_session=True, preexec_fn=lambda: probe_limits(output_limit),
             )
         except OSError as error:
             return {"command": command, "status": "UNAVAILABLE", "reason": str(error)}
         timed_out = False
         try:
-            child.wait(timeout=10)
+            child.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             timed_out = True
             os.killpg(child.pid, signal.SIGKILL)
             child.wait()
         output.seek(0)
-        data = output.read(OUTPUT_LIMIT + 1)
+        data = output.read(output_limit)
         return {
             "command": command,
             "exitCode": child.returncode,
             "timedOut": timed_out,
             "outputBytes": len(data),
-            "output": data[:OUTPUT_LIMIT].decode("utf-8", errors="replace"),
+            "outputLimitReached": len(data) >= output_limit,
+            "output": data.decode("utf-8", errors="replace"),
             "status": "STARTED" if child.returncode == 0 and not timed_out
-            and len(data) < OUTPUT_LIMIT else "UNAVAILABLE",
+            and len(data) < output_limit else "UNAVAILABLE",
         }
+
+
+class DiagnosticBudget:
+    """One aggregate added-observation budget, excluding the unchanged launch."""
+    def __init__(self, environment, cwd):
+        self.environment = environment
+        self.cwd = cwd
+        self.receipt = {"wallLimitSeconds": 10, "outputLimitBytes": OUTPUT_LIMIT,
+                        "recordLimit": 64, "elapsedSeconds": 0, "outputBytes": 0}
+
+    def run(self, command):
+        seconds = 10 - self.receipt["elapsedSeconds"]
+        remaining = OUTPUT_LIMIT - self.receipt["outputBytes"]
+        if seconds <= 0 or remaining <= 0:
+            return {"command": command, "status": "BUDGET_EXHAUSTED"}
+        start = time.monotonic()
+        try:
+            observation = probe(command, self.environment, self.cwd,
+                                timeout=seconds, output_limit=remaining)
+        finally:
+            self.receipt["elapsedSeconds"] += time.monotonic() - start
+        self.receipt["outputBytes"] += observation.get("outputBytes", 0)
+        if self.receipt["elapsedSeconds"] >= 10:
+            observation["status"] = "TIME_LIMIT"
+        elif observation.get("outputLimitReached"):
+            observation["status"] = "OUTPUT_LIMIT"
+        elif observation.get("timedOut"):
+            observation["status"] = "TIME_LIMIT"
+        return observation
+
+
+def diagnostic_support(budget):
+    result = {"status": "HOLD", "files": [identity(Path(path)) for path in (
+        "/usr/bin/systemctl", "/usr/bin/journalctl", "/usr/bin/systemd-analyze")]}
+    for name, command in (
+        ("systemdVersion", ["/usr/bin/systemctl", "--version"]),
+        ("journalVersion", ["/usr/bin/journalctl", "--version"]),
+        ("journalHelp", ["/usr/bin/journalctl", "--help"]),
+    ):
+        result[name] = budget.run(command)
+        if result[name]["status"] != "STARTED":
+            result["reason"] = f"installed diagnostic support unavailable: {name}"
+            return result
+    required = {"--user", "--unit", "--since", "--until", "--lines", "--output", "--no-pager"}
+    supported = set(re.findall(r"--[a-z][a-z-]*", result["journalHelp"]["output"]))
+    if not required.issubset(supported) or "json" not in result["journalHelp"]["output"]:
+        result["reason"] = "installed exact-user-unit JSON journal options not established"
+        return result
+    result["exit218Mapping"] = budget.run(["/usr/bin/systemd-analyze", "exit-status", "218"])
+    result["mappingClaim"] = "Installed mapping if available, never the underlying cause."
+    if budget.receipt["elapsedSeconds"] >= 10 or budget.receipt["outputBytes"] >= OUTPUT_LIMIT:
+        result["reason"] = "added diagnostic budget exhausted during support preflight"
+        return result
+    result["status"] = "SUPPORT_OBSERVED"
+    return result
+
+
+def utc_observation_time():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f UTC")
+
+
+def unit_journal(budget, unit, start, end):
+    if not re.fullmatch(r"osv-synthetic-[0-9a-f]{32}\.service", unit):
+        raise ValueError("invalid exact synthetic journal unit")
+    result = budget.run([
+        "/usr/bin/journalctl", "--user", f"--unit={unit}", f"--since={start}",
+        f"--until={end}", "--lines=64", "--output=json", "--no-pager",
+    ])
+    # Journal content is inert artifact data. Keep only relevant fields, never
+    # environment dumps or unrelated metadata, and never print manager messages.
+    text = result.pop("output", "")
+    result["observedOutputSha256"] = hashlib.sha256(text.encode()).hexdigest()
+    if result["status"] != "STARTED":
+        result["diagnostic"] = text
+        return result
+    if not text.strip():
+        result["status"] = "EMPTY"
+        return result
+    allowed = {"__REALTIME_TIMESTAMP", "_SOURCE_REALTIME_TIMESTAMP", "_UID",
+               "_SYSTEMD_USER_UNIT", "USER_UNIT", "UNIT", "INVOCATION_ID",
+               "_SYSTEMD_INVOCATION_ID", "MESSAGE", "PRIORITY", "SYSLOG_IDENTIFIER",
+               "CODE_FILE", "CODE_FUNC", "CODE_LINE", "ERRNO", "RESULT", "EXIT_CODE", "EXIT_STATUS"}
+    try:
+        records = [json.loads(line) for line in text.splitlines()]
+        if len(records) > 64:
+            result["status"] = "RECORD_LIMIT"
+        elif any(not isinstance(record, dict) for record in records):
+            result["status"] = "MALFORMED_JSON"
+        else:
+            result["records"] = [{key: value for key, value in record.items() if key in allowed}
+                                 for record in records]
+            result["status"] = "RECORDS_OBSERVED"
+    except (ValueError, TypeError):
+        result["status"] = "MALFORMED_JSON"
+    return result
 
 
 def secure_file(path):
@@ -202,7 +300,9 @@ def synthetic_child(plan_path, receipt_path):
 
 def strict_bwrap_probe(environment, scratch):
     result = {"status": "HOLD", "readerExecution": "NOT_RELEASED", "targetAccessed": False,
-              "singleCpuPlacement": "UNPROVED", "requestedServiceProperties": SERVICE_PROPERTIES}
+              "singleCpuPlacement": "UNPROVED", "requestedServiceProperties": SERVICE_PROPERTIES,
+              "cleanupVerified": False, "cleanupCgroup": "UNPROVED",
+              "underlyingCause": "UNRESOLVED; journal records require evidence-based attribution"}
     try:
         if os.getuid() != 1001 or os.getgid() != 1001:
             raise ValueError("synthetic caller must be UID/GID 1001/1001")
@@ -218,6 +318,12 @@ def strict_bwrap_probe(environment, scratch):
             raise ValueError(f"unsupported mandatory options: {sorted(set(BWRAP_OPTIONS) - supported)}")
         result["mounts"] = runtime_mounts(environment, scratch)
         result["command"] = bwrap_command(result["mounts"])
+        budget = DiagnosticBudget(environment, scratch)
+        result["diagnosticBudget"] = budget.receipt
+        result["diagnosticSupport"] = diagnostic_support(budget)
+        if result["diagnosticSupport"]["status"] != "SUPPORT_OBSERVED":
+            result["reason"] = "exact-user-unit diagnostic support not established; no launch"
+            return result
         plan = Path(scratch) / "synthetic-plan.json"
         receipt = Path(scratch) / "synthetic-child.json"
         plan.write_text(json.dumps({"mounts": result["mounts"], "command": result["command"]}))
@@ -231,23 +337,33 @@ def strict_bwrap_probe(environment, scratch):
                     "/usr/bin/python3", "-I", str(Path(__file__).resolve()),
                     "--synthetic-child", str(plan), str(receipt)]
         try:
+            result["launchStartUtc"] = utc_observation_time()
             result["launch"] = probe(command, environment, scratch)
-            if receipt.is_file():
-                result["child"] = json.loads(receipt.read_text())
+            result["launchEndUtc"] = utc_observation_time()
             result["service"] = probe([
                 "/usr/bin/systemctl", "--user", "show", unit,
                 "--property=NoNewPrivileges,MemoryMax,TasksMax,CPUQuotaPerSecUSec,RuntimeMaxUSec,"
-                "ControlGroup,LimitCORE,KillMode,MainPID,Result,ExecMainCode,ExecMainStatus",
+                "ControlGroup,LimitCORE,KillMode,MainPID,Result,ExecMainCode,ExecMainStatus,InvocationID",
             ], environment, scratch)
+            result["observationEndUtc"] = utc_observation_time()
+            result["journal"] = unit_journal(budget, unit, result["launchStartUtc"],
+                                             result["observationEndUtc"])
+            if receipt.is_file():
+                result["child"] = json.loads(receipt.read_text())
         finally:
-            result["cleanupStop"] = probe(["/usr/bin/systemctl", "--user", "stop", unit], environment, scratch)
-            result["cleanupState"] = probe([
-                "/usr/bin/systemctl", "--user", "show", unit,
-                "--property=ActiveState,SubState,MainPID,ControlGroup",
-            ], environment, scratch)
-            result["cleanupReset"] = probe([
-                "/usr/bin/systemctl", "--user", "reset-failed", unit,
-            ], environment, scratch)
+            # Each cleanup is attempted even if an earlier observation fails.
+            try:
+                result["cleanupStop"] = probe(["/usr/bin/systemctl", "--user", "stop", unit], environment, scratch)
+            finally:
+                try:
+                    result["cleanupState"] = probe([
+                        "/usr/bin/systemctl", "--user", "show", unit,
+                        "--property=ActiveState,SubState,MainPID,ControlGroup",
+                    ], environment, scratch)
+                finally:
+                    result["cleanupReset"] = probe([
+                        "/usr/bin/systemctl", "--user", "reset-failed", unit,
+                    ], environment, scratch)
         cleanup = result["cleanupState"].get("output", "").splitlines()
         result["unitInactiveObserved"] = "MainPID=0" in cleanup and "ActiveState=inactive" in cleanup
         group_lines = result.get("child", {}).get("beforeLauncher", {}).get("cgroup", "").splitlines()
@@ -263,6 +379,7 @@ def strict_bwrap_probe(environment, scratch):
             result["launch"]["status"] == "STARTED"
             and result.get("child", {}).get("status") == "PRELAUNCH_CHECKS_PASSED"
             and result["cleanupVerified"]
+            and result["journal"]["status"] == "RECORDS_OBSERVED"
         ) else "HOLD"
     except (OSError, ValueError, KeyError) as error:
         result["reason"] = str(error)

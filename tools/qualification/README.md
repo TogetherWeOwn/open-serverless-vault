@@ -86,6 +86,23 @@ qualification exists. `summary.json` always declares `qualification: false`.
   remaining ERROR, including metadata/decompression/API setup faults. A child
   process's reason, exit/signal/error and stderr are recorded separately; malformed
   receipt stdout is retained and never treated as an expected rejection.
+- `nonce-controls.json` binds the incomplete-nonce attribution to exact published
+  `index.js`/`io.js` hashes, the unique `read(rest, 16)` call at `index.js:188`,
+  `io.js:91` stack origin, the real pinned API and zero release. This is nonce setup,
+  not the textual header parser. A coarse buffer `header` phase or matching message
+  alone cannot classify it. Different messages, origins, phases, API/runtime faults
+  and nonzero release stay unknown/ERROR. Controls cover both unchanged corpus nonce
+  inputs in three modes, synthetic 0/15/16-byte nonce boundaries, complete-nonce payload
+  failures and valid empty/full/two-chunk inputs. Existing bytewise skips remain SKIP.
+- `historical-cctv.jsonl` retains the immutable 441-row baseline at head
+  `2036a20d35c8d5271412e161e14c83e661663974`: **326 PASS / 23 FAIL / 50 ERROR / 42 SKIP**.
+  Its fixed archive and selected ledger bytes are separately SHA-256 pinned; absence,
+  expiry or mismatch stops comparison rather than silently selecting a newer baseline.
+  `cctv-delta.json` preserves every before/after row, refusing duplicate/missing
+  identities or changed inputs/expectations. Additive stack/origin diagnostics are
+  retained but separated from semantic deltas. Any new nonce results need exact-head
+  Actions and native specialist review; no historical row is rewritten and the known
+  candidate stream/parser incompatibilities are not repaired by this measurement.
 - `ed25519-wycheproof.json` records every case in the pinned
   `C2SP/wycheproof@d17cc89fa5c8f4f4d378b5385ebf75da5d0926c9` Ed25519 corpus,
   separately for Node/OpenSSL and noble 2.0.1 with `zip215:false`. Published acceptable

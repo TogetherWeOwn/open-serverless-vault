@@ -179,6 +179,37 @@ test("unknown nested faults retain phase, input and released prefix", async () =
   }
 });
 
+test("same-text short-read faults without proved nonce origin stay ERROR in every mode", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "qualification-nonce-fault-"));
+  try {
+    const path = join(directory, "synthetic");
+    writeFileSync(path, "expect: header failure\n\nsynthetic");
+    for (const error of [
+      new Error("stream ended before reading 16 bytes"),
+      new Error("stream ended before reading 15 bytes"),
+      new TypeError("stream ended before reading 16 bytes"),
+      new Error("unreviewed runtime failure"),
+    ]) {
+      class Decrypter {
+        async decrypt() {
+          throw error;
+        }
+      }
+      for (const mode of ["buffer", "stream", "bytewise"]) {
+        const row = await executeVector(path, mode, { Decrypter });
+        assert.equal(row.status, "ERROR");
+        assert.equal(row.actual, null);
+        assert.equal(row.error.message, error.message);
+        assert.equal(row.error.stack, error.stack);
+        assert.equal(row.releasedBytes, 0);
+        assert.equal(row.releasedSha256, sha(""));
+      }
+    }
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
 test("child diagnostics survive nonzero exits, signals and malformed output", () => {
   const receipt = {
     status: "ERROR",

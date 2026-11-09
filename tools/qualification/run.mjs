@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { childReceipt, parseVector } from "./age-case.mjs";
+import { compareLedger } from "./compare-ledger.mjs";
 import {
   generateKeyPairDer,
   NOBLE_STRICT_VERIFIER,
@@ -76,6 +77,21 @@ try {
     }
   }
   summary.installedBytes = "match complete seven-artifact member inventory";
+  const controls = spawnSync(
+    process.execPath,
+    ["--max-old-space-size=512", join(here, "nonce-controls.mjs"), join(output, "nonce-controls.json")],
+    { encoding: "utf8", timeout: 60000, maxBuffer: 1024 * 1024, env: process.env },
+  );
+  save("nonce-controls-process.json", {
+    exitCode: controls.status,
+    signal: controls.signal,
+    stdout: controls.stdout,
+    stderr: controls.stderr,
+    error: controls.error ? String(controls.error) : null,
+  });
+  assert.equal(controls.error, undefined, "nonce controls process fault");
+  assert.equal(controls.signal, null, "nonce controls process signal");
+  assert.equal(controls.status, 0, "nonce attribution controls must pass before new ledger");
   const { Encrypter, generateX25519Identity, identityToRecipient } = await import("age-encryption");
   const packagedCorpus = await import("cctv-age");
 
@@ -162,6 +178,25 @@ try {
     error: rows.filter((r) => r.status === "ERROR").length,
     skip: rows.filter((r) => r.status === "SKIP").length,
   };
+
+  const baselineBytes = readFileSync(process.env.QUAL_BASELINE);
+  assert.equal(
+    sha(baselineBytes),
+    "f5ff86ddf68acc220ce3d857dde68f4d5490f99d02d29ce33264d7708e2fbaa9",
+  );
+  const baselineLines = baselineBytes.toString("utf8").trim().split("\n");
+  const baseline = baselineLines.map((line) => JSON.parse(line));
+  const delta = compareLedger(baseline, rows);
+  save("cctv-delta.json", {
+    historicalHead: "2036a20d35c8d5271412e161e14c83e661663974",
+    historicalArtifact:
+      "https://github.com/TogetherWeOwn/open-serverless-vault/actions/runs/42498993150/artifacts/13624309544",
+    historicalLedgerSha256: sha(baselineBytes),
+    head: process.env.QUAL_HEAD_SHA,
+    ...delta,
+  });
+  summary.historicalCctv = delta.before;
+  summary.changedCctvRows = delta.changed;
 
   const wycheproofIndex = pins.sources.findIndex((s) => s.name === "wycheproof-ed25519_test.json");
   const wycheproofBytes = readFileSync(join(inputs, `source-${wycheproofIndex}`, "input"));

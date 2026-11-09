@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { inflateSync } from "node:zlib";
+import { pinnedNonceOrigin } from "./nonce-origin.mjs";
 
 export const MAX_EXPANDED = 128 * 1024 * 1024;
 export const MAX_BUFFER = 16 * 1024 * 1024;
@@ -88,7 +89,6 @@ function rejectionClass(error, phase) {
       "final chunk is empty",
       "ciphertext is too small",
       "ciphertext size is invalid",
-      "stream ended before reading 16 bytes",
     ].includes(message) ||
     message.startsWith('"ciphertext" expected length bigger than tagLength=')
   )
@@ -120,6 +120,7 @@ export function diagnostic(error, phase, seen = new Set()) {
     message: error?.message ?? String(error),
     phase,
   };
+  if (typeof error?.stack === "string") result.stack = error.stack;
   if (error?.code !== undefined) result.code = String(error.code);
   if (error?.cause !== undefined) result.cause = diagnostic(error.cause, phase, seen);
   return result;
@@ -150,7 +151,7 @@ export function childReceipt(child) {
   };
 }
 
-export async function executeVector(path, mode, api) {
+export async function executeVector(path, mode, api, nonceOrigin = null) {
   const row = { expected: null, mode, inputSha256: null, status: "ERROR" };
   const hash = createHash("sha256");
   let releasedBytes = 0;
@@ -233,7 +234,11 @@ export async function executeVector(path, mode, api) {
       }
     } catch (e) {
       error = diagnostic(e, phase);
-      actual = rejectionClass(e, phase);
+      const origin = nonceOrigin?.(e, phase, releasedBytes, d);
+      if (origin) {
+        error.origin = origin;
+        actual = "header-or-recipient-rejection";
+      } else actual = rejectionClass(e, phase);
       // Buffered decrypt has no partial plaintext return: a rejected promise releases zero.
     }
     const expectedReleasedSha256 =
@@ -265,7 +270,8 @@ export async function executeVector(path, mode, api) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const api = await import("age-encryption");
-    console.log(JSON.stringify(await executeVector(process.argv[2], process.argv[3], api)));
+    const nonceOrigin = await pinnedNonceOrigin(api);
+    console.log(JSON.stringify(await executeVector(process.argv[2], process.argv[3], api, nonceOrigin)));
   } catch (e) {
     const error = diagnostic(e, "module");
     console.log(

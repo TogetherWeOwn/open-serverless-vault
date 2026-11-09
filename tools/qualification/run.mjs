@@ -79,7 +79,11 @@ try {
   summary.installedBytes = "match complete seven-artifact member inventory";
   const controls = spawnSync(
     process.execPath,
-    ["--max-old-space-size=512", join(here, "nonce-controls.mjs"), join(output, "nonce-controls.json")],
+    [
+      "--max-old-space-size=512",
+      join(here, "nonce-controls.mjs"),
+      join(output, "nonce-controls.json"),
+    ],
     { encoding: "utf8", timeout: 60000, maxBuffer: 1024 * 1024, env: process.env },
   );
   save("nonce-controls-process.json", {

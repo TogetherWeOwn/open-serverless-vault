@@ -128,6 +128,26 @@ must judge what the actual receipts support; source aggregates such as 644/51 ar
 substitutes. Full suites, new installs, qualification and benchmarks never run on the
 shared development host; GitHub Actions is the CI of record.
 
+## Reader prerequisite observation, not reader release
+
+`reader-capabilities.json` records the exact runner image and inert Go-driver file
+identity, existing native launcher files, and two harmless `/usr/bin/true` probes:
+an unprivileged user/network namespace and a transient user resource service. It
+runs before dependency setup, never downloads or installs a sandbox, never uses
+sudo, never opens the reference archive and never invokes Go or the age binary.
+A driver/image mismatch or privileged caller stops even these launch probes.
+
+A probe's `STARTED` status only means the fixed synthetic command exited zero;
+it does **not** prove effective reader isolation or aggregate limits. Failure
+retains the exact command, bounded diagnostics, exit and timeout. The service's
+manager environment is not accepted as a clean reader environment. Output stays
+in the artifact rather than being interpreted as workflow commands. The receipt
+always declares reader execution **NOT_RELEASED**, target access false, and the
+unproved controls. Supported immutable mounts, credential/socket/network denial,
+aggregate resource/scratch/tree termination, negative controls and final identity
+rechecks still need actual exact-head evidence before any target parsing. These
+prerequisite observations cannot substitute for the full enforced boundary.
+
 ## Explicitly absent evidence
 
 - Pinned **authenticated** reference CLI execution and reciprocal format receipts:

@@ -56,6 +56,7 @@ test("ledger comparison refuses missing, duplicate and changed identities", () =
     { ...row, inputSha256: "c".repeat(64) },
     { ...row, expected: "success" },
     { ...row, status: "invented" },
-  ]) assert.throws(() => compareLedger([row], [next], 1));
+  ])
+    assert.throws(() => compareLedger([row], [next], 1));
   assert.throws(() => compareLedger([row], [row]), /row count/);
 });

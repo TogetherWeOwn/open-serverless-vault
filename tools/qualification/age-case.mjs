@@ -271,7 +271,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const api = await import("age-encryption");
     const nonceOrigin = await pinnedNonceOrigin(api);
-    console.log(JSON.stringify(await executeVector(process.argv[2], process.argv[3], api, nonceOrigin)));
+    console.log(
+      JSON.stringify(await executeVector(process.argv[2], process.argv[3], api, nonceOrigin)),
+    );
   } catch (e) {
     const error = diagnostic(e, "module");
     console.log(

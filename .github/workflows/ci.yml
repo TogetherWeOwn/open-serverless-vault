@@ -240,6 +240,12 @@ jobs:
           Path(sys.argv[1]).write_text(json.dumps(observation, indent=2) + "\n")
           print(json.dumps(observation, indent=2))
           PY
+      - name: Observe existing unprivileged reader prerequisites without target access
+        env:
+          QUAL_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 -I tools/qualification/reader-capabilities.test.py
+          python3 -I tools/qualification/reader-capabilities.py "$RUNNER_TEMP/reader-capabilities.json"
       - uses: ./.github/actions/setup
       - run: node --test "scripts/test/*.test.mjs" # the guards verify themselves
       - run: node scripts/check-supply-chain.mjs # pins, pnpm/Renovate policy
@@ -294,6 +300,7 @@ jobs:
             ${{ runner.temp }}/qualification-results
             ${{ runner.temp }}/qualification-transcript.txt
             ${{ runner.temp }}/compiler-observation.json
+            ${{ runner.temp }}/reader-capabilities.json
             ${{ runner.temp }}/historical-cctv.jsonl
           if-no-files-found: error
           retention-days: 90

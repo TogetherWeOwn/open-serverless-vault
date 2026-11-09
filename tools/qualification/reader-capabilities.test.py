@@ -138,9 +138,42 @@ class ReaderPrerequisites(unittest.TestCase):
         self.assertIn("--property=NoNewPrivileges=yes", launches[0])
         self.assertIn("--property=CapabilityBoundingSet=", launches[0])
         self.assertEqual(result["launch"], denied)
-        self.assertTrue(result["cleanupVerified"])
+        self.assertTrue(result["unitInactiveObserved"])
+        self.assertFalse(result["cleanupVerified"])
+        self.assertEqual(result["cleanupCgroup"], "UNPROVED")
         self.assertEqual(result["status"], "HOLD")
         self.assertEqual(result["readerExecution"], "NOT_RELEASED")
+
+    def test_populated_cgroup_prevents_verified_cleanup_even_with_inactive_unit(self):
+        original_read = Path.read_text
+        started = {"status": "STARTED", "output": ""}
+        def read(path, *args, **kwargs):
+            if path.name == "cgroup.events":
+                return "populated 1\nfrozen 0\n"
+            return original_read(path, *args, **kwargs)
+        def command(command, environment, scratch):
+            if command == ["/usr/bin/bwrap", "--help"]:
+                return {**started, "output": " ".join(reader.BWRAP_OPTIONS)}
+            if command[0] == "/usr/bin/systemd-run":
+                unit = next(value.split("=", 1)[1] for value in command if value.startswith("--unit="))
+                Path(command[-1]).write_text(json.dumps({
+                    "status": "PRELAUNCH_CHECKS_PASSED",
+                    "beforeLauncher": {"cgroup": f"0::/user.slice/{unit}\n"},
+                }))
+            if command[:3] == ["/usr/bin/systemctl", "--user", "show"]:
+                return {**started, "output": "ActiveState=inactive\nMainPID=0\n"}
+            return started
+        with tempfile.TemporaryDirectory() as scratch, patch.object(reader.os, "getuid", return_value=1001), patch.object(
+            reader.os, "getgid", return_value=1001
+        ), patch.object(reader, "secure_file", return_value={"sha256": reader.BWRAP_HASH}), patch.object(
+            reader, "runtime_mounts", return_value=[]
+        ), patch.object(reader, "probe", side_effect=command), patch.object(
+            reader.Path, "exists", return_value=True
+        ), patch.object(reader.Path, "read_text", read):
+            result = reader.strict_bwrap_probe({}, scratch)
+        self.assertTrue(result["unitInactiveObserved"])
+        self.assertFalse(result["cleanupVerified"])
+        self.assertEqual(result["status"], "HOLD")
 
 
 if __name__ == "__main__":

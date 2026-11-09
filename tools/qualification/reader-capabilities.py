@@ -249,7 +249,16 @@ def strict_bwrap_probe(environment, scratch):
                 "/usr/bin/systemctl", "--user", "reset-failed", unit,
             ], environment, scratch)
         cleanup = result["cleanupState"].get("output", "").splitlines()
-        result["cleanupVerified"] = "MainPID=0" in cleanup and "ActiveState=inactive" in cleanup
+        result["unitInactiveObserved"] = "MainPID=0" in cleanup and "ActiveState=inactive" in cleanup
+        group_lines = result.get("child", {}).get("beforeLauncher", {}).get("cgroup", "").splitlines()
+        groups = [line[3:] for line in group_lines if line.startswith("0::/")]
+        result["cleanupCgroup"] = "UNPROVED"
+        if len(groups) == 1 and ".." not in Path(groups[0]).parts and groups[0].endswith("/" + unit):
+            group = Path("/sys/fs/cgroup") / groups[0].lstrip("/")
+            result["cleanupCgroup"] = (group / "cgroup.events").read_text() if group.exists() else "ABSENT"
+        result["cleanupVerified"] = result["unitInactiveObserved"] and (
+            result["cleanupCgroup"] == "ABSENT" or "populated 0" in result["cleanupCgroup"].splitlines()
+        )
         result["status"] = "SYNTHETIC_LAUNCH_OBSERVED" if (
             result["launch"]["status"] == "STARTED"
             and result.get("child", {}).get("status") == "PRELAUNCH_CHECKS_PASSED"

@@ -124,7 +124,11 @@ export function canonicalAccessAuditChange(raw: unknown): AccessAuditChange {
   });
 }
 
-/** Construct only the allowlisted fields; raw states are never spread into audit. */
+/**
+ * Construct only the allowlisted fields; raw states are never spread into audit.
+ * A future producer must derive policy from authoritative whole-policy before/after
+ * state: issuer/audience mutations alone cannot establish whether Access is required.
+ */
 export function redactAccessMutation(
   value: AccessMutationChange,
   policy: AccessAuditPolicy,

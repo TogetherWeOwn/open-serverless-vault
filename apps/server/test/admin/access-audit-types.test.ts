@@ -25,6 +25,7 @@ const change = (key: "CF_ACCESS_ISSUER" | "CF_ACCESS_AUDIENCE"): AccessMutationC
   },
 });
 
+// OSV-ADMIN-005: inert config audit preparation, not runtime editor delivery.
 // These helpers prepare a later producer; no Access key is admitted to the store.
 describe("inert closed Access audit preparation", () => {
   it.each(["CF_ACCESS_ISSUER", "CF_ACCESS_AUDIENCE"] as const)(

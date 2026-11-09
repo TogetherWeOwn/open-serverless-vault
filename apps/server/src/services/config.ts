@@ -61,7 +61,7 @@ export interface ServerConfig {
   gitHash: string;
 }
 
-const VAR_NAMES = [
+export const VAR_NAMES = [
   "DOMAIN",
   "SIGNUPS_ALLOWED",
   "CLIENT_SUPPRESS_ONBOARDING",
@@ -217,6 +217,39 @@ async function loadInner(
   if (!strictFlags && cached !== null && cached.signature === varsSignature(vars)) {
     return cached.config;
   }
+  const { config, unknownFlags: unknown } = parseEffectiveConfig(vars, strictFlags);
+  if (unknown.length > 0) {
+    console.warn(
+      `config: ignoring unknown EXPERIMENTAL_CLIENT_FEATURE_FLAGS: ${unknown.join(", ")}`,
+    );
+  }
+  if (!strictFlags) {
+    cached = { signature: varsSignature(vars), config, unknownFlags: unknown };
+  }
+  return config;
+}
+
+/** Pure candidate seam: startup and admin saves share presence, precedence and parsing. */
+export function resolveConfigCandidate(
+  env: Env,
+  overrides: ReadonlyMap<string, string>,
+  strictFlags = true,
+): { config: ServerConfig; sources: Record<VarName, "deploy" | "admin" | "default"> } {
+  const values = effectiveVars(env, overrides);
+  const { config } = parseEffectiveConfig(values, strictFlags);
+  const sources = Object.fromEntries(
+    VAR_NAMES.map((name) => [
+      name,
+      env[name] !== undefined ? "deploy" : overrides.has(name) ? "admin" : "default",
+    ]),
+  ) as Record<VarName, "deploy" | "admin" | "default">;
+  return { config, sources };
+}
+
+function parseEffectiveConfig(
+  vars: Record<VarName, unknown>,
+  strictFlags: boolean,
+): { config: ServerConfig; unknownFlags: string[] } {
   const { domain, origin, basePath } = parseDomainVar(vars.DOMAIN);
   const signupsAllowed = parseBoolVar(vars.SIGNUPS_ALLOWED, "SIGNUPS_ALLOWED", false);
   const suppressOnboarding = parseBoolVar(
@@ -229,11 +262,6 @@ async function loadInner(
   );
   if (strictFlags && unknown.length > 0) {
     throw configError("EXPERIMENTAL_CLIENT_FEATURE_FLAGS", `unknown flags: ${unknown.join(", ")}`);
-  }
-  if (unknown.length > 0) {
-    console.warn(
-      `config: ignoring unknown EXPERIMENTAL_CLIENT_FEATURE_FLAGS: ${unknown.join(", ")}`,
-    );
   }
   const featureFlags = [...new Set([...kept, FORCED_FEATURE_FLAG])].sort();
   const serverVersion = typeof vars.SERVER_VERSION === "string" ? vars.SERVER_VERSION : "";
@@ -248,8 +276,5 @@ async function loadInner(
     serverVersion,
     gitHash,
   };
-  if (!strictFlags) {
-    cached = { signature: varsSignature(vars), config, unknownFlags: unknown };
-  }
-  return config;
+  return { config, unknownFlags: unknown };
 }

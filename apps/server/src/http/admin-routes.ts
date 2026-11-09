@@ -29,6 +29,7 @@ import { APP_JS } from "../auth/admin-ui/app-js";
 import { STYLES_CSS } from "../auth/admin-ui/styles";
 import type { Env } from "../env";
 import { parseDomainVar } from "../services/config";
+import { adminConfigHandlers } from "./admin-config-routes";
 import { handleErrorPagesGet } from "./admin-error-pages";
 import type { GuardedEnv } from "./router";
 
@@ -67,6 +68,7 @@ function staticAsset(body: string, contentType: string): Handler<GuardedEnv> {
 
 /** Admin handlers by inventoried route. One entry per served admin route. */
 export const ADMIN_HANDLERS: Record<string, Handler<GuardedEnv> | undefined> = {
+  ...adminConfigHandlers(adminSite),
   "GET /admin/app.js": staticAsset(APP_JS, "text/javascript; charset=utf-8"),
   "GET /admin/styles.css": staticAsset(STYLES_CSS, "text/css; charset=utf-8"),
 

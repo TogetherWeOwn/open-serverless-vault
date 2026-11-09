@@ -207,11 +207,14 @@ describe("admin authentication cannot be disabled", () => {
     const operations = adminOperations(ROUTE_INVENTORY);
     expect(operations.map((e) => key(e.method, e.path)).sort()).toEqual([
       "GET /admin",
+      "GET /admin/api/config/sections/:section",
       "GET /admin/api/diagnostics",
       "GET /admin/api/diagnostics/error-pages",
       "GET /admin/api/session",
+      "POST /admin/api/config/sections/:section/reset",
       "POST /admin/api/session/keepalive",
       "POST /admin/api/signout",
+      "PUT /admin/api/config/sections/:section",
     ]);
     expect(INVENTORY_STRICT).toBe(true);
     for (const operation of operations) {

@@ -5389,7 +5389,10 @@
       "status": "Not researched",
       "evidence": "U",
       "reference_version": "main @ 17b159b (unreleased; after 1.37.5)",
-      "sources": ["VW #7847 (commit 904b80115d), split from VW #7397", "CRP-034, weekly upstream review 2026-11-09"],
+      "sources": [
+        "VW #7847 (commit 904b80115d), split from VW #7397",
+        "CRP-034, weekly upstream review 2026-11-09"
+      ],
       "api_endpoints": "Organization member routes (role and permissions on invite and edit); admin users page",
       "expected_behaviour": "New server-enforced flag EXPERIMENTAL_CUSTOM_ROLES (default false, unrelated to client feature flags) enables the Custom member role with granular per-member permissions, stored through new migrations. Only the permissions this version enforces can be granted; the remaining permissions land in follow-up PRs (cipher admin, collections, manage users, groups and policies). Legacy Manager role and access_all stay. Turning the flag off keeps stored Custom roles and permissions but they grant nothing",
       "authorization": "Extends OSV-ORG-006 role checks; every new permission needs its own authorization research (confirm on research)",

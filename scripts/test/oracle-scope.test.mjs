@@ -115,9 +115,7 @@ describe("offline-only oracle activation boundary", () => {
         const path = args.at(-1);
         assert.ok(path in infrastructure);
         assert.ok([mergeBase, head].includes(args[2]));
-        return args[2] === mergeBase
-          ? (baseBlobs[path] ?? "")
-          : gitBlob(files[path]);
+        return args[2] === mergeBase ? (baseBlobs[path] ?? "") : gitBlob(files[path]);
       }
       if (args[0] === "show") {
         const [ref, path] = args[1].split(":");

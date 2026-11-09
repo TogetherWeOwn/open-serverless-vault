@@ -24,5 +24,8 @@ for (const [, control] of controls) {
     // A caught effect must still be in the ledger.
   }
 }
-assert.deepEqual(attempts, controls.map(([name]) => name));
+assert.deepEqual(
+  attempts,
+  controls.map(([name]) => name),
+);
 process.stdout.write(`${JSON.stringify({ status: "PASS", faultInjection: true, attempts })}\n`);

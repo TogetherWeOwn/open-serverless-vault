@@ -161,7 +161,7 @@ describe("offline estimator boundary (fault injection)", () => {
     expect(result.weak.items.every((entry) => entry.reason === "estimator-unavailable")).toBe(true);
     expect(result.reused.findings).toEqual([{ itemIds: ["one", "two"] }]);
     expect(JSON.stringify(result)).not.toContain("synthetic detail");
-    expect(JSON.stringify(result)).not.toContain("password\":");
+    expect(JSON.stringify(result)).not.toContain('password":');
   });
 });
 

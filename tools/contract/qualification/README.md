@@ -91,8 +91,10 @@ null/empty/exclusions, malformed inputs/results, load failure and fixed unavaila
 semantics. The original injected regression is not weakened by real-library Date.
 
 The optional differential workflow now checks a bounded offline-only changed-file
-scope and the exact tooling manifest delta before setup/reference activation.
-Scheduled/manual runs and online/unknown/dependency changes retain reference
+scope, exact tooling manifest delta and only the admitted importer/package/snapshot
+lock additions before setup/reference activation. All comparisons use one resolved
+merge base, not a moving main manifest. Scheduled/manual runs and other dependency
+changes retain reference
 execution. No required check is removed. This prevents the pre-existing broad
 runner path trigger from activating an oracle for this offline-only PR.
 

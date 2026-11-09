@@ -37,6 +37,14 @@ export type PublicChange = {
     after: PublicState<InitialSettings[K]>;
   };
 }[SettingKey];
+/** Mutation input has no audit version or caller-supplied audit payload. */
+export type LegacyMutationChange = {
+  [K in SettingKey]: {
+    key: K;
+    before: PublicState<InitialSettings[K]>;
+    after: PublicState<InitialSettings[K]>;
+  };
+}[SettingKey];
 export type ConfigAuditEvent = "config_set" | "config_remove" | "config_reset";
 export type AuditRow = {
   id: string;
@@ -184,6 +192,28 @@ export function canonicalPublicChange(value: unknown): PublicChange {
     before: state(value.before),
     after: state(value.after),
   } as PublicChange;
+}
+
+/** Freeze a closed copy before the builder derives persistence and audit parts. */
+export function canonicalLegacyMutation(value: unknown): LegacyMutationChange {
+  requireFoundation(isRecord(value) && exactKeys(value, ["key", "before", "after"]));
+  requireFoundation(isSettingKey(value.key));
+  requireFoundation(
+    isPublicState(value.key, value.before) && isPublicState(value.key, value.after),
+  );
+  const state = (raw: unknown): PublicState<boolean | readonly string[]> => {
+    const v = raw as PublicState<boolean | readonly string[]>;
+    return Object.freeze({
+      override: Array.isArray(v.override) ? Object.freeze([...v.override]) : v.override,
+      source: v.source,
+      effective: Array.isArray(v.effective) ? Object.freeze([...v.effective]) : v.effective,
+    });
+  };
+  return Object.freeze({
+    key: value.key,
+    before: state(value.before),
+    after: state(value.after),
+  }) as LegacyMutationChange;
 }
 
 export function storedValue(value: boolean | readonly string[] | null): string | null {

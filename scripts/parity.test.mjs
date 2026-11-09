@@ -288,6 +288,7 @@ describe("schema validation", () => {
         d.features.push({
           ...structuredClone(d.features.at(-1)),
           id: id("OSV", "CONFIG", String(n).padStart(3, "0")),
+          domain: "OSV-CONFIG",
           parity_measure: "crp-1.38.0",
         });
       }),

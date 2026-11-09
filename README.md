@@ -61,7 +61,8 @@ must finish before independent preparation can begin.
 
 For non-security roadmap questions or suggestions, open a
 [repository Issue](https://github.com/TogetherWeOwn/open-serverless-vault/issues).
-Report vulnerabilities privately using [SECURITY.md](SECURITY.md), never through Issues.
+For vulnerability reporting and the private-contact fallback, follow
+[SECURITY.md](SECURITY.md). Do not include vulnerability details in Issues.
 
 ## Deploy
 

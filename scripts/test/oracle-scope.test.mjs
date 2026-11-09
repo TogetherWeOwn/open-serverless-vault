@@ -46,7 +46,9 @@ const infrastructure = {
 };
 const admittedContent = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const gitBlob = (text) =>
-  createHash("sha1").update(`blob ${Buffer.byteLength(text)}\0${text}`).digest("hex");
+  createHash("sha1")
+    .update(`blob ${Buffer.byteLength(text)}\0${text}`)
+    .digest("hex");
 
 describe("offline-only oracle activation boundary", () => {
   it("does not activate the reference for the exact tooling dependency and offline files", () => {
@@ -105,7 +107,7 @@ describe("offline-only oracle activation boundary", () => {
         assert.ok(path in infrastructure);
         assert.ok([mergeBase, head].includes(args[2]));
         return args[2] === mergeBase
-          ? infrastructure[path] ?? ""
+          ? (infrastructure[path] ?? "")
           : gitBlob(admittedContent(path));
       }
       if (args[0] === "show") {

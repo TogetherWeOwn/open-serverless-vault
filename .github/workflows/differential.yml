@@ -13,6 +13,12 @@ on:
       - "oracle/**"
       - "tools/contract/**"
       - ".github/workflows/differential.yml"
+      - ".github/workflows/ci.yml"
+      - ".github/actions/setup/action.yml"
+      - "pnpm-workspace.yaml"
+      - "scripts/check-install-policy.mjs"
+      - "scripts/check-supply-chain.mjs"
+      - "scripts/oracle-scope.mjs"
 
 permissions:
   contents: read

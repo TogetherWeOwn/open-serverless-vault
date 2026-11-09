@@ -29,6 +29,18 @@ describe("offline estimator qualification wiring", () => {
     const workflow = parse(readFileSync(".github/workflows/differential.yml", "utf8"));
     assert.ok(workflow.on.schedule);
     assert.ok(Object.hasOwn(workflow.on, "workflow_dispatch"));
+    for (const path of [
+      "oracle/**",
+      "tools/contract/**",
+      ".github/workflows/differential.yml",
+      ".github/workflows/ci.yml",
+      ".github/actions/setup/action.yml",
+      "pnpm-workspace.yaml",
+      "scripts/check-install-policy.mjs",
+      "scripts/check-supply-chain.mjs",
+      "scripts/oracle-scope.mjs",
+    ])
+      assert.ok(workflow.on.pull_request.paths.includes(path), `missing PR trigger: ${path}`);
     const steps = workflow.jobs.differential.steps;
     assert.ok(steps.find((entry) => entry.id === "scope"));
     for (const step of steps.filter((entry) =>

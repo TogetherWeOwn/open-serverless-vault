@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 // never by path. Null means the file was absent from the admitted base.
 // For this file alone, zero the single admittedScopeHash declaration before hashing
 // to avoid a circular digest. All other bytes, including these pins, remain covered.
-const admittedScopeHash = "3349ed479cd6551f0c9c7683de592172a0973adab4b862a20bbde0ef5bca01ba";
+const admittedScopeHash = "f2aaf7fcc7ac1ee6e0a243cbdc5cadd34dc0df79bc441c254aa62df1530560af";
 const admittedInfrastructure = new Map([
   [
     ".github/actions/setup/action.yml",
@@ -29,7 +29,7 @@ const admittedInfrastructure = new Map([
     ".github/workflows/differential.yml",
     [
       "727b1194dcae1a1345af6a5bcebc6eb6ad0f22ba",
-      "9bfe40a3ad393915a0152853c7c6946799e461724b6d8627bd8cbf20aa51a515",
+      "e9c677bc7151ea9ac0517ec5a55804b7cbb04bafd29b37e13d0c8f65927c4bc5",
     ],
   ],
   [

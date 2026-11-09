@@ -125,14 +125,14 @@ class ReaderPrerequisites(unittest.TestCase):
         started = {"status": "STARTED", "output": ""}
         denied = {"status": "UNAVAILABLE", "output": "synthetic namespace denied", "exitCode": 1}
         responses = [started, {**started, "output": " ".join(reader.BWRAP_OPTIONS)}, denied,
-                     started, started, started, {**started, "output": "ActiveState=inactive\nMainPID=0\n"}, started]
+                     started, started, {**started, "output": "ActiveState=inactive\nMainPID=0\n"}, started]
         with tempfile.TemporaryDirectory() as scratch, patch.object(reader.os, "getuid", return_value=1001), patch.object(
             reader.os, "getgid", return_value=1001
         ), patch.object(reader, "secure_file", return_value={"sha256": reader.BWRAP_HASH}), patch.object(
             reader, "runtime_mounts", return_value=mounts
         ), patch.object(reader, "probe", side_effect=responses) as probe, patch.object(
             reader, "diagnostic_support", return_value={"status": "SUPPORT_OBSERVED"}
-        ):
+        ), patch.object(reader, "diagnostic_probe", return_value=started):
             result = reader.strict_bwrap_probe({}, scratch)
         commands = [call.args[0] for call in probe.call_args_list]
         launches = [command for command in commands if command[0] == "/usr/bin/systemd-run"]
@@ -173,7 +173,7 @@ class ReaderPrerequisites(unittest.TestCase):
             reader.Path, "exists", return_value=True
         ), patch.object(reader.Path, "read_text", read), patch.object(
             reader, "diagnostic_support", return_value={"status": "SUPPORT_OBSERVED"}
-        ):
+        ), patch.object(reader, "diagnostic_probe", return_value=started):
             result = reader.strict_bwrap_probe({}, scratch)
         self.assertTrue(result["unitInactiveObserved"])
         self.assertFalse(result["cleanupVerified"])
@@ -228,17 +228,17 @@ class BoundedJournal(unittest.TestCase):
 
     def test_aggregate_budget_is_not_reset_per_subprocess(self):
         environment = {"LANG": "C"}
-        budget = reader.DiagnosticBudget(environment, "/synthetic")
-        with patch.object(reader.time, "monotonic", side_effect=[0, 3, 10, 14]), patch.object(
-            reader, "probe", side_effect=[
+        with patch.object(reader.time, "monotonic", side_effect=[0, 0, 3, 3, 7]), patch.object(
+            reader, "diagnostic_probe", side_effect=[
                 {"status": "STARTED", "outputBytes": 100},
                 {"status": "STARTED", "outputBytes": 200},
             ]
         ) as probe:
+            budget = reader.DiagnosticBudget(environment, "/synthetic")
             budget.run(["/usr/bin/systemctl", "--version"])
             budget.run(["/usr/bin/journalctl", "--version"])
-        self.assertEqual(probe.call_args_list[0].kwargs, {"timeout": 10, "output_limit": 65536})
-        self.assertEqual(probe.call_args_list[1].kwargs, {"timeout": 7, "output_limit": 65436})
+        self.assertEqual(probe.call_args_list[0].kwargs, {"deadline": 10, "output_limit": 65536})
+        self.assertEqual(probe.call_args_list[1].kwargs, {"deadline": 10, "output_limit": 65436})
         self.assertEqual(budget.receipt["elapsedSeconds"], 7)
         self.assertEqual(budget.receipt["outputBytes"], 300)
         self.assertEqual(probe.call_args.args[1], environment)
@@ -247,39 +247,83 @@ class BoundedJournal(unittest.TestCase):
         for field, value in (("elapsedSeconds", 10), ("outputBytes", 65536)):
             budget = reader.DiagnosticBudget({}, "/synthetic")
             budget.receipt[field] = value
-            with self.subTest(field=field), patch.object(reader, "probe") as probe:
+            with self.subTest(field=field), patch.object(reader, "diagnostic_probe") as probe:
                 result = budget.run(["/usr/bin/journalctl"])
             probe.assert_not_called()
             self.assertEqual(result["status"], "BUDGET_EXHAUSTED")
 
     def test_timeout_and_output_limit_have_explicit_outcomes(self):
-        for observation, status in (
-            ({"status": "UNAVAILABLE", "timedOut": True}, "TIME_LIMIT"),
-            ({"status": "UNAVAILABLE", "outputLimitReached": True, "outputBytes": 65536}, "OUTPUT_LIMIT"),
-        ):
-            budget = reader.DiagnosticBudget({}, "/synthetic")
-            with self.subTest(status=status), patch.object(reader.time, "monotonic", side_effect=[0, 1]), patch.object(
-                reader, "probe", return_value=observation
+        for status in ("TIME_LIMIT", "OUTPUT_LIMIT"):
+            with self.subTest(status=status), patch.object(reader.time, "monotonic", return_value=0), patch.object(
+                reader, "diagnostic_probe", return_value={"status": status}
             ):
+                budget = reader.DiagnosticBudget({}, "/synthetic")
                 self.assertEqual(budget.run(["/usr/bin/journalctl"])["status"], status)
 
-    def test_read_is_bounded_before_capture_not_by_postprocessing(self):
+    def test_observer_worker_bounds_combined_capture_and_closes_ambient_descriptors(self):
         output = Mock()
-        output.read.return_value = b"12345"
-        child = Mock(returncode=0)
-        with patch.object(reader.Path, "is_file", return_value=True), patch.object(
-            reader.tempfile, "TemporaryFile"
-        ) as temporary, patch.object(reader.subprocess, "Popen", return_value=child) as launch, patch.object(
-            reader, "probe_limits"
-        ) as limits:
-            temporary.return_value.__enter__.return_value = output
-            result = reader.probe(["/usr/bin/journalctl"], {}, "/synthetic", timeout=2, output_limit=5)
+        child = Mock()
+        child.wait.return_value = 0
+        with patch.object(reader.os, "setpgid"), patch.object(reader.os, "write") as write, patch.object(
+            reader.subprocess, "Popen", return_value=child
+        ) as launch, patch.object(reader, "probe_limits") as limits:
+            reader.diagnostic_worker(["/usr/bin/journalctl"], {"LANG": "C"}, "/synthetic", output, 44, 5)
             launch.call_args.kwargs["preexec_fn"]()
         limits.assert_called_once_with(5)
-        child.wait.assert_called_once_with(timeout=2)
+        self.assertIs(launch.call_args.kwargs["stdout"], output)
+        self.assertEqual(launch.call_args.kwargs["stderr"], reader.subprocess.STDOUT)
+        self.assertEqual(launch.call_args.kwargs["stdin"], reader.subprocess.DEVNULL)
+        self.assertTrue(launch.call_args.kwargs["close_fds"])
+        write.assert_called_once_with(44, b'{"exitCode": 0}')
+
+    def parent_observation(self, startup_seconds, data=b"", ready=False):
+        clock = Mock(return_value=0)
+        def fork():
+            clock.return_value = startup_seconds
+            return 12345
+        output = Mock()
+        output.read.return_value = data
+        with patch.object(reader.time, "monotonic", clock), patch.object(reader.os, "fork", side_effect=fork), patch.object(
+            reader.tempfile, "TemporaryFile"
+        ) as temporary, patch.object(reader.os, "pipe", return_value=(41, 42)), patch.object(
+            reader.os, "close"
+        ), patch.object(reader.os, "setpgid"), patch.object(reader.os, "killpg") as kill, patch.object(
+            reader.os, "waitpid", return_value=(0, 0)
+        ) as reap, patch.object(reader.select, "select", return_value=([41] if ready else [], [], [])) as select, patch.object(
+            reader.os, "read", return_value=b'{"exitCode": 0}'
+        ), patch.object(reader.subprocess, "Popen") as launch:
+            temporary.return_value.__enter__.return_value = output
+            result = reader.diagnostic_probe(["/usr/bin/journalctl"], {}, "/synthetic", deadline=2, output_limit=5)
+        launch.assert_not_called()
+        kill.assert_called_once_with(12345, reader.signal.SIGKILL)
+        reap.assert_called_once_with(12345, reader.os.WNOHANG)
         output.read.assert_called_once_with(5)
-        self.assertTrue(result["outputLimitReached"])
-        self.assertEqual(result["status"], "UNAVAILABLE")
+        return result, select
+
+    def test_absolute_deadline_subtracts_startup_and_never_waits_for_reap(self):
+        result, select = self.parent_observation(0.5)
+        select.assert_called_once_with([41], [], [], 1.5)
+        self.assertEqual(result["status"], "TIME_LIMIT")
+        self.assertFalse(result["observerReaped"])
+
+    def test_slow_start_cannot_restart_the_deadline_or_block_cleanup_on_reap(self):
+        result, select = self.parent_observation(3)
+        select.assert_not_called()
+        self.assertEqual(result["status"], "TIME_LIMIT")
+        self.assertFalse(result["observerReaped"])
+
+    def test_output_limit_is_explicit_even_when_observer_exits_zero(self):
+        result, select = self.parent_observation(0.5, data=b"12345", ready=True)
+        self.assertEqual(result["status"], "OUTPUT_LIMIT")
+        self.assertEqual(result["outputBytes"], 5)
+
+    def test_unchanged_launch_time_is_excluded_but_metadata_and_processing_are_counted(self):
+        with patch.object(reader.time, "monotonic", side_effect=[0, 2, 102, 105]):
+            budget = reader.DiagnosticBudget({}, "/synthetic")
+            budget.pause()
+            budget.resume()
+            budget.pause()
+        self.assertEqual(budget.receipt["elapsedSeconds"], 5)
 
     def test_installed_support_missing_or_unsupported_does_not_install(self):
         for help_output in ("--user --unit", "--user --unit --since --until --lines --output --no-pager"):
@@ -322,7 +366,7 @@ class BoundedJournal(unittest.TestCase):
             reader, "runtime_mounts", return_value=[]
         ), patch.object(reader, "diagnostic_support", return_value={"status": "SUPPORT_OBSERVED"}), patch.object(
             reader, "probe", side_effect=command
-        ):
+        ), patch.object(reader, "diagnostic_probe", side_effect=command):
             result = reader.strict_bwrap_probe({}, scratch)
         return result, commands
 

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import resource
 import re
+import select
 import signal
 import stat
 import uuid
@@ -47,7 +48,7 @@ def probe_limits(output_limit=OUTPUT_LIMIT):
     resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
 
 
-def probe(command, environment, cwd, *, timeout=10, output_limit=OUTPUT_LIMIT):
+def probe(command, environment, cwd):
     # Only fixed platform launchers and /usr/bin/true are operands. These limits
     # bound the probe, not the future reader's required aggregate resource tree.
     if any(not Path(path).is_file() for path in (command[0], "/usr/bin/true")):
@@ -57,29 +58,97 @@ def probe(command, environment, cwd, *, timeout=10, output_limit=OUTPUT_LIMIT):
             child = subprocess.Popen(
                 command, cwd=cwd, env=environment, stdin=subprocess.DEVNULL,
                 stdout=output, stderr=subprocess.STDOUT, close_fds=True,
-                start_new_session=True, preexec_fn=lambda: probe_limits(output_limit),
+                start_new_session=True, preexec_fn=probe_limits,
             )
         except OSError as error:
             return {"command": command, "status": "UNAVAILABLE", "reason": str(error)}
         timed_out = False
         try:
-            child.wait(timeout=timeout)
+            child.wait(timeout=10)
         except subprocess.TimeoutExpired:
             timed_out = True
             os.killpg(child.pid, signal.SIGKILL)
             child.wait()
         output.seek(0)
-        data = output.read(output_limit)
+        data = output.read(OUTPUT_LIMIT + 1)
         return {
             "command": command,
             "exitCode": child.returncode,
             "timedOut": timed_out,
             "outputBytes": len(data),
-            "outputLimitReached": len(data) >= output_limit,
-            "output": data.decode("utf-8", errors="replace"),
+            "output": data[:OUTPUT_LIMIT].decode("utf-8", errors="replace"),
             "status": "STARTED" if child.returncode == 0 and not timed_out
-            and len(data) < output_limit else "UNAVAILABLE",
+            and len(data) < OUTPUT_LIMIT else "UNAVAILABLE",
         }
+
+
+def diagnostic_worker(command, environment, cwd, output, control, output_limit):
+    # A separate trusted observer process owns Popen and its potentially blocking
+    # startup/reap. Its parent can kill this entire group without waiting on it.
+    try:
+        os.setpgid(0, 0)
+        child = subprocess.Popen(
+            command, cwd=cwd, env=environment, stdin=subprocess.DEVNULL,
+            stdout=output, stderr=subprocess.STDOUT, close_fds=True,
+            preexec_fn=lambda: probe_limits(output_limit),
+        )
+        status = {"exitCode": child.wait()}
+    except (OSError, ValueError) as error:
+        status = {"reason": str(error)[:256]}
+    os.write(control, json.dumps(status).encode())
+
+
+def diagnostic_probe(command, environment, cwd, *, deadline, output_limit):
+    result = {"command": command, "status": "TIME_LIMIT", "timedOut": True}
+    with tempfile.TemporaryFile() as output:
+        read_fd, write_fd = os.pipe()
+        worker = None
+        try:
+            if time.monotonic() >= deadline:
+                return result
+            worker = os.fork()
+            if worker == 0:
+                try:
+                    os.close(read_fd)
+                    diagnostic_worker(command, environment, cwd, output, write_fd, output_limit)
+                finally:
+                    os._exit(0)
+            os.close(write_fd)
+            write_fd = None
+            try:
+                os.setpgid(worker, worker)
+            except ProcessLookupError:
+                pass
+            seconds = deadline - time.monotonic()
+            if seconds > 0 and select.select([read_fd], [], [], seconds)[0]:
+                status = os.read(read_fd, 512)
+                try:
+                    result.update(json.loads(status))
+                    result["timedOut"] = False
+                    result["status"] = "STARTED" if result.get("exitCode") == 0 else "UNAVAILABLE"
+                except (ValueError, TypeError):
+                    result.update(status="OBSERVER_FAILED", timedOut=False)
+        except OSError as error:
+            result.update(status="UNAVAILABLE", reason=str(error))
+        finally:
+            if worker:
+                try:
+                    os.killpg(worker, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                # Never let an uninterruptible native process block service cleanup.
+                result["observerReaped"] = os.waitpid(worker, os.WNOHANG)[0] == worker
+            os.close(read_fd)
+            if write_fd is not None:
+                os.close(write_fd)
+        output.seek(0)
+        data = output.read(output_limit)
+        result.update(outputBytes=len(data), output=data.decode("utf-8", errors="replace"))
+        if time.monotonic() >= deadline:
+            result.update(status="TIME_LIMIT", timedOut=True)
+        elif len(data) >= output_limit:
+            result["status"] = "OUTPUT_LIMIT"
+        return result
 
 
 class DiagnosticBudget:
@@ -89,24 +158,34 @@ class DiagnosticBudget:
         self.cwd = cwd
         self.receipt = {"wallLimitSeconds": 10, "outputLimitBytes": OUTPUT_LIMIT,
                         "recordLimit": 64, "elapsedSeconds": 0, "outputBytes": 0}
+        self.mark = time.monotonic()
+
+    def sync(self):
+        now = time.monotonic()
+        if self.mark is not None:
+            self.receipt["elapsedSeconds"] += now - self.mark
+            self.mark = now
+
+    def pause(self):
+        self.sync()
+        self.mark = None
+
+    def resume(self):
+        self.mark = time.monotonic()
 
     def run(self, command):
+        self.sync()
         seconds = 10 - self.receipt["elapsedSeconds"]
         remaining = OUTPUT_LIMIT - self.receipt["outputBytes"]
         if seconds <= 0 or remaining <= 0:
             return {"command": command, "status": "BUDGET_EXHAUSTED"}
-        start = time.monotonic()
         try:
-            observation = probe(command, self.environment, self.cwd,
-                                timeout=seconds, output_limit=remaining)
+            observation = diagnostic_probe(command, self.environment, self.cwd,
+                                           deadline=self.mark + seconds, output_limit=remaining)
         finally:
-            self.receipt["elapsedSeconds"] += time.monotonic() - start
+            self.sync()
         self.receipt["outputBytes"] += observation.get("outputBytes", 0)
         if self.receipt["elapsedSeconds"] >= 10:
-            observation["status"] = "TIME_LIMIT"
-        elif observation.get("outputLimitReached"):
-            observation["status"] = "OUTPUT_LIMIT"
-        elif observation.get("timedOut"):
             observation["status"] = "TIME_LIMIT"
         return observation
 
@@ -321,7 +400,9 @@ def strict_bwrap_probe(environment, scratch):
         budget = DiagnosticBudget(environment, scratch)
         result["diagnosticBudget"] = budget.receipt
         result["diagnosticSupport"] = diagnostic_support(budget)
-        if result["diagnosticSupport"]["status"] != "SUPPORT_OBSERVED":
+        budget.pause()
+        if (result["diagnosticSupport"]["status"] != "SUPPORT_OBSERVED"
+                or budget.receipt["elapsedSeconds"] >= 10):
             result["reason"] = "exact-user-unit diagnostic support not established; no launch"
             return result
         plan = Path(scratch) / "synthetic-plan.json"
@@ -346,8 +427,14 @@ def strict_bwrap_probe(environment, scratch):
                 "ControlGroup,LimitCORE,KillMode,MainPID,Result,ExecMainCode,ExecMainStatus,InvocationID",
             ], environment, scratch)
             result["observationEndUtc"] = utc_observation_time()
-            result["journal"] = unit_journal(budget, unit, result["launchStartUtc"],
-                                             result["observationEndUtc"])
+            budget.resume()
+            try:
+                result["journal"] = unit_journal(budget, unit, result["launchStartUtc"],
+                                                 result["observationEndUtc"])
+            finally:
+                budget.pause()
+            if budget.receipt["elapsedSeconds"] >= 10:
+                result["journal"]["status"] = "TIME_LIMIT"
             if receipt.is_file():
                 result["child"] = json.loads(receipt.read_text())
         finally:

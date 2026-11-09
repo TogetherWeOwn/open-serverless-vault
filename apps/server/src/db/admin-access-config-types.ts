@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** Pure preparation only: no registry membership, SQL writer or runtime caller. */
 import {
-  exactKeys,
   isRecord,
   type PublicChange,
   requireFoundation,
@@ -43,6 +42,25 @@ export type AccessAuditChange = Readonly<{
 export type ConfigAuditChange = PublicChange | AccessAuditChange;
 export type AccessAuditPolicy = Readonly<{ beforeRequired: boolean; afterRequired: boolean }>;
 
+/** Validate stable own data properties only; never invoke input accessors. */
+function closedRecord(value: unknown, keys: readonly string[]): Record<string, unknown> {
+  requireFoundation(isRecord(value));
+  const prototype = Object.getPrototypeOf(value);
+  requireFoundation(prototype === Object.prototype || prototype === null);
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  requireFoundation(
+    Reflect.ownKeys(descriptors).length === keys.length &&
+      keys.every((key) => Object.hasOwn(descriptors, key)),
+  );
+  const result: Record<string, unknown> = Object.create(null);
+  for (const key of keys) {
+    const descriptor = descriptors[key];
+    requireFoundation(descriptor && "value" in descriptor);
+    result[key] = descriptor.value;
+  }
+  return result;
+}
+
 function isAccessKey(key: unknown): key is AccessKey {
   return key === "CF_ACCESS_REQUIRED" || key === "CF_ACCESS_ISSUER" || key === "CF_ACCESS_AUDIENCE";
 }
@@ -58,6 +76,7 @@ function isAccessValue(key: AccessKey, value: unknown): boolean {
       url.protocol === "https:" &&
       url.origin === value &&
       url.port === "" &&
+      url.hostname.length <= 253 &&
       !/^\d+\.\d+\.\d+\.\d+$/.test(url.hostname) &&
       url.hostname.split(".").every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
     );
@@ -66,8 +85,8 @@ function isAccessValue(key: AccessKey, value: unknown): boolean {
   }
 }
 
-function mutationState(key: AccessKey, raw: unknown): AccessMutationChange["before"] {
-  requireFoundation(isRecord(raw) && exactKeys(raw, ["override", "source", "effective"]));
+function mutationState(key: AccessKey, value: unknown): AccessMutationChange["before"] {
+  const raw = closedRecord(value, ["override", "source", "effective"]);
   requireFoundation(raw.override === null || isAccessValue(key, raw.override));
   requireFoundation(
     isAccessValue(key, raw.effective) || (key !== "CF_ACCESS_REQUIRED" && raw.effective === null),
@@ -87,8 +106,8 @@ function mutationState(key: AccessKey, raw: unknown): AccessMutationChange["befo
   }) as AccessMutationChange["before"];
 }
 
-export function canonicalAccessMutation(raw: unknown): AccessMutationChange {
-  requireFoundation(isRecord(raw) && exactKeys(raw, ["key", "before", "after"]));
+export function canonicalAccessMutation(value: unknown): AccessMutationChange {
+  const raw = closedRecord(value, ["key", "before", "after"]);
   requireFoundation(isAccessKey(raw.key));
   return Object.freeze({
     key: raw.key,
@@ -97,14 +116,16 @@ export function canonicalAccessMutation(raw: unknown): AccessMutationChange {
   }) as AccessMutationChange;
 }
 
-function auditState(raw: unknown): AccessAuditState {
-  requireFoundation(isRecord(raw) && exactKeys(raw, ["overridePresent", "source", "required"]));
+function auditState(key: AccessKey, value: unknown): AccessAuditState {
+  const raw = closedRecord(value, ["overridePresent", "source", "required"]);
   requireFoundation(typeof raw.overridePresent === "boolean" && typeof raw.required === "boolean");
   requireFoundation(raw.source === "deploy" || raw.source === "admin" || raw.source === "default");
   requireFoundation(
     raw.source === "deploy" ||
       (raw.source === "admin" ? raw.overridePresent : !raw.overridePresent),
   );
+  if (key === "CF_ACCESS_REQUIRED" && raw.source === "default")
+    requireFoundation(raw.required === false);
   return Object.freeze({
     overridePresent: raw.overridePresent,
     source: raw.source,
@@ -113,14 +134,14 @@ function auditState(raw: unknown): AccessAuditState {
 }
 
 /** Reject rather than strip extra properties in untrusted redacted JSON. */
-export function canonicalAccessAuditChange(raw: unknown): AccessAuditChange {
-  requireFoundation(isRecord(raw) && exactKeys(raw, ["v", "key", "before", "after"]));
+export function canonicalAccessAuditChange(value: unknown): AccessAuditChange {
+  const raw = closedRecord(value, ["v", "key", "before", "after"]);
   requireFoundation(raw.v === 2 && isAccessKey(raw.key));
   return Object.freeze({
     v: 2,
     key: raw.key,
-    before: auditState(raw.before),
-    after: auditState(raw.after),
+    before: auditState(raw.key, raw.before),
+    after: auditState(raw.key, raw.after),
   });
 }
 
@@ -131,10 +152,10 @@ export function canonicalAccessAuditChange(raw: unknown): AccessAuditChange {
  */
 export function redactAccessMutation(
   value: AccessMutationChange,
-  policy: AccessAuditPolicy,
+  context: AccessAuditPolicy,
 ): AccessAuditChange {
   const mutation = canonicalAccessMutation(value);
-  requireFoundation(isRecord(policy) && exactKeys(policy, ["beforeRequired", "afterRequired"]));
+  const policy = closedRecord(context, ["beforeRequired", "afterRequired"]);
   requireFoundation(
     typeof policy.beforeRequired === "boolean" && typeof policy.afterRequired === "boolean",
   );

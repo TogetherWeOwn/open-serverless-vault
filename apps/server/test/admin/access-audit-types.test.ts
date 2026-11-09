@@ -63,6 +63,91 @@ describe("inert closed Access audit preparation", () => {
     expect(Object.isFrozen(copy.after)).toBe(true);
   });
 
+  it.each([
+    ["root", "key"],
+    ["root", "before"],
+    ["root", "after"],
+    ["before", "override"],
+    ["before", "source"],
+    ["before", "effective"],
+    ["after", "override"],
+    ["after", "source"],
+    ["after", "effective"],
+  ] as const)("rejects mutation accessors at %s.%s without invoking them", (location, field) => {
+    const raw = change("CF_ACCESS_ISSUER");
+    const target = location === "root" ? raw : raw[location];
+    let reads = 0;
+    Object.defineProperty(target, field, {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        throw new Error("synthetic-mutation-accessor-canary");
+      },
+    });
+    expect(() => canonicalAccessMutation(raw)).toThrow("invalid_input");
+    expect(reads).toBe(0);
+  });
+
+  it.each([
+    ["root", "v"],
+    ["root", "key"],
+    ["root", "before"],
+    ["root", "after"],
+    ["before", "overridePresent"],
+    ["before", "source"],
+    ["before", "required"],
+    ["after", "overridePresent"],
+    ["after", "source"],
+    ["after", "required"],
+  ] as const)("rejects audit accessors at %s.%s without invoking them", (location, field) => {
+    const audit = JSON.parse(
+      JSON.stringify(redactAccessMutation(change("CF_ACCESS_ISSUER"), policy)),
+    );
+    const target = location === "root" ? audit : audit[location];
+    const original = target[field];
+    let reads = 0;
+    Object.defineProperty(target, field, {
+      enumerable: true,
+      get: () => (++reads === 1 ? original : "synthetic-claims-canary"),
+    });
+    expect(() => canonicalAccessAuditChange(audit)).toThrow("invalid_input");
+    expect(reads).toBe(0);
+  });
+
+  it.each(["beforeRequired", "afterRequired"] as const)(
+    "rejects policy accessors at %s without invoking them",
+    (field) => {
+      let reads = 0;
+      const rawPolicy = { ...policy };
+      Object.defineProperty(rawPolicy, field, {
+        enumerable: true,
+        get: () => (++reads === 1 ? policy[field] : "synthetic-policy-canary"),
+      });
+      expect(() => redactAccessMutation(change("CF_ACCESS_ISSUER"), rawPolicy)).toThrow(
+        "invalid_input",
+      );
+      expect(reads).toBe(0);
+    },
+  );
+
+  it("rejects a changing required getter even when its first value is a boolean", () => {
+    let reads = 0;
+    const audit = {
+      v: 2,
+      key: "CF_ACCESS_ISSUER",
+      before: {
+        overridePresent: false,
+        source: "default",
+        get required() {
+          return ++reads === 1 ? true : "synthetic-claims-canary";
+        },
+      },
+      after: { overridePresent: true, source: "admin", required: true },
+    };
+    expect(() => canonicalAccessAuditChange(audit)).toThrow("invalid_input");
+    expect(reads).toBe(0);
+  });
+
   it("requires whole-policy context and checks REQUIRED against it", () => {
     const raw: AccessMutationChange = {
       key: "CF_ACCESS_REQUIRED",
@@ -141,6 +226,66 @@ describe("inert closed Access audit preparation", () => {
       { ...audit, after: { source: "admin", required: true } },
     ])
       expect(() => canonicalAccessAuditChange(invalid)).toThrow("invalid_input");
+  });
+
+  it.each(["before", "after"] as const)(
+    "rejects REQUIRED default-source true in the %s audit state",
+    (side) => {
+      const audit = {
+        v: 2,
+        key: "CF_ACCESS_REQUIRED",
+        before: { overridePresent: false, source: "default", required: false },
+        after: { overridePresent: true, source: "admin", required: true },
+      };
+      audit[side] = { overridePresent: false, source: "default", required: true };
+      expect(() => canonicalAccessAuditChange(audit)).toThrow("invalid_input");
+    },
+  );
+
+  it.each(["CF_ACCESS_REQUIRED", "CF_ACCESS_ISSUER", "CF_ACCESS_AUDIENCE"] as const)(
+    "retains valid key-specific default audit states for %s",
+    (key) => {
+      const audit = {
+        v: 2,
+        key,
+        before: {
+          overridePresent: false,
+          source: "default",
+          required: key !== "CF_ACCESS_REQUIRED",
+        },
+        after: {
+          overridePresent: false,
+          source: "default",
+          required: key !== "CF_ACCESS_REQUIRED",
+        },
+      };
+      expect(canonicalAccessAuditChange(audit)).toEqual(audit);
+      if (key !== "CF_ACCESS_REQUIRED") {
+        expect(
+          redactAccessMutation(change(key), { beforeRequired: true, afterRequired: true }).before,
+        ).toEqual(audit.before);
+      }
+    },
+  );
+
+  it.each([
+    [253, true],
+    [254, false],
+    [319, false],
+  ] as const)("enforces the total issuer DNS hostname bound at %i characters", (length, valid) => {
+    const host =
+      length === 319
+        ? Array(5).fill("a".repeat(63)).join(".")
+        : [...Array(3).fill("a".repeat(63)), "a".repeat(length - 192)].join(".");
+    expect(host).toHaveLength(length);
+    const value = `https://${host}`;
+    for (const field of ["override", "effective"] as const) {
+      const raw = change("CF_ACCESS_ISSUER");
+      raw.after = { override: null, source: "deploy", effective: issuer };
+      raw.after[field] = value;
+      if (valid) expect(canonicalAccessMutation(raw).after[field]).toBe(value);
+      else expect(() => canonicalAccessMutation(raw)).toThrow("invalid_input");
+    }
   });
 
   it("rejects invalid raw values and source inconsistencies even when shadowed", () => {

@@ -1,0 +1,20 @@
+{
+  "name": "@osv/qualification",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "scripts": {
+    "test": "node --test age-case.test.mjs",
+    "qualify": "node run.mjs"
+  },
+  "devDependencies": {
+    "@noble/ciphers": "2.1.1",
+    "@noble/curves": "2.0.1",
+    "@noble/hashes": "2.0.1",
+    "@noble/post-quantum": "0.5.3",
+    "@scure/base": "2.0.0",
+    "age-encryption": "0.3.1",
+    "cctv-age": "0.2.0"
+  }
+}

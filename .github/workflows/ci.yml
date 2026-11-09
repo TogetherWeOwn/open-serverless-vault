@@ -32,6 +32,18 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm lint
+      - name: Capture formatting suggestions without changing the failed verdict
+        if: failure()
+        run: |
+          pnpm exec biome check --write tools/qualification scripts/check-supply-chain.mjs scripts/test/checks.test.mjs || true
+          git diff --binary > "$RUNNER_TEMP/lint-fixes.patch"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: lint-formatting-suggestions
+          path: ${{ runner.temp }}/lint-fixes.patch
+          if-no-files-found: error
+          retention-days: 7
 
   typecheck:
     runs-on: ubuntu-latest
@@ -165,15 +177,133 @@ jobs:
         run: env -i PATH="$PATH" HOME="$HOME" CI=true pnpm test
 
   supply-chain:
-    # AT-73: fails on an unpinned Action, a missing lockfile or a new install script.
+    # Existing required check also gates the isolated, test-only artifact qualification.
+    permissions:
+      contents: read
+      actions: read # Download only the pinned historical receipt artifact.
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Observe runner-supplied compiler files without execution or admission
+        env:
+          QUAL_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 -I - "$RUNNER_TEMP/compiler-observation.json" <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          import sys
+
+          def identity(path):
+              if not path.is_file():
+                  return {"path": str(path), "status": "ABSENT"}
+              with path.open("rb") as source:
+                  digest = hashlib.file_digest(source, "sha256").hexdigest()
+              return {"path": str(path), "bytes": path.stat().st_size, "sha256": digest}
+
+          observation = {
+              "schema": 1,
+              "head": os.environ["QUAL_HEAD_SHA"],
+              "platform": {key: os.environ.get(key) for key in (
+                  "ImageOS", "ImageVersion", "RUNNER_OS", "RUNNER_ARCH",
+                  "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_WORKFLOW_REF",
+              )},
+              "compilerAuthentication": "NOT_ESTABLISHED",
+              "verifierExecution": "NOT_ADMITTED",
+              "referenceExecution": "NOT_ADMITTED",
+              "claim": "Inert file identities only; runner metadata and hashes are not distribution authentication.",
+          }
+          driver = shutil.which("go")
+          if driver is None:
+              observation["compiler"] = {"status": "ABSENT"}
+          else:
+              driver = Path(driver).resolve()
+              root = driver.parent.parent
+              observation["compiler"] = {"driver": identity(driver)}
+              if root.is_relative_to("/opt/hostedtoolcache/go") or root == Path("/usr/local/go"):
+                  version = root / "VERSION"
+                  observation["compiler"]["versionFile"] = identity(version)
+                  if version.is_file() and version.stat().st_size <= 4096:
+                      observation["compiler"]["declaredVersion"] = version.read_text()
+                  observation["compiler"]["tools"] = [
+                      identity(root / "pkg/tool/linux_amd64" / name)
+                      for name in ("compile", "link")
+                  ]
+              else:
+                  observation["compiler"]["status"] = "UNRECOGNIZED_LOCATION"
+          Path(sys.argv[1]).write_text(json.dumps(observation, indent=2) + "\n")
+          print(json.dumps(observation, indent=2))
+          PY
+      - name: Observe existing unprivileged reader prerequisites without target access
+        env:
+          QUAL_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 -I tools/qualification/reader-capabilities.test.py
+          python3 -I tools/qualification/reader-capabilities.py "$RUNNER_TEMP/reader-capabilities.json"
       - uses: ./.github/actions/setup
       - run: node --test "scripts/test/*.test.mjs" # the guards verify themselves
       - run: node scripts/check-supply-chain.mjs # pins, pnpm/Renovate policy
+      - name: Exercise native age and script controls against synthetic inputs
+        run: node --test tools/qualification/native-policy.test.mjs
+      - name: Capture pinned artifacts, notices and corpus inputs without execution
+        run: python3 -I tools/qualification/prepare.py tools/qualification/pins.json "$RUNNER_TEMP/qualification-inputs"
+      - name: Authenticate npm registry signatures and candidate source provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node tools/qualification/verify-inputs.mjs "$RUNNER_TEMP/qualification-inputs"
+          gh --version
+          gh attestation verify "$RUNNER_TEMP/qualification-inputs/package-0/artifact.tgz" \
+            --bundle "$RUNNER_TEMP/qualification-inputs/provenance/bundle.json" \
+            --repo FiloSottile/typage --digest-alg sha512 \
+            --cert-identity https://github.com/FiloSottile/typage/.github/workflows/build.yml@refs/tags/v0.3.1 \
+            --cert-oidc-issuer https://token.actions.githubusercontent.com \
+            --source-digest 38b8b10cb22409de0eaa8a617a01f16dc2e3f9f4 \
+            --source-ref refs/tags/v0.3.1 --deny-self-hosted-runners --format json \
+            > "$RUNNER_TEMP/qualification-inputs/provenance/verified.json"
+      - name: Retain immutable historical ledger for per-row diagnostic comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          historical="$(mktemp -d "$RUNNER_TEMP/historical-receipts.XXXXXX")"
+          timeout 120 gh api repos/TogetherWeOwn/open-serverless-vault/actions/artifacts/13624309544/zip \
+            > "$historical/receipts.zip"
+          python3 -I tools/qualification/historical-ledger.py "$historical/receipts.zip" \
+            "$RUNNER_TEMP/historical-cctv.jsonl"
+      - name: Audit production and development dependencies before qualification
+        run: pnpm audit --audit-level high
+      - name: Run public vectors with no network and no inherited credentials
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- runuser -u "$(id -un)" -- env -i \
+            PATH="$PATH" HOME="$RUNNER_TEMP" GITHUB_ACTIONS=true \
+            QUAL_INPUTS="$RUNNER_TEMP/qualification-inputs" \
+            QUAL_OUTPUT="$RUNNER_TEMP/qualification-results" \
+            QUAL_BASELINE="$RUNNER_TEMP/historical-cctv.jsonl" \
+            QUAL_HEAD_SHA="${{ github.event.pull_request.head.sha || github.sha }}" \
+            bash -c 'node --test tools/qualification/age-case.test.mjs tools/qualification/compare-ledger.test.mjs tools/qualification/ed25519.test.mjs && node tools/qualification/run.mjs' \
+            | tee "$RUNNER_TEMP/qualification-transcript.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: offline-qualification-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/qualification-inputs
+            ${{ runner.temp }}/qualification-results
+            ${{ runner.temp }}/qualification-transcript.txt
+            ${{ runner.temp }}/compiler-observation.json
+            ${{ runner.temp }}/reader-capabilities.json
+            ${{ runner.temp }}/historical-cctv.jsonl
+          if-no-files-found: error
+          retention-days: 90
 
   dependency-scan:
     # AT-75: zero known critical/high at release (or a documented exception).
@@ -205,7 +335,7 @@ jobs:
           tar -xzf "$download/gitleaks.tgz" --no-same-owner -C "$bin" gitleaks
           printf 'GITLEAKS_BIN=%s/gitleaks\n' "$bin" >> "$GITHUB_ENV"
       - name: gitleaks (git history)
-        run: '"$GITLEAKS_BIN" git --redact --no-banner --log-opts=HEAD .'
+        run: '"$GITLEAKS_BIN" git --redact --verbose --no-banner --log-opts=HEAD .'
       # Built-bundle scan lands with the deploy dry-run that produces bundles.
 
   sbom:

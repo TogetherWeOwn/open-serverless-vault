@@ -30,6 +30,10 @@ and template is written for this project.
 | Node.js base image (22, Debian bookworm slim)                                                 | `docker/Dockerfile`, pinned by digest                                                                                     | Docker Official Images                   | Node.js: MIT; Debian packages: their own free licences                                            | Evaluation profile container              |
 | Ubuntu base image                                                                             | `tools/lab/desktop/Dockerfile`, pinned by digest                                                                          | Docker Official Images                   | Ubuntu packages: their own free licences                                                          | Linux desktop app in the client lab       |
 
+| CCTV age vectors | Downloaded by `tools/qualification/prepare.py`; per-file SHA-256 and source archives in `tools/qualification/pins.json` | `C2SP/CCTV@e9274a7bdbfdcb89623a03c6308aecb1a029095d` (npm mapping) and `b88c4b206254ac543df240097e0f1fcc6a664821` (required corpus) | 0BSD election from the pinned source README; notice in `tools/qualification/NOTICE.txt` | Offline per-case artifact conformance and corpus mapping; never deployed |
+| Wycheproof Ed25519 vectors | Downloaded by `tools/qualification/prepare.py`; exact JSON SHA-256 in `pins.json` | `C2SP/wycheproof@d17cc89fa5c8f4f4d378b5385ebf75da5d0926c9/testvectors_v1/ed25519_test.json` | Apache-2.0; full licence in `tools/qualification/NOTICE.txt`; no upstream NOTICE file at that revision | Offline independent Ed25519 edge-case receipts; never deployed |
+| RFC 8032 Ed25519 test vectors | `tools/qualification/ed25519.test.mjs` | RFC 8032 §7.1 TEST 1 and TEST 2 | Published IETF standard test vectors, cited at the point of use | Empty/short-message signatures and RFC 8410 interop; never deployed |
+
 ## Adding a row
 
 1. Prefer making the asset yourself. Use a third-party asset only when it is needed for

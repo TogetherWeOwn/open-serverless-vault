@@ -151,8 +151,9 @@ describe("supply-chain", () => {
     "onlyBuiltDependencies:",
     "  - esbuild",
     "  - workerd",
-    "minimumReleaseAge: 1440",
+    "minimumReleaseAge: 4320",
     "strictDepBuilds: true",
+    "ignoreScripts: true",
     "",
   ].join("\n");
 
@@ -166,6 +167,36 @@ describe("supply-chain", () => {
     assert.ok(problems.some((p) => p.includes("minimumReleaseAge")));
   });
 
+  it("enforces ignoreScripts, the release age threshold and a well-formed policy", () => {
+    const has = (yaml, text) => checkPnpmPolicy(yaml).some((p) => p.includes(text));
+    const without = goodPnpm.replace("ignoreScripts: true\n", "");
+    assert.ok(has(without, "ignoreScripts"), "missing ignoreScripts");
+    assert.ok(has(`${without}ignoreScripts: false\n`, "ignoreScripts"), "false ignoreScripts");
+    assert.ok(has(`${without}ignoreScripts: 'true'\n`, "ignoreScripts"), "string ignoreScripts");
+    assert.ok(has(goodPnpm.replace("4320", "4319"), "minimumReleaseAge"), "below threshold");
+    assert.ok(has(goodPnpm.replace("4320", "'9999'"), "minimumReleaseAge"), "string age");
+    assert.deepEqual(checkPnpmPolicy(goodPnpm.replace("4320", "4321")), []);
+    assert.deepEqual(checkPnpmPolicy(goodPnpm), [], "exact threshold passes");
+    assert.ok(has("packages: [unclosed", "invalid YAML"));
+    assert.ok(has("- a\n- b\n", "mapping"));
+    assert.ok(has("just a string\n", "mapping"));
+    assert.ok(has("minimumReleaseAge: 4320\nstrictDepBuilds: true\n", "ignoreScripts"));
+  });
+
+  it("detects ignoreScripts bypass in package.json and .npmrc", () => {
+    assert.ok(
+      checkPnpmPackagePolicy(JSON.stringify({ pnpm: { ignoreScripts: false } })).some((p) =>
+        p.includes("ignoreScripts"),
+      ),
+    );
+    for (const line of ["ignore-scripts=false", "ignoreScripts=false", "ignore_scripts = false"]) {
+      assert.ok(
+        checkNpmrcPolicy(`${line}\n`).some((p) => p.includes(".npmrc")),
+        line,
+      );
+    }
+  });
+
   it("rejects build-script bypass flags in the workspace", () => {
     const base = [
       "packages:",
@@ -173,8 +204,9 @@ describe("supply-chain", () => {
       "onlyBuiltDependencies:",
       "  - esbuild",
       "  - workerd",
-      "minimumReleaseAge: 1440",
+      "minimumReleaseAge: 4320",
       "strictDepBuilds: true",
+      "ignoreScripts: true",
     ].join("\n");
     assert.ok(
       checkPnpmPolicy(`${base}\ndangerouslyAllowAllBuilds: true\n`).some((p) =>
@@ -217,8 +249,9 @@ describe("supply-chain", () => {
       "onlyBuiltDependencies:",
       "  - esbuild",
       "  - workerd",
-      "minimumReleaseAge: 1440",
+      "minimumReleaseAge: 4320",
       "strictDepBuilds: true",
+      "ignoreScripts: true",
     ].join("\n");
     assert.ok(
       checkPnpmPolicy(`${base}\nallowBuilds:\n  evil: true\n`).some((p) =>

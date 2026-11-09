@@ -35,8 +35,17 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Chromium for Playwright
         run: pnpm --filter @osv/lab exec playwright-core install --with-deps chromium
-      - name: Scenario 1 against local OSV
-        run: xvfb-run -a -s "-screen 0 1280x900x24" pnpm lab run --target osv --out "$RUNNER_TEMP/lab"
+      # Execution-only CRP snapshot: never merge this branch or promote BCS-1.
+      - name: Select non-gating client-watch snapshot
+        run: |
+          mkdir -p "$RUNNER_TEMP/lab"
+          cp tools/lab/crp-2026-11-09.json "$RUNNER_TEMP/lab/crp-manifest.json"
+          cp tools/lab/crp-2026-11-09.json tools/lab/bcs-1.json
+          git rev-parse HEAD > "$RUNNER_TEMP/lab/execution-head.txt"
+          git rev-parse HEAD:apps/server > "$RUNNER_TEMP/lab/server-tree.txt"
+          printf '%s %s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}" > "$RUNNER_TEMP/lab/runner-image.txt"
+      - name: Scenario 1 CRP against local OSV and pinned oracle
+        run: xvfb-run -a -s "-screen 0 1280x900x24" pnpm lab run --target osv,oracle --client CHR,LNX --out "$RUNNER_TEMP/lab"
       - name: Desktop log on failure
         if: failure()
         run: tail -n 60 "$RUNNER_TEMP"/lab/*/LNX/desktop.log || true
@@ -49,6 +58,10 @@ jobs:
         with:
           name: lab-scenario-1
           path: |
+            ${{ runner.temp }}/lab/crp-manifest.json
+            ${{ runner.temp }}/lab/execution-head.txt
+            ${{ runner.temp }}/lab/server-tree.txt
+            ${{ runner.temp }}/lab/runner-image.txt
             ${{ runner.temp }}/lab/report.*
             ${{ runner.temp }}/lab/requests-*.jsonl
             ${{ runner.temp }}/lab/*/*/*.png

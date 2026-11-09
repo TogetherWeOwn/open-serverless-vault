@@ -1,0 +1,54 @@
+{
+  "set": "CRP-2026-11-09 (non-gating; not BCS promotion)",
+  "frozen": "2026-11-09",
+  "floor": "2026.5.0",
+  "note": "Execution-only client-watch snapshot. Release-asset digests from the official GitHub release API. BCS-1 is unchanged. CLI remains pinned but is not selected for this run.",
+  "clients": [
+    {
+      "family": "CHR",
+      "name": "Bitwarden browser extension (Chrome, unpacked MV3)",
+      "version": "2026.10.2",
+      "tag": "browser-v2026.10.2",
+      "published": "2026-11-02T14:51:21Z",
+      "asset": "dist-chrome-2026.10.2.zip",
+      "url": "https://github.com/bitwarden/clients/releases/download/browser-v2026.10.2/dist-chrome-2026.10.2.zip",
+      "size": 25759183,
+      "sha256": "2ebc61246a2ea82a65c589b8484e26a5678253fa6474c26dc5b6a7a7fcacbda4",
+      "unpack": "zip"
+    },
+    {
+      "family": "LNX",
+      "name": "Bitwarden desktop (Linux x86_64 AppImage)",
+      "version": "2026.10.4",
+      "tag": "desktop-v2026.10.4",
+      "published": "2026-11-05T17:02:34Z",
+      "asset": "Bitwarden-2026.10.4-x86_64.AppImage",
+      "url": "https://github.com/bitwarden/clients/releases/download/desktop-v2026.10.4/Bitwarden-2026.10.4-x86_64.AppImage",
+      "size": 215802612,
+      "sha256": "f7ebebf69b6344812dc55d9536187585de7052da55f39c24374347d8887b4057",
+      "unpack": "appimage"
+    },
+    {
+      "family": "CLI",
+      "name": "Bitwarden CLI (Linux x86_64 standalone binary)",
+      "version": "2026.10.1",
+      "tag": "cli-v2026.10.1",
+      "published": "2026-10-29T12:21:02Z",
+      "asset": "bw-linux-2026.10.1.zip",
+      "url": "https://github.com/bitwarden/clients/releases/download/cli-v2026.10.1/bw-linux-2026.10.1.zip",
+      "size": 46003802,
+      "sha256": "eb09c3715291c21cf744819b873a255c1247b1b8b45bae138621a644ec7ad8f5",
+      "unpack": "zip"
+    }
+  ],
+  "tools": [
+    {
+      "name": "mkcert",
+      "version": "v1.4.4",
+      "asset": "mkcert-v1.4.4-linux-amd64",
+      "url": "https://github.com/FiloSottile/mkcert/releases/download/v1.4.4/mkcert-v1.4.4-linux-amd64",
+      "sha256": "6d31c65b03972c6dc4a14ab429f2928300518b26503f58723e532d1b0a3bbb52",
+      "unpack": "binary"
+    }
+  ]
+}

@@ -84,6 +84,14 @@ function scalar(value: unknown): value is string {
     !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(value)
   );
 }
+function scalarArray(value: unknown, limit: number, maxLength = Infinity): value is string[] {
+  if (!Array.isArray(value) || value.length > limit) return false;
+  for (let index = 0; index < value.length; index++) {
+    const entry: unknown = value[index];
+    if (!scalar(entry) || entry.length > maxLength) return false;
+  }
+  return true;
+}
 function token(value: unknown): value is string {
   return typeof value === "string" && /^[a-z][a-z0-9-]{0,63}$/.test(value);
 }
@@ -95,9 +103,7 @@ function validData(value: unknown): boolean {
     value.state === "decrypted" &&
     (value.type === "login" || value.type === "other") &&
     (value.password === null || scalar(value.password)) &&
-    Array.isArray(value.uris) &&
-    value.uris.length <= 16 &&
-    Array.from(value.uris).every((uri) => scalar(uri) && uri.length <= 2048) &&
+    scalarArray(value.uris, 16, 2048) &&
     ["stored", "not-stored", "unavailable"].includes(value.authenticator as string)
   );
 }
@@ -289,7 +295,8 @@ export function evaluateInactive2FA(
 ): InactiveReport {
   if (directory === null) return { status: "unavailable", reason: "directory-not-supplied" };
   const domains = new Set<string>();
-  for (const entry of directory.domains) {
+  for (let index = 0; index < directory.domains.length; index++) {
+    const entry = directory.domains[index];
     if (!domain(entry) || domains.has(entry) || resolve(entry, services) !== entry)
       return { status: "unavailable", reason: "directory-invalid" };
     domains.add(entry);
@@ -366,9 +373,7 @@ export function evaluateReports(input: unknown, services: ReportServices): Evalu
       input.directory !== null &&
       (!object(input.directory) ||
         !keys(input.directory, ["domains"]) ||
-        !Array.isArray(input.directory.domains) ||
-        input.directory.domains.length > 4096 ||
-        !Array.from(input.directory.domains).every(scalar))
+        !scalarArray(input.directory.domains, 4096))
     )
       return { ok: false, reason: "invalid-input" };
     const seen = new Set<string>();

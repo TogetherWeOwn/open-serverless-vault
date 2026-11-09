@@ -199,6 +199,53 @@ describe("OC-5 synthetic injected four-report evaluation", () => {
     }
   });
 
+  it("refuses indexed invalid arrays despite empty iterators before services", () => {
+    const uris = ["x".repeat(2049)];
+    const domains = [42];
+    const iterator = vi.fn(() => [][Symbol.iterator]());
+    Object.defineProperty(uris, Symbol.iterator, { value: iterator });
+    Object.defineProperty(domains, Symbol.iterator, { value: iterator });
+    for (const input of [
+      snapshot([login("a", "same-synthetic-password"), login("b", null, uris)]),
+      { ...snapshot([]), directory: { domains } },
+      { ...snapshot([login("a", "same-synthetic-password")]), directory: { domains } },
+    ]) {
+      const provider = services();
+      expect.soft(evaluateReports(input, provider)).toEqual({
+        ok: false,
+        reason: "invalid-input",
+      });
+      expect.soft(provider.estimateScore).not.toHaveBeenCalled();
+      expect.soft(provider.registrableDomain).not.toHaveBeenCalled();
+    }
+    const excluded = { ...login("excluded", null, uris), shared: true };
+    const provider = services();
+    const result = success({ ...snapshot([excluded]), directory: null }, provider);
+    expect(result.excluded).toEqual([{ id: "excluded", reason: "shared" }]);
+    expect(result.unsecured).toEqual({ status: "evaluated", items: [], findings: [] });
+    expect(provider.estimateScore).not.toHaveBeenCalled();
+    expect(provider.registrableDomain).not.toHaveBeenCalled();
+    expect(iterator).not.toHaveBeenCalled();
+  });
+
+  it("evaluates validated directory indices without consuming an overridden iterator", () => {
+    const domains = ["example.com"];
+    const iterator = vi.fn(() => [][Symbol.iterator]());
+    Object.defineProperty(domains, Symbol.iterator, { value: iterator });
+    const provider = services();
+    const result = success(
+      { ...snapshot([login("a", null, ["https://example.com"])]), directory: { domains } },
+      provider,
+    );
+    expect(result.inactive2FA).toEqual({
+      status: "evaluated",
+      items: [checked()],
+      findings: [{ id: "a", domains: ["example.com"] }],
+    });
+    expect(provider.registrableDomain).toHaveBeenCalledTimes(2);
+    expect(iterator).not.toHaveBeenCalled();
+  });
+
   it.each([0, 1, 2, 3, 4])("uses integer stub score %i with the exact <3 threshold", (score) => {
     const provider = services();
     provider.estimateScore = vi.fn(() => score);

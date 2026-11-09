@@ -44,7 +44,16 @@ const infrastructure = {
   "scripts/check-supply-chain.mjs": "75e86ec863551e2c2630ea96dddea6c304042847",
   "scripts/oracle-scope.mjs": null,
 };
-const admittedContent = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+// First-party bytes captured at 05cf0d1; never refresh with current infrastructure.
+const admittedFiles = Object.freeze(
+  JSON.parse(
+    readFileSync(
+      new URL("../../tools/contract/qualification/oracle-infrastructure.json", import.meta.url),
+      "utf8",
+    ),
+  ).files,
+);
+const admittedContent = (path) => admittedFiles[path];
 const gitBlob = (text) =>
   createHash("sha1")
     .update(`blob ${Buffer.byteLength(text)}\0${text}`)
@@ -94,7 +103,7 @@ describe("offline-only oracle activation boundary", () => {
       assert.equal(classify(original, null), true, `deleted ${path}`);
     }
   });
-  it("keeps the complete admitted PR offline using pinned Git content", () => {
+  const classifyRecordedPullRequest = (files, baseBlobs = infrastructure) => {
     const base = "b".repeat(40);
     const head = "d".repeat(40);
     const mergeBase = "c".repeat(40);
@@ -107,8 +116,8 @@ describe("offline-only oracle activation boundary", () => {
         assert.ok(path in infrastructure);
         assert.ok([mergeBase, head].includes(args[2]));
         return args[2] === mergeBase
-          ? (infrastructure[path] ?? "")
-          : gitBlob(admittedContent(path));
+          ? (baseBlobs[path] ?? "")
+          : gitBlob(files[path]);
       }
       if (args[0] === "show") {
         const [ref, path] = args[1].split(":");
@@ -117,11 +126,27 @@ describe("offline-only oracle activation boundary", () => {
           return JSON.stringify(ref === mergeBase ? before : after);
         if (path === "pnpm-lock.yaml") return ref === mergeBase ? baseLock : pinnedLock;
         assert.equal(ref, head);
-        return admittedContent(path);
+        return files[path];
       }
       throw new Error("unexpected synthetic Git read");
     };
-    assert.equal(pullRequestRequiresOracle(git, base, head), false);
+    return pullRequestRequiresOracle(git, base, head);
+  };
+  it("keeps the complete admitted PR offline using immutable fixture content", () => {
+    assert.equal(classifyRecordedPullRequest(admittedFiles), false);
+  });
+  it("keeps historical fixtures valid while later infrastructure edits require the reference", () => {
+    const laterBase = Object.fromEntries(
+      Object.entries(admittedFiles).map(([path, text]) => [path, gitBlob(text)]),
+    );
+    for (const path of [".github/actions/setup/action.yml", ".github/workflows/ci.yml"]) {
+      const historical = admittedContent(path);
+      const laterFiles = { ...admittedFiles, [path]: `${historical}\n# Later maintenance edit\n` };
+      assert.equal(classifyRecordedPullRequest(laterFiles), true, `changed admission ${path}`);
+      assert.equal(classifyRecordedPullRequest(laterFiles, laterBase), true, `later edit ${path}`);
+      assert.equal(admittedContent(path), historical, `unchanged historical bytes ${path}`);
+      assert.equal(classifyRecordedPullRequest(admittedFiles), false, `historical PR ${path}`);
+    }
   });
   it("accepts only the pinned importer/package/snapshot lock delta", () => {
     assert.equal(estimatorOnlyLockChange(baseLock, pinnedLock), true);

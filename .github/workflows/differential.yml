@@ -28,25 +28,37 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Refuse oracle activation for offline-only qualification
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/oracle-scope.mjs
       - uses: ./.github/actions/setup
+        if: steps.scope.outputs.requires-oracle == 'true'
       - name: Start the reference instance
+        if: steps.scope.outputs.requires-oracle == 'true'
         run: oracle/up.sh
       - name: Cases hold against the reference instance
+        if: steps.scope.outputs.requires-oracle == 'true'
         run: pnpm contract check --target oracle --out "$RUNNER_TEMP/differential"
       - name: Differential run, OSV against the reference instance
+        if: steps.scope.outputs.requires-oracle == 'true'
         run: pnpm contract diff --start --out "$RUNNER_TEMP/differential"
       - name: Tear down the reference instance
-        if: always()
+        if: always() && steps.scope.outputs.requires-oracle == 'true'
         run: oracle/down.sh
       - name: Summary
-        if: always()
+        if: always() && steps.scope.outputs.requires-oracle == 'true'
         run: |
           for f in check-oracle.md differential.md; do
             cat "$RUNNER_TEMP/differential/$f" >> "$GITHUB_STEP_SUMMARY" || true
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && steps.scope.outputs.requires-oracle == 'true'
         with:
           name: differential-report
           path: ${{ runner.temp }}/differential

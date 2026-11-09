@@ -47,9 +47,11 @@ new optional check masquerading as a required gate.
    startup), independent repeat-process isolation, and a 256-item batch process
    (300 s wall). Wall time is enforced outside the synchronous library; cgroup
    limits cover the entire qualification service, stricter than each child alone.
-   Peak child RSS, cgroup peak, durations, Node/loader/year and attempts are recorded.
-   Missing enforcement, stderr, invalid output, timeout or OOM fails; no score is
-   substituted. Infrastructure/controller overhead can make this conservative.
+   Cumulative maximum child RSS (not per-case RSS), cgroup peak, per-case durations,
+   Node/loader/year and attempts are recorded. Missing enforcement, stderr, invalid
+   output, timeout or OOM fails; no score is substituted. Bounded failure records
+   retain the case, failure class, measurements, attempt names and preceding results,
+   never arbitrary stderr/exception detail. Infrastructure overhead is conservative.
 4. Before import, `effects.mjs` instruments network/DNS, process, filesystem mutation,
    console and browser-style persistence APIs. Every attempt fails qualification,
    even if caught by the adapter. Read-only module loading and Date remain allowed.
@@ -62,11 +64,18 @@ new optional check masquerading as a required gate.
 
 ## Baselines and clock interpretation
 
-`cases.json` begins explicitly **capture pending**, with no invented golden scores.
-The first Actions run emits `CAPTURE_ONLY_NOT_PASS` and fails until those actual
-synthetic results have been independently inspected/adopted. Adapter/direct equality
-alone is only a forwarding/interop check, not baseline proof. An adopted fixture
-must cite its exact source run/head, artifact identity and actual reference year.
+`cases.json` contains independently inspected/adopted **year-2026** synthetic
+scores from [the initial capture](https://github.com/TogetherWeOwn/open-serverless-vault/actions/runs/42551639565)
+at head `a97f7184a9659ddea8e1cdeffd5a844274abcfda`, Node v22.23.4/pnpm10.34.9.
+That run correctly emitted `CAPTURE_ONLY_NOT_PASS` and failed, not a qualification
+PASS. Its 29 case IDs, independent repeat and all 256 cyclic batch rows were
+independently checked for input/score/year/artifact consistency before adoption.
+The downloaded archive SHA-256 and all three JSON members were then verified against
+the GitHub artifact digest; complete run/artifact/hash linkage is in the fixture's
+`provenance`. Labels are not strength expectations: `synthetic-weak-a` actually
+scores **4**, unchanged. Adapter/direct equality alone remains only an interop
+check, not independent baseline proof. A repaired exact-head Actions run must
+establish qualification separately.
 
 The pinned library legitimately measures Date and captures a reference year at
 module load. Qualification records the process year before import and rejects a
@@ -81,5 +90,18 @@ no raw score/password result fields. Unit fault-injection tests separately cover
 null/empty/exclusions, malformed inputs/results, load failure and fixed unavailable
 semantics. The original injected regression is not weakened by real-library Date.
 
-No local acquisition/library execution, local suite/CI mirror, live oracle, provider,
-JWKS/IdP, user data, secrets, deploy or paid service is part of this procedure.
+The optional differential workflow now checks a bounded offline-only changed-file
+scope and the exact tooling manifest delta before setup/reference activation.
+Scheduled/manual runs and online/unknown/dependency changes retain reference
+execution. No required check is removed. This prevents the pre-existing broad
+runner path trigger from activating an oracle for this offline-only PR.
+
+Execution deviation: the first draft push inadvertently triggered that pre-existing
+workflow; [the run](https://github.com/TogetherWeOwn/open-serverless-vault/actions/runs/42551639512)
+completed its reference teardown before the cancellation attempt. It is outside the
+offline qualification authority and is excluded from estimator evidence. This
+boundary repair does not retroactively authorize it.
+
+No local acquisition/library execution, local suite/CI mirror, provider, JWKS/IdP,
+user data, secrets, deploy or paid service is part of this procedure. Future
+estimator qualification must not activate the reference workflow.

@@ -19,7 +19,10 @@ try {
   assert.equal(typeof direct, "function");
   assert.equal(adapter.estimatorId, vectors.identity);
   const scores = [];
-  const selected = mode === "batch" ? Array.from({ length: 256 }, (_, i) => vectors.cases[i % vectors.cases.length]) : [vectors.cases[index]];
+  const selected =
+    mode === "batch"
+      ? Array.from({ length: 256 }, (_, i) => vectors.cases[i % vectors.cases.length])
+      : [vectors.cases[index]];
   let previousContext;
   for (const vector of selected) {
     assert.ok(vector);
@@ -38,7 +41,11 @@ try {
     assert.equal(observed.estimateScore(password), score);
     assert.equal(direct(password, []).score, score);
     if (vectors.baselineStatus === "adopted") {
-      assert.equal(referenceYear, vectors.referenceYear, "reference year changed: requalify, do not freeze Date");
+      assert.equal(
+        referenceYear,
+        vectors.referenceYear,
+        "reference year changed: requalify, do not freeze Date",
+      );
       assert.equal(score, vector.score);
     }
     scores.push({ id: vector.id, score });
@@ -49,22 +56,50 @@ try {
   assert.equal(adapter.estimateScore("synthetic-weak-a"), a);
   for (const input of ["", null, 1, "x".repeat(101), "😀".repeat(51), "\ud800"])
     assert.equal(adapter.estimateScore(input), undefined);
-  const unavailable = [() => { throw new Error("synthetic failure"); }, () => ({ get score() { throw new Error("synthetic getter"); } }), () => ({ score: NaN })];
-  for (const callable of unavailable) assert.equal(estimatorBoundary(callable).estimateScore("synthetic"), undefined);
+  const unavailable = [
+    () => {
+      throw new Error("synthetic failure");
+    },
+    () => ({
+      get score() {
+        throw new Error("synthetic getter");
+      },
+    }),
+    () => ({ score: NaN }),
+  ];
+  for (const callable of unavailable)
+    assert.equal(estimatorBoundary(callable).estimateScore("synthetic"), undefined);
   if (mode === "batch") {
     let calls = 0;
     const services = {
       ...adapter,
-      estimateScore: (value) => { calls++; return adapter.estimateScore(value); },
+      estimateScore: (value) => {
+        calls++;
+        return adapter.estimateScore(value);
+      },
       domainResolverId: "injected-registrable-domain-v1",
       registrableDomain: () => null,
     };
     const items = selected.map((vector, i) => ({
-      id: `item-${i}`, name: `synthetic-name-${255 - i}`, ownerSubjectId: "subject",
-      organizationId: null, shared: false, trash: false, archived: false,
-      data: { state: "decrypted", type: "login", password: vector.input.repeat(vector.repeat ?? 1), uris: [], authenticator: "not-stored" },
+      id: `item-${i}`,
+      name: `synthetic-name-${255 - i}`,
+      ownerSubjectId: "subject",
+      organizationId: null,
+      shared: false,
+      trash: false,
+      archived: false,
+      data: {
+        state: "decrypted",
+        type: "login",
+        password: vector.input.repeat(vector.repeat ?? 1),
+        uris: [],
+        authenticator: "not-stored",
+      },
     }));
-    const report = evaluateReports({ kind: "oc5-synthetic-v1", subjectId: "subject", items, directory: null }, services);
+    const report = evaluateReports(
+      { kind: "oc5-synthetic-v1", subjectId: "subject", items, directory: null },
+      services,
+    );
     assert.equal(report.ok, true);
     assert.equal(calls, 256);
     assert.equal(report.weak.items.length, 256);
@@ -74,8 +109,12 @@ try {
   }
   assert.equal(attempts.length, 0);
   assert.equal(new Date().getFullYear(), referenceYear, "year rollover requires rerun");
-  process.stdout.write(`${JSON.stringify({ mode, referenceYear, node: process.version, loader: "Node native TypeScript + CommonJS lib/main.js", identity: adapter.estimatorId, scores, effectsAttempts: attempts, baselineStatus: vectors.baselineStatus })}\n`);
+  process.stdout.write(
+    `${JSON.stringify({ mode, referenceYear, node: process.version, loader: "Node native TypeScript + CommonJS lib/main.js", identity: adapter.estimatorId, scores, effectsAttempts: attempts, baselineStatus: vectors.baselineStatus })}\n`,
+  );
 } catch {
-  process.stdout.write(`${JSON.stringify({ status: "FAIL", mode, referenceYear, effectsAttempts: attempts })}\n`);
+  process.stdout.write(
+    `${JSON.stringify({ status: "FAIL", mode, referenceYear, effectsAttempts: attempts })}\n`,
+  );
   process.exitCode = 1;
 }

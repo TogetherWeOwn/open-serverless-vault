@@ -161,13 +161,29 @@ describe("supply-chain", () => {
 
   it("requires three days and script refusal with no reviewed builds", () => {
     for (const value of ["false", '"true"', "null"]) {
-      assert.ok(checkPnpmPolicy(goodPnpm.replace("ignoreScripts: true", `ignoreScripts: ${value}`)).some((p) => p.includes("ignoreScripts")));
+      assert.ok(
+        checkPnpmPolicy(goodPnpm.replace("ignoreScripts: true", `ignoreScripts: ${value}`)).some(
+          (p) => p.includes("ignoreScripts"),
+        ),
+      );
     }
     for (const value of ["1440", "4319", '"4320"', ".inf"]) {
-      assert.ok(checkPnpmPolicy(goodPnpm.replace("minimumReleaseAge: 4320", `minimumReleaseAge: ${value}`)).some((p) => p.includes("minimumReleaseAge")));
+      assert.ok(
+        checkPnpmPolicy(
+          goodPnpm.replace("minimumReleaseAge: 4320", `minimumReleaseAge: ${value}`),
+        ).some((p) => p.includes("minimumReleaseAge")),
+      );
     }
-    assert.ok(checkPnpmPolicy(goodPnpm.replace("onlyBuiltDependencies: []", "onlyBuiltDependencies: [esbuild]")).some((p) => p.includes("esbuild")));
-    assert.ok(checkPnpmPackagePolicy(JSON.stringify({ pnpm: { ignoreScripts: false } })).some((p) => p.includes("ignoreScripts")));
+    assert.ok(
+      checkPnpmPolicy(
+        goodPnpm.replace("onlyBuiltDependencies: []", "onlyBuiltDependencies: [esbuild]"),
+      ).some((p) => p.includes("esbuild")),
+    );
+    assert.ok(
+      checkPnpmPackagePolicy(JSON.stringify({ pnpm: { ignoreScripts: false } })).some((p) =>
+        p.includes("ignoreScripts"),
+      ),
+    );
     assert.ok(checkNpmrcPolicy("ignore-scripts=false\n").some((p) => p.includes("ignore-scripts")));
   });
 

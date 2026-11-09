@@ -131,6 +131,34 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - name: Synthetic native policy probes and pinned acquisition verification
+        timeout-minutes: 4
+        run: |
+          mkdir -p "$RUNNER_TEMP/estimator"
+          python3 -I tools/contract/qualification/policy_probe.py | tee "$RUNNER_TEMP/estimator/policy.json"
+          python3 -I tools/contract/qualification/acquire.py | tee "$RUNNER_TEMP/estimator/artifact.json"
+          pnpm --filter @osv/contract typecheck
+      - name: Network-denied real estimator qualification with external ceilings
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          node_bin="$(command -v node)"
+          sudo systemd-run --quiet --wait --pipe --service-type=exec \
+            --unit="osv-estimator-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --property=MemoryMax=536870912 --property=MemorySwapMax=0 \
+            --property="WorkingDirectory=$PWD" \
+            /usr/bin/unshare --net /usr/bin/setpriv \
+            --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+            /usr/bin/env -i "PATH=$PATH" TZ=UTC \
+            /usr/bin/python3 -I tools/contract/qualification/qualify.py "$node_bin" \
+            | tee "$RUNNER_TEMP/estimator/qualification.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: offline-estimator-qualification
+          path: ${{ runner.temp }}/estimator
+          if-no-files-found: error
+          retention-days: 14
       - run: pnpm contract check --target osv --start --out "$RUNNER_TEMP/contract"
       - if: always()
         run: cat "$RUNNER_TEMP/contract/check-osv.md" >> "$GITHUB_STEP_SUMMARY" || true

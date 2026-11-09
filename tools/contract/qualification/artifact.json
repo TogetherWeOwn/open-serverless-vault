@@ -1,0 +1,28 @@
+{
+  "package": "zxcvbn",
+  "version": "4.4.2",
+  "entry": "lib/main.js",
+  "archiveUrl": "https://registry.npmjs.org/zxcvbn/-/zxcvbn-4.4.2.tgz",
+  "publishedAt": "2017-02-07T03:58:00.320Z",
+  "archiveBytes": 1633960,
+  "integrity": "sha512-Bq0B+ixT/DMyG8kgX2xWcI5jUvCwqrMxSFam7m0lAf78nf04hv6lNCsyLYdyYTrCVMqNDY/206K7eExYCeSyUQ==",
+  "sha256": "0b3ebb60ec2df2340e1b8b70e4cb2657a3ceb192781d299310e7aceaa606cd22",
+  "files": {
+    "lib/main.js": "ec533bddbb467aa1448641cd0a8ff550f1607d2662a44dafc96b109907f5eb7e",
+    "lib/matching.js": "963b2787ba7d7f6a8a242eb6d2ac17d11930bfdbcfbefee994bd01f36ed99ede",
+    "lib/scoring.js": "fcc4ae133cb3ba31217631295bf9ae894b48c7ea288d9d97ddadf97349744aaf",
+    "lib/feedback.js": "9cbb6cd556afc9a4d5b64b31f33b420e1fa3bf33545592e6c190485086ee75dc",
+    "lib/time_estimates.js": "27ed7c3060872f631ebf2e02d88e26e7083a4b92517d74d1dcfb74057489a9b0",
+    "lib/frequency_lists.js": "8c01b70a6d7728f27e3187f7b9b09085d4df090bd8222e0f242bf369e65541b8",
+    "lib/adjacency_graphs.js": "cbd0bcd1fd8649e858e0a8fff03176053e660082707bca3508bee47501b813de",
+    "src/frequency_lists.coffee": "664d32190713e42b7726072a5cf7533bd4a469e5588c7c1bd2ff9485cdf83276"
+  },
+  "dictionaryCounts": {
+    "passwords": 30000,
+    "english_wikipedia": 30000,
+    "female_names": 3712,
+    "surnames": 10000,
+    "us_tv_and_film": 19160,
+    "male_names": 983
+  }
+}

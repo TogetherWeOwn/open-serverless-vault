@@ -2,13 +2,10 @@ packages:
   - "apps/*"
   - "tools/*"
 
-# Dependency lifecycle scripts run only for this allowlist.
-onlyBuiltDependencies:
-  - esbuild
-  - workerd
+# No root or dependency lifecycle scripts. No build exceptions are approved.
+ignoreScripts: true
+onlyBuiltDependencies: []
 
-# Supply chain: pnpm resolves only versions published at least a day ago (minutes),
-# and fails the install if a dependency outside the allowlist above wants to run a
-# build script.
-minimumReleaseAge: 1440
+# Native pnpm 10 resolution delay: three days, in minutes.
+minimumReleaseAge: 4320
 strictDepBuilds: true

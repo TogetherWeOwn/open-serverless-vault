@@ -7,9 +7,9 @@ import { readdirSync } from "node:fs";
 import { parse } from "yaml";
 import { isMain, readText, report, repoTextFiles } from "./lib/repo.mjs";
 
-/** Packages whose install scripts were reviewed. Extend only with a reviewed PR. */
-export const REVIEWED_BUILDS = ["esbuild", "workerd"];
-export const MIN_RELEASE_AGE_MINUTES = 1440;
+/** No lifecycle/build exception is approved for the script-disabled acquisition path. */
+export const REVIEWED_BUILDS = [];
+export const MIN_RELEASE_AGE_MINUTES = 4320;
 
 /** Packages exempt from the minimum release age. Empty: no exemptions reviewed. */
 export const MINIMUM_RELEASE_AGE_EXCLUDE_ALLOWLIST = [];
@@ -17,6 +17,7 @@ export const MINIMUM_RELEASE_AGE_EXCLUDE_ALLOWLIST = [];
 /** Top-level pnpm-workspace.yaml keys the guard understands. Anything else fails closed. */
 export const PNPM_WORKSPACE_SAFE_KEYS = new Set([
   "packages",
+  "ignoreScripts",
   "onlyBuiltDependencies",
   "minimumReleaseAge",
   "strictDepBuilds",
@@ -33,6 +34,10 @@ export const ALLOWED_TRIGGERS = [
 
 /** pnpm settings that control install scripts or release age (workspace + package.json). */
 const PNPM_POLICY_KEYS = [
+  "ignoreScripts",
+  "ignorePnpmfile",
+  "pnpmfile",
+  "globalPnpmfile",
   "onlyBuiltDependencies",
   "neverBuiltDependencies",
   "onlyBuiltDependenciesFile",
@@ -75,11 +80,12 @@ export function checkPnpmPolicy(workspaceYaml) {
         : ["allowBuilds must not be enabled; list builds in onlyBuiltDependencies"];
   const unknownKeys = Object.keys(ws).filter((k) => !PNPM_WORKSPACE_SAFE_KEYS.has(k));
   return [
-    !(ws.minimumReleaseAge >= MIN_RELEASE_AGE_MINUTES) &&
-      `minimumReleaseAge must be >= ${MIN_RELEASE_AGE_MINUTES}`,
+    (!Number.isInteger(ws.minimumReleaseAge) || ws.minimumReleaseAge < MIN_RELEASE_AGE_MINUTES) &&
+      `minimumReleaseAge must be an integer >= ${MIN_RELEASE_AGE_MINUTES}`,
+    ws.ignoreScripts !== true && "ignoreScripts must be true",
     ws.strictDepBuilds !== true && "strictDepBuilds must be true",
     !Array.isArray(builds) && "the onlyBuiltDependencies allowlist is missing",
-    ...(builds ?? []).map(
+    ...(Array.isArray(builds) ? builds : []).map(
       (n) => !REVIEWED_BUILDS.includes(n) && `"${n}" may run build scripts unreviewed`,
     ),
     ws.dangerouslyAllowAllBuilds !== undefined &&

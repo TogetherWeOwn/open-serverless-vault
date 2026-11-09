@@ -1,0 +1,168 @@
+{
+  "identity": "zxcvbn-4.4.2-empty-context-v1",
+  "baselineStatus": "adopted",
+  "referenceYear": 2026,
+  "cases": [
+    {
+      "id": "weak-a",
+      "input": "synthetic-weak-a",
+      "score": 4
+    },
+    {
+      "id": "unique-b",
+      "input": "synthetic-unique-b",
+      "score": 4
+    },
+    {
+      "id": "dictionary",
+      "input": "password",
+      "score": 0
+    },
+    {
+      "id": "keyboard",
+      "input": "qwerty",
+      "score": 0
+    },
+    {
+      "id": "leet",
+      "input": "P@ssw0rd",
+      "score": 0
+    },
+    {
+      "id": "repeat",
+      "input": "abcabcabc",
+      "score": 0
+    },
+    {
+      "id": "date",
+      "input": "19700101",
+      "score": 1
+    },
+    {
+      "id": "phrase",
+      "input": "correct horse battery staple",
+      "score": 4
+    },
+    {
+      "id": "space",
+      "input": " ",
+      "score": 0
+    },
+    {
+      "id": "leading-space",
+      "input": " a",
+      "score": 0
+    },
+    {
+      "id": "trailing-space",
+      "input": "a ",
+      "score": 0
+    },
+    {
+      "id": "upper",
+      "input": "A",
+      "score": 0
+    },
+    {
+      "id": "lower",
+      "input": "a",
+      "score": 0
+    },
+    {
+      "id": "composed",
+      "input": "é",
+      "score": 0
+    },
+    {
+      "id": "decomposed",
+      "input": "é",
+      "score": 0
+    },
+    {
+      "id": "nul",
+      "input": "a\u0000b",
+      "score": 0
+    },
+    {
+      "id": "one",
+      "input": "x",
+      "score": 0
+    },
+    {
+      "id": "ninety-nine",
+      "input": "x",
+      "repeat": 99,
+      "score": 1
+    },
+    {
+      "id": "hundred",
+      "input": "x",
+      "repeat": 100,
+      "score": 1
+    },
+    {
+      "id": "astral",
+      "input": "😀",
+      "repeat": 50,
+      "score": 1
+    },
+    {
+      "id": "year-1900",
+      "input": "1900",
+      "score": 0
+    },
+    {
+      "id": "year-2017",
+      "input": "2017",
+      "score": 0
+    },
+    {
+      "id": "year-2026",
+      "input": "2026",
+      "score": 1
+    },
+    {
+      "id": "year-2050",
+      "input": "2050",
+      "score": 1
+    },
+    {
+      "id": "prototype-constructor",
+      "input": "constructor",
+      "score": 1
+    },
+    {
+      "id": "prototype-name",
+      "input": "__proto__",
+      "score": 3
+    },
+    {
+      "id": "near-repeat",
+      "input": "abcabcabcX",
+      "repeat": 10,
+      "score": 1
+    },
+    {
+      "id": "mixed-symbols",
+      "input": "@4$5!1|7+0",
+      "repeat": 10,
+      "score": 4
+    },
+    {
+      "id": "dictionary-rich",
+      "input": "passwordqwertydragonmonke",
+      "repeat": 4,
+      "score": 4
+    }
+  ],
+  "provenance": {
+    "head": "a97f7184a9659ddea8e1cdeffd5a844274abcfda",
+    "run": "https://github.com/TogetherWeOwn/open-serverless-vault/actions/runs/42551639565",
+    "artifactId": 13645702101,
+    "archiveSha256": "1ee4be42f2501923a046e321775e591c64f6c2008950c5b05412cd4f4d194320",
+    "qualificationSha256": "503560a7360522932e6a6d254b8244883c26f6c935f9fc0016db6bc3c76d5a01",
+    "node": "v22.23.4",
+    "pnpm": "10.34.9",
+    "adoption": "independent read-only artifact/input/score consistency inspection; capture is not qualification PASS"
+  }
+}

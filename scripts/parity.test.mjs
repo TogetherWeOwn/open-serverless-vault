@@ -60,14 +60,14 @@ describe("matrix in the repo", () => {
     const local = real.features.filter((f) => f.parity_measure === "local-only");
     assert.deepEqual(
       local.map((f) => f.id),
-      [id("OSV", "CONFIG", "014")],
+      [id("OSV", "AUTH", "029"), id("OSV", "CONFIG", "014")],
     );
-    assert.equal(local[0].evidence, "U");
+    for (const feature of local) assert.equal(feature.evidence, "U");
     assert.deepEqual(validateMatrix(real), []);
     for (const features of [real.features, [...real.features].reverse()]) {
       const view = render({ ...real, features });
       assert.match(view, /`baseline-1\.37\.4` 177[,.]/);
-      assert.match(view, /`local-only` 1[,.]/);
+      assert.match(view, /`local-only` 2[,.]/);
     }
   });
 

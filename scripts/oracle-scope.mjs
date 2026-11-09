@@ -1,18 +1,76 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Avoid activating the optional reference job for the admitted offline-only slice.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
+// Infrastructure is admitted only as this exact base Git blob / head SHA-256 pair,
+// never by path. Null means the file was absent from the admitted base.
+// For this file alone, zero the single admittedScopeHash declaration before hashing
+// to avoid a circular digest. All other bytes, including these pins, remain covered.
+const admittedScopeHash = "3349ed479cd6551f0c9c7683de592172a0973adab4b862a20bbde0ef5bca01ba";
+const admittedInfrastructure = new Map([
+  [
+    ".github/actions/setup/action.yml",
+    [
+      "291e72457ce1012205bdbf0f8de15ec579579cbf",
+      "e70a0debaf1a0bd358ba370d6a2dc85c95def5a01cc6b829702e663041c483eb",
+    ],
+  ],
+  [
+    ".github/workflows/ci.yml",
+    [
+      "053dbf759786c95d5e9bfd297535658ff8c66897",
+      "b6285aaa3d46f6bf5033449247119d302608bd2dded11d0309da1c399bba6df7",
+    ],
+  ],
+  [
+    ".github/workflows/differential.yml",
+    [
+      "727b1194dcae1a1345af6a5bcebc6eb6ad0f22ba",
+      "9bfe40a3ad393915a0152853c7c6946799e461724b6d8627bd8cbf20aa51a515",
+    ],
+  ],
+  [
+    "pnpm-workspace.yaml",
+    [
+      "19a68b5acf3c88c4f229838ec09f73003f0c3bcd",
+      "bcfec4e7da0a404e831633768d9d78884ebede9816ddc7ae3c8a425b4463a35b",
+    ],
+  ],
+  [
+    "scripts/check-install-policy.mjs",
+    [null, "9b39dc4d37e6b5358484d692debdabd64fe207b41a4712d887f3dc362280c29d"],
+  ],
+  [
+    "scripts/check-supply-chain.mjs",
+    [
+      "75e86ec863551e2c2630ea96dddea6c304042847",
+      "d23ec760811dca2f44bf6222e4fe5ec0bad6af0a93c768f73f38b237e7d453ff",
+    ],
+  ],
+  ["scripts/oracle-scope.mjs", [null, admittedScopeHash]],
+]);
+
+function infrastructureOnlyChange(path, change) {
+  if (!change || typeof change.after !== "string") return false;
+  const digest = (text) => {
+    if (text === null) return null;
+    if (typeof text !== "string") return undefined;
+    if (path === "scripts/oracle-scope.mjs")
+      text = text.replace(
+        /^const admittedScopeHash = "[a-f0-9]{64}";$/m,
+        `const admittedScopeHash = "${"0".repeat(64)}";`,
+      );
+    return createHash("sha256").update(text).digest("hex");
+  };
+  const [before, after] = admittedInfrastructure.get(path);
+  return change.beforeBlob === before && digest(change.after) === after;
+}
+
 const offlineFiles = new Set([
-  ".github/actions/setup/action.yml",
-  ".github/workflows/ci.yml",
-  ".github/workflows/differential.yml",
-  "pnpm-workspace.yaml",
   "pnpm-lock.yaml",
-  "scripts/check-install-policy.mjs",
-  "scripts/check-supply-chain.mjs",
-  "scripts/oracle-scope.mjs",
   "scripts/test/checks.test.mjs",
   "scripts/test/install-policy.test.mjs",
   "scripts/test/oracle-scope.test.mjs",
@@ -80,14 +138,30 @@ export function estimatorOnlyLockChange(before, after) {
   );
 }
 
-export function requiresOracle(paths, before, after, beforeLock, afterLock) {
+export function requiresOracle(
+  paths,
+  before,
+  after,
+  beforeLock,
+  afterLock,
+  infrastructureChanges = {},
+) {
   if (
     !paths.length ||
     paths.some(
       (path) =>
         !offlineFiles.has(path) &&
+        !admittedInfrastructure.has(path) &&
         !path.startsWith("tools/contract/src/offline/") &&
         !path.startsWith("tools/contract/qualification/"),
+    )
+  )
+    return true;
+  if (
+    paths.some(
+      (path) =>
+        admittedInfrastructure.has(path) &&
+        !infrastructureOnlyChange(path, infrastructureChanges[path]),
     )
   )
     return true;
@@ -114,7 +188,27 @@ export function pullRequestRequiresOracle(git, base, head) {
   const manifest = (ref) => JSON.parse(git("show", `${ref}:tools/contract/package.json`));
   const lock = (ref) =>
     paths.includes("pnpm-lock.yaml") ? git("show", `${ref}:pnpm-lock.yaml`) : undefined;
-  return requiresOracle(paths, manifest(mergeBase), manifest(head), lock(mergeBase), lock(head));
+  const blob = (ref, path) =>
+    git("ls-tree", "--format=%(objectname)", ref, "--", path).trim() || null;
+  const infrastructureChanges = Object.fromEntries(
+    paths
+      .filter((path) => admittedInfrastructure.has(path))
+      .map((path) => [
+        path,
+        {
+          beforeBlob: blob(mergeBase, path),
+          after: blob(head, path) ? git("show", `${head}:${path}`) : null,
+        },
+      ]),
+  );
+  return requiresOracle(
+    paths,
+    manifest(mergeBase),
+    manifest(head),
+    lock(mergeBase),
+    lock(head),
+    infrastructureChanges,
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -99,6 +99,51 @@ describe("personal offline source contracts", () => {
     });
   });
 
+  it("classifies OSV-AUTH-016 approval ciphertext separately from access-code verification", () => {
+    const { manifest } = loadCorpus();
+    const rows = manifest.rows.filter((r) => r.source.section === "B.3");
+    expect(rows).toHaveLength(6);
+    for (const row of rows) {
+      expect(row.fieldClasses.response, row.id).toContain(
+        "opaque auth-request ciphertext: key and masterPasswordHash when present; absent/null carries no ciphertext; masterPasswordHash is not verifier input",
+      );
+      expect(row.fieldClasses.response, row.id).not.toContain("server-verified");
+    }
+    expect(rows.find((r) => r.id === "R2-B3-03")?.fieldClasses.request).toBe(
+      "opaque auth-request ciphertext: key (type-4) and masterPasswordHash (type-4 when present; absent/null skips it), not verifier input; metadata: path id, deviceIdentifier and requestApproved (bool). R2 B.3; auth field inventory.",
+    );
+    expect(rows.find((r) => r.id === "R2-B3-01")?.fieldClasses.request).toBe(
+      "server-verified secret: accessCode; public: publicKey; metadata: email and deviceIdentifier; type ignored. R2 B.3.",
+    );
+    expect(rows.find((r) => r.id === "R2-B3-04")?.fieldClasses.request).toBe(
+      "server-verified secret: query code; metadata: path id. R2 B.3.",
+    );
+    for (const id of ["R2-B3-02", "R2-B3-05", "R2-B3-06"]) {
+      expect(rows.find((r) => r.id === id)?.fieldClasses.request, id).not.toContain(
+        "server-verified",
+      );
+    }
+  });
+
+  it("pins OSV-VAULT-012 personal purge to verification fields and an empty 200", () => {
+    const { manifest, fixtures } = loadCorpus();
+    const row = manifest.rows.find((r) => r.id === "R2-C4-19");
+    expect(row?.fieldClasses).toEqual({
+      request:
+        "server-verified secret: masterPasswordHash or otp (protected-action OTP); personal ownership only. R2 C.4.",
+      response: "no response fields: empty 200. R2 C.4.",
+    });
+    expect(row?.auth).toBe("access; own account; verified secret");
+    expect(row?.fixtureIds).toEqual(["R2-C4-19-example-offline"]);
+    const fixture = fixtures.get("R2-C4-19-example-offline");
+    expect(fixture?.request).toMatchObject({
+      method: "POST",
+      path: "/api/ciphers/purge",
+      json: { masterPasswordHash: "synthetic-hash" },
+    });
+    expect(fixture?.response).toEqual({ status: 200, match: "empty", text: "" });
+  });
+
   it("never enrolls offline examples as passing endpoint cases", () => {
     const { manifest } = loadCorpus();
     const endpointIds = new Set(CASES.map((c) => c.id));

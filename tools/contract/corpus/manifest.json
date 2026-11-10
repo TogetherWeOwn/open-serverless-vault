@@ -793,8 +793,8 @@
       "auth": "none (rate-limited per IP); an existing device with `deviceIdentifier` must belong to the user and have the same type as the `device-type` header",
       "deny": "400 \"AuthRequest doesn't exist\" for an unknown user **or** a device mismatch (the same message for both); 429",
       "fieldClasses": {
-        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; `email`, `deviceIdentifier`, `publicKey`, `accessCode`; `type` ignored",
-        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; AuthRequest (pending; key, hash and responseDate null; requestApproved false)"
+        "request": "server-verified secret: accessCode; public: publicKey; metadata: email and deviceIdentifier; type ignored. R2 B.3.",
+        "response": "opaque auth-request ciphertext: key and masterPasswordHash when present; absent/null carries no ciphertext; masterPasswordHash is not verifier input; public: publicKey; metadata: id, requestDeviceType, requestIpAddress, creationDate, responseDate, requestApproved, origin and object discriminator. AuthRequest (pending; key, hash and responseDate null; requestApproved false). R2 B.3."
       },
       "fixtureIds": ["R2-B3-01-example-offline"],
       "gap": null
@@ -813,8 +813,8 @@
       "auth": "access; the request belongs to the caller",
       "deny": "400 \"AuthRequest doesn't exist\"",
       "fieldClasses": {
-        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; path id",
-        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; AuthRequest"
+        "request": "metadata: path id; no request body. R2 B.3.",
+        "response": "opaque auth-request ciphertext: key and masterPasswordHash when present; absent/null carries no ciphertext; masterPasswordHash is not verifier input; public: publicKey; metadata: id, requestDeviceType, requestIpAddress, creationDate, responseDate, requestApproved, origin and object discriminator. AuthRequest. R2 B.3."
       },
       "fixtureIds": ["R2-B3-02-example-offline"],
       "gap": null
@@ -833,8 +833,8 @@
       "auth": "access; belongs to the caller; `deviceIdentifier` must equal the **calling** device; the request must not already be answered",
       "deny": "400 \"AuthRequest doesn't exist\" (not found, or device mismatch); \"An authentication request with the same device already exists\" (already answered)",
       "fieldClasses": {
-        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; `deviceIdentifier`, `key`, `masterPasswordHash` (nullable), `requestApproved` (bool)",
-        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; AuthRequest, with `responseDate` = now. A **denial still returns 200** with the pre-delete data"
+        "request": "opaque auth-request ciphertext: key (type-4) and masterPasswordHash (type-4 when present; absent/null skips it), not verifier input; metadata: path id, deviceIdentifier and requestApproved (bool). R2 B.3; auth field inventory.",
+        "response": "opaque auth-request ciphertext: key and masterPasswordHash when present; absent/null carries no ciphertext; masterPasswordHash is not verifier input; public: publicKey; metadata: id, requestDeviceType, requestIpAddress, creationDate, responseDate, requestApproved, origin and object discriminator. AuthRequest, with responseDate = now; denial still returns 200 with pre-delete data. R2 B.3."
       },
       "fixtureIds": ["R2-B3-03-example-offline"],
       "gap": null
@@ -853,8 +853,8 @@
       "auth": "none (rate-limited per IP); `device-type` header and caller IP must equal those recorded, and the access code must match",
       "deny": "400 \"AuthRequest doesn't exist\" (unknown, or device, IP or code mismatch); 429",
       "fieldClasses": {
-        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; path id; query `code`",
-        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; AuthRequest"
+        "request": "server-verified secret: query code; metadata: path id. R2 B.3.",
+        "response": "opaque auth-request ciphertext: key and masterPasswordHash when present; absent/null carries no ciphertext; masterPasswordHash is not verifier input; public: publicKey; metadata: id, requestDeviceType, requestIpAddress, creationDate, responseDate, requestApproved, origin and object discriminator. AuthRequest. R2 B.3."
       },
       "fixtureIds": ["R2-B3-04-example-offline"],
       "gap": null
@@ -873,8 +873,8 @@
       "auth": "access; self",
       "deny": "E7",
       "fieldClasses": {
-        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; none",
-        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; list envelope of pending AuthRequests (`requestApproved` null)"
+        "request": "no request fields. R2 B.3.",
+        "response": "opaque auth-request ciphertext: key and masterPasswordHash when present; absent/null carries no ciphertext; masterPasswordHash is not verifier input; public: publicKey; metadata: id, requestDeviceType, requestIpAddress, creationDate, responseDate, requestApproved, origin and object discriminator; list-envelope metadata. Pending AuthRequests (requestApproved null). R2 B.3."
       },
       "fixtureIds": ["R2-B3-05-example-offline"],
       "gap": null
@@ -893,8 +893,8 @@
       "auth": "access; self",
       "deny": "E7",
       "fieldClasses": {
-        "request": "server-verified secrets: authentication hashes, API keys, OTP/access codes and verification tokens when present; opaque wrapped keys: key, private-key/unlock/key-rotation fields; metadata/public: email, publicKey, salt, KDF, IDs, dates, name, avatarColor and booleans. metadata only; none",
-        "response": "opaque wrapped keys: key/privateKey/accountKeys when present; server-issued API key and securityStamp when present; metadata/public: profile/device/auth-request IDs, email, publicKey, dates, flags, discriminators. metadata only; list envelope of the caller's unanswered requests"
+        "request": "no request fields. R2 B.3.",
+        "response": "opaque auth-request ciphertext: key and masterPasswordHash when present; absent/null carries no ciphertext; masterPasswordHash is not verifier input; public: publicKey; metadata: id, requestDeviceType, requestIpAddress, creationDate, responseDate, requestApproved, origin and object discriminator; list-envelope metadata. The caller's unanswered AuthRequests. R2 B.3."
       },
       "fixtureIds": ["R2-B3-06-example-offline"],
       "gap": null
@@ -1513,8 +1513,8 @@
       "auth": "access; own account; verified secret",
       "deny": "400 \"Invalid password\" / \"No validation provided\" / OTP errors (BW waits 2 s and refuses accounts claimed by an org; VW does neither)",
       "fieldClasses": {
-        "request": "opaque EncString: name, notes, key, fields.name/value, passwordHistory.password, type payload strings; metadata: encryptedFor, encryptedByKeyId, type, folderId, favorite, reprompt, dates, ids. R2 C-M2; personal ownership only.",
-        "response": "opaque EncString fields as request; metadata: UUIDs, flags, permissions, dates, type; cipherDetails discriminator. R2 C-M1."
+        "request": "server-verified secret: masterPasswordHash or otp (protected-action OTP); personal ownership only. R2 C.4.",
+        "response": "no response fields: empty 200. R2 C.4."
       },
       "fixtureIds": ["R2-C4-19-example-offline"],
       "gap": null

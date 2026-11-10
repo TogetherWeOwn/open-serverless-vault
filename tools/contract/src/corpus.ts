@@ -288,7 +288,8 @@ export function validateCorpus(
       const name = id ?? w;
       if (r.synthetic !== true) out.push(`${name}: synthetic must be true`);
       checkSource(r.source, name, revisions, out, ["id", "revision", "section"]);
-      if (!SHA256.test(String(r.sha256))) out.push(`${name}: sha256 must be 64 lowercase hex`);
+      if (typeof r.sha256 !== "string" || !SHA256.test(r.sha256))
+        out.push(`${name}: sha256 must be 64 lowercase hex`);
       if (!isSafeCorpusPath(r.file)) {
         out.push(`${name}: unsafe fixture path ${JSON.stringify(r.file)}`);
         return;
@@ -304,7 +305,7 @@ export function validateCorpus(
         out.push(`${name}: fixture file missing ${r.file}`);
         return;
       }
-      if (SHA256.test(String(r.sha256)) && sha256Hex(bytes) !== r.sha256)
+      if (typeof r.sha256 === "string" && SHA256.test(r.sha256) && sha256Hex(bytes) !== r.sha256)
         out.push(`${name}: sha256 mismatch for ${r.file}`);
       let parsed: unknown;
       try {

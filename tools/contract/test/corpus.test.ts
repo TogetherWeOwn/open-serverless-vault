@@ -187,6 +187,25 @@ describe("corpus", () => {
     expect(validateCorpus(m, FEATURES, read).join("\n")).toMatch(/sha256 mismatch/);
   });
 
+  it.each([
+    ["object with no primitive conversion", { toString: null }],
+    ["array containing a valid digest", ["0".repeat(64)]],
+    ["number", 123],
+    ["null", null],
+    ["boolean", true],
+    ["missing", undefined],
+    ["invalid string", "not-a-checksum"],
+  ])("reports a malformed checksum without throwing (%s)", (_label, sha256) => {
+    const { build, read } = setup();
+    const { m, row, fx } = build();
+    row.features = ["bogus"];
+    const malformed = { ...m, fixtures: [{ ...fx, sha256 }] };
+    const out = validateCorpus(malformed, FEATURES, read);
+    expect(out).toContain("fx1: sha256 must be 64 lowercase hex");
+    expect(out.join("\n")).toMatch(/malformed feature/);
+    expect(out.join("\n")).not.toMatch(/sha256 mismatch/);
+  });
+
   it("rejects unknown fixture references and unused fixtures", () => {
     const { build, read } = setup();
     const { m, row } = build();

@@ -1,0 +1,77 @@
+{
+  "id": "R2-C1-02-model-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "C-M1/C-M2; F-C-01/F-C-04"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. Tokens, UUIDs, dates and opaque strings are fabricated non-secret placeholders, not crypto vectors or usable credentials. JSON equality does not assert serialization, timing, state transitions or endpoint compliance.",
+  "request": {
+    "method": "GET",
+    "path": "/api/ciphers",
+    "headers": {
+      "authorization": "Bearer synthetic-access-placeholder",
+      "bitwarden-client-version": "2026.10.1"
+    }
+  },
+  "response": {
+    "status": 200,
+    "match": "projection",
+    "json": {
+      "data": [
+        {
+          "object": "cipherDetails",
+          "id": "00000000-0000-4000-8000-000000000002",
+          "type": 1,
+          "organizationId": null,
+          "folderId": "00000000-0000-4000-8000-000000000003",
+          "favorite": true,
+          "edit": true,
+          "viewPassword": true,
+          "permissions": {
+            "delete": true,
+            "restore": true
+          },
+          "organizationUseTotp": true,
+          "revisionDate": "2026-11-01T00:00:00.000000Z",
+          "creationDate": "2026-11-01T00:00:00.000000Z",
+          "deletedDate": null,
+          "archivedDate": null,
+          "reprompt": 0,
+          "key": null,
+          "name": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+          "notes": null,
+          "fields": [],
+          "passwordHistory": [],
+          "attachments": null,
+          "collectionIds": [],
+          "login": {
+            "username": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "password": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "uri": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            "uris": [
+              {
+                "uri": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                "match": null,
+                "uriChecksum": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+              }
+            ]
+          },
+          "secureNote": null,
+          "card": null,
+          "identity": null,
+          "sshKey": null,
+          "bankAccount": null,
+          "driversLicense": null,
+          "passport": null
+        }
+      ],
+      "object": "list",
+      "continuationToken": null
+    },
+    "headers": {
+      "content-type": "application/json"
+    }
+  }
+}

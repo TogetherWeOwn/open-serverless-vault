@@ -1,0 +1,28 @@
+{
+  "id": "R2-H1-04-absent-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "0.4 E4; H.1"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. Tokens, UUIDs, dates and opaque strings are fabricated non-secret placeholders, not crypto vectors or usable credentials. JSON equality does not assert serialization, timing, state transitions or endpoint compliance.",
+  "request": {
+    "method": "POST",
+    "path": "/api/sends/{id}/access/file/{fileId}"
+  },
+  "response": {
+    "status": 404,
+    "match": "exact-json",
+    "json": {
+      "error": {
+        "code": 404,
+        "reason": "Not Found",
+        "description": "The requested resource could not be found."
+      }
+    },
+    "headers": {
+      "content-type": "application/json"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "id": "F-A-07-invalid-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "A.3.2; A.8 F-A-07"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. Tokens, UUIDs, dates and opaque strings are fabricated non-secret placeholders, not crypto vectors or usable credentials. JSON equality does not assert serialization, timing, state transitions or endpoint compliance.",
+  "request": {
+    "method": "POST",
+    "path": "/identity/connect/token",
+    "form": {
+      "grant_type": "refresh_token",
+      "client_id": "browser",
+      "refresh_token": "synthetic-invalid-refresh"
+    }
+  },
+  "response": {
+    "status": 400,
+    "match": "exact-json",
+    "json": {
+      "error": "invalid_grant"
+    },
+    "headers": {
+      "content-type": "application/json"
+    }
+  }
+}

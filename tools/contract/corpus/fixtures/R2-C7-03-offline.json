@@ -1,0 +1,34 @@
+{
+  "id": "R2-C7-03-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "C.7"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. Tokens, UUIDs, dates and opaque strings are fabricated non-secret placeholders, not crypto vectors or usable credentials. JSON equality does not assert serialization, timing, state transitions or endpoint compliance.",
+  "request": {
+    "method": "POST",
+    "path": "/api/folders",
+    "headers": {
+      "authorization": "Bearer synthetic-access-placeholder",
+      "bitwarden-client-version": "2026.10.1"
+    },
+    "json": {
+      "name": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    }
+  },
+  "response": {
+    "status": 200,
+    "match": "exact-json",
+    "json": {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "name": "2.AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAA==|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "revisionDate": "2026-11-01T00:00:00.000000Z",
+      "object": "folder"
+    },
+    "headers": {
+      "content-type": "application/json"
+    }
+  }
+}

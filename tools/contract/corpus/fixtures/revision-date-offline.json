@@ -1,0 +1,26 @@
+{
+  "id": "revision-date-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "0.5; B.1 revision-date"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. Tokens, UUIDs, dates and opaque strings are fabricated non-secret placeholders, not crypto vectors or usable credentials. JSON equality does not assert serialization, timing, state transitions or endpoint compliance.",
+  "request": {
+    "method": "GET",
+    "path": "/api/accounts/revision-date",
+    "headers": {
+      "authorization": "Bearer synthetic-access-placeholder",
+      "bitwarden-client-version": "2026.10.1"
+    }
+  },
+  "response": {
+    "status": 200,
+    "match": "exact-json",
+    "json": 1793491200000,
+    "headers": {
+      "content-type": "application/json"
+    }
+  }
+}

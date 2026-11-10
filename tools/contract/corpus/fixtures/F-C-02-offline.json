@@ -1,0 +1,29 @@
+{
+  "id": "F-C-02-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "C-M5; F-C-02"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. Tokens, UUIDs, dates and opaque strings are fabricated non-secret placeholders, not crypto vectors or usable credentials. JSON equality does not assert serialization, timing, state transitions or endpoint compliance.",
+  "request": {
+    "method": "GET",
+    "path": "/api/sync?excludeDomains=true",
+    "headers": {
+      "authorization": "Bearer synthetic-access-placeholder",
+      "bitwarden-client-version": "2026.10.1"
+    }
+  },
+  "response": {
+    "status": 200,
+    "match": "projection",
+    "json": {
+      "object": "sync",
+      "domains": null
+    },
+    "headers": {
+      "content-type": "application/json"
+    }
+  }
+}

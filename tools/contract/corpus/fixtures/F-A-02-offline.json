@@ -1,0 +1,47 @@
+{
+  "id": "F-A-02-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "0.4 E1; A.8 F-A-02"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. Tokens, UUIDs, dates and opaque strings are fabricated non-secret placeholders, not crypto vectors or usable credentials. JSON equality does not assert serialization, timing, state transitions or endpoint compliance.",
+  "request": {
+    "method": "POST",
+    "path": "/identity/connect/token",
+    "form": {
+      "grant_type": "password",
+      "username": "alice@example.test",
+      "password": "synthetic-auth-hash",
+      "scope": "api offline_access",
+      "client_id": "browser",
+      "deviceType": "10",
+      "deviceIdentifier": "00000000-0000-4000-8000-000000000001",
+      "deviceName": "synthetic-browser"
+    }
+  },
+  "response": {
+    "status": 400,
+    "match": "exact-json",
+    "json": {
+      "message": "Username or password is incorrect. Try again",
+      "validationErrors": {
+        "": ["Username or password is incorrect. Try again"]
+      },
+      "errorModel": {
+        "message": "Username or password is incorrect. Try again",
+        "object": "error"
+      },
+      "error": "",
+      "error_description": "",
+      "exceptionMessage": null,
+      "exceptionStackTrace": null,
+      "innerExceptionMessage": null,
+      "object": "error"
+    },
+    "headers": {
+      "content-type": "application/json"
+    }
+  }
+}

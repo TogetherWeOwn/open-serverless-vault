@@ -1,0 +1,41 @@
+{
+  "id": "R2-B1-19-example-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "0.4 E1; B.1"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. All credentials/keys/ciphertext/date/UUID values are inert substitutions, not crypto vectors. Projection means only the listed fields; JSON-value equality never means serialization-byte equality. Preconditions and side effects require successor integration tests.",
+  "request": {
+    "method": "POST",
+    "path": "/api/accounts/delete-recover-token",
+    "json": {
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "token": "synthetic-invalid-token"
+    }
+  },
+  "response": {
+    "status": 400,
+    "match": "exact-json",
+    "json": {
+      "message": "Invalid claim",
+      "validationErrors": {
+        "": ["Invalid claim"]
+      },
+      "errorModel": {
+        "message": "Invalid claim",
+        "object": "error"
+      },
+      "error": "",
+      "error_description": "",
+      "exceptionMessage": null,
+      "exceptionStackTrace": null,
+      "innerExceptionMessage": null,
+      "object": "error"
+    },
+    "headers": {
+      "content-type": "application/json"
+    }
+  }
+}

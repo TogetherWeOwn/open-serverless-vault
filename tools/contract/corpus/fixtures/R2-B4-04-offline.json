@@ -1,0 +1,29 @@
+{
+  "id": "R2-B4-04-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "B.4"
+  },
+  "notes": "Synthetic offline device-verification stub. Access credential is inert. This establishes no endpoint pass, credential handling, timing or state effect.",
+  "request": {
+    "method": "GET",
+    "path": "/api/two-factor/get-device-verification-settings",
+    "headers": {
+      "authorization": "Bearer synthetic-access-placeholder"
+    }
+  },
+  "response": {
+    "status": 200,
+    "match": "exact-json",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "json": {
+      "isDeviceVerificationSectionEnabled": false,
+      "unknownDeviceVerificationEnabled": false,
+      "object": "deviceVerificationSettings"
+    }
+  }
+}

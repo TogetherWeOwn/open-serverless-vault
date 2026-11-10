@@ -1,0 +1,41 @@
+{
+  "id": "folder-owner-denial-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "0.4 E1; C.7"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. Tokens, UUIDs, dates and opaque strings are fabricated non-secret placeholders, not crypto vectors or usable credentials. JSON equality does not assert serialization, timing, state transitions or endpoint compliance.",
+  "request": {
+    "method": "GET",
+    "path": "/api/folders/{id}",
+    "headers": {
+      "authorization": "Bearer synthetic-access-placeholder",
+      "bitwarden-client-version": "2026.10.1"
+    }
+  },
+  "response": {
+    "status": 400,
+    "match": "exact-json",
+    "json": {
+      "message": "Invalid folder",
+      "validationErrors": {
+        "": ["Invalid folder"]
+      },
+      "errorModel": {
+        "message": "Invalid folder",
+        "object": "error"
+      },
+      "error": "",
+      "error_description": "",
+      "exceptionMessage": null,
+      "exceptionStackTrace": null,
+      "innerExceptionMessage": null,
+      "object": "error"
+    },
+    "headers": {
+      "content-type": "application/json"
+    }
+  }
+}

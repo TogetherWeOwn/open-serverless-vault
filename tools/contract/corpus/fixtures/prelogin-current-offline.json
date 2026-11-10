@@ -1,0 +1,37 @@
+{
+  "id": "prelogin-current-offline",
+  "synthetic": true,
+  "source": {
+    "id": "R2",
+    "revision": "14f9f3cd-d283-46bb-90bc-05cd865cb313",
+    "section": "A.2; A.6 PreloginResponse"
+  },
+  "notes": "Synthetic offline example, not a captured exchange. Tokens, UUIDs, dates and opaque strings are fabricated non-secret placeholders, not crypto vectors or usable credentials. JSON equality does not assert serialization, timing, state transitions or endpoint compliance.",
+  "request": {
+    "method": "POST",
+    "path": "/identity/accounts/prelogin/password",
+    "json": {
+      "email": "alice@example.test"
+    }
+  },
+  "response": {
+    "status": 200,
+    "match": "exact-json",
+    "json": {
+      "kdf": 0,
+      "kdfIterations": 600000,
+      "kdfMemory": null,
+      "kdfParallelism": null,
+      "kdfSettings": {
+        "kdfType": 0,
+        "iterations": 600000,
+        "memory": null,
+        "parallelism": null
+      },
+      "salt": null
+    },
+    "headers": {
+      "content-type": "application/json"
+    }
+  }
+}

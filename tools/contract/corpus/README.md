@@ -7,7 +7,8 @@ grant is implemented here. No parity-matrix status changes.
 
 ## Provenance and scope
 
-`manifest.json` joins each source row to numeric feature IDs in `parity/matrix.json`.
+`manifest.json` joins source rows to numeric feature IDs in `parity/matrix.json` where
+applicable; the 18 R2 H.1 removed-route rows intentionally have no feature IDs.
 It records the method/path, expected auth/deny contract, field classes, fixture IDs or
 an explicit source gap. `source.row` is the ordinal within the named R2 route table,
 including excluded rows; gaps in ordinal numbering are intentional. Negative scenario

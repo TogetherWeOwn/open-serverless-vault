@@ -76,6 +76,29 @@ describe("personal offline source contracts", () => {
     }
   });
 
+  it("classifies registration's issued credential separately from its empty mail response", () => {
+    const { manifest, fixtures } = loadCorpus();
+    const start = manifest.rows.find((r) => r.id === "R2-A2-04");
+    const finish = manifest.rows.find((r) => r.id === "R2-A2-05");
+    expect(start?.fieldClasses.response).toBe(
+      "server-issued credential: 200 registration token as JSON string (`Accept: application/json`) or text/plain; no response fields: 204 empty (mail mode). R2 A.2, A.8 F-A-13/F-A-14.",
+    );
+    expect(finish?.fieldClasses.request).toContain(
+      "server-verified secret: emailVerificationToken",
+    );
+    const issued = fixtures.get("F-A-13-start-offline");
+    expect(issued?.response.status).toBe(200);
+    expect(issued?.response.json).toBe("synthetic-registration-token");
+    expect(fixtures.get("F-A-13-finish-offline")?.request.json).toMatchObject({
+      emailVerificationToken: issued?.response.json,
+    });
+    expect(fixtures.get("F-A-14-offline")?.response).toMatchObject({
+      status: 204,
+      match: "empty",
+      text: "",
+    });
+  });
+
   it("never enrolls offline examples as passing endpoint cases", () => {
     const { manifest } = loadCorpus();
     const endpointIds = new Set(CASES.map((c) => c.id));

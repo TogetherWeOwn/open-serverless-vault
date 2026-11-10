@@ -7,7 +7,7 @@
  * `offline-only` and unknown keys (for example a "certified" flag) are rejected.
  */
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -423,11 +423,11 @@ export function matrixFeatureIds(matrix: unknown): Set<string> {
 }
 
 /** Loads the shipped corpus and parity matrix; throws every diagnostic at once. */
-export function loadCorpus(): LoadedCorpus {
+export function loadCorpus(corpusDir = CORPUS_DIR): LoadedCorpus {
   let manifest: unknown;
   const problems: string[] = [];
   try {
-    manifest = JSON.parse(readFileSync(MANIFEST_FILE, "utf8"));
+    manifest = JSON.parse(readFileSync(resolve(corpusDir, "manifest.json"), "utf8"));
   } catch (e) {
     throw new Error(`corpus manifest unreadable: ${(e as Error).message}`);
   }
@@ -437,12 +437,14 @@ export function loadCorpus(): LoadedCorpus {
   } catch (e) {
     throw new Error(`parity matrix unreadable: ${(e as Error).message}`);
   }
+  const canonicalDir = realpathSync(corpusDir);
   const readFixture: ReadFixture = (file) => {
-    const abs = resolve(CORPUS_DIR, file);
-    const rel = relative(CORPUS_DIR, abs);
-    if (rel.startsWith("..") || isAbsolute(rel)) throw new Error("path escapes corpus directory");
+    if (!isSafeCorpusPath(file)) throw new Error("unsafe fixture path");
     try {
-      return readFileSync(abs);
+      const canonicalFile = realpathSync(resolve(canonicalDir, file));
+      const rel = relative(canonicalDir, canonicalFile);
+      if (rel.startsWith("..") || isAbsolute(rel)) throw new Error("path escapes corpus directory");
+      return readFileSync(canonicalFile);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw e;

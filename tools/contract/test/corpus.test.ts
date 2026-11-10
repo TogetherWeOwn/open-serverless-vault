@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadCorpus, validateCorpus } from "../src/corpus.ts";
 
@@ -104,6 +107,44 @@ describe("corpus", () => {
     const c = loadCorpus();
     expect(c.manifest.mode).toBe("offline-only");
     expect(c.fixtures.size).toBe(c.manifest.fixtures.length);
+  });
+
+  it.each(["file", "parent"])("rejects an outside-target fixture symlink (%s)", (kind) => {
+    const root = mkdtempSync(join(tmpdir(), "osv-corpus-"));
+    try {
+      const dir = join(root, "corpus");
+      const outside = join(root, "corpus-outside");
+      mkdirSync(dir);
+      mkdirSync(outside);
+      const { m, fx } = setup().build();
+      writeFileSync(join(outside, FX_FILE), enc(fixtureFile()));
+      if (kind === "file") {
+        symlinkSync(join(outside, FX_FILE), join(dir, FX_FILE));
+      } else {
+        symlinkSync(outside, join(dir, "linked"), "dir");
+        fx.file = `linked/${FX_FILE}`;
+      }
+      writeFileSync(join(dir, "manifest.json"), JSON.stringify(m));
+      expect(() => loadCorpus(dir)).toThrow(/path escapes corpus directory/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("loads ordinary nested in-tree fixtures and reports missing files", () => {
+    const root = mkdtempSync(join(tmpdir(), "osv-corpus-"));
+    try {
+      const { m, fx } = setup().build();
+      fx.file = `fixtures/${FX_FILE}`;
+      mkdirSync(join(root, "fixtures"));
+      writeFileSync(join(root, fx.file), enc(fixtureFile()));
+      writeFileSync(join(root, "manifest.json"), JSON.stringify(m));
+      expect(loadCorpus(root).fixtures.get("fx1")).toEqual(fixtureFile());
+      rmSync(join(root, fx.file));
+      expect(() => loadCorpus(root)).toThrow(/fixture file missing fixtures\/fx1.json/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("a well-formed fixture corpus passes", () => {
@@ -217,8 +258,12 @@ describe("corpus", () => {
   });
 
   it("rejects fixture files whose content disagrees with the manifest", () => {
-    const bad = withFixtureBytes(enc(fixtureFile({ id: "other", synthetic: false })));
+    const bad = withFixtureBytes(enc(fixtureFile({ synthetic: false })));
     expect(validateCorpus(bad.m, FEATURES, bad.read).join("\n")).toMatch(/synthetic must be true/);
+    const wrongId = withFixtureBytes(enc(fixtureFile({ id: "other" })));
+    expect(validateCorpus(wrongId.m, FEATURES, wrongId.read)).toEqual([
+      "fx1: file id other does not match",
+    ]);
     const broken = withFixtureBytes(new TextEncoder().encode("{nope"));
     expect(validateCorpus(broken.m, FEATURES, broken.read).join("\n")).toMatch(/not valid JSON/);
   });

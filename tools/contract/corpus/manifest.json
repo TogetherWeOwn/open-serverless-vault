@@ -114,7 +114,7 @@
       "deny": "400 E1 \"Registration not allowed or user already exists\"; 429",
       "fieldClasses": {
         "request": "metadata only; JSON `{email, name?}` (`receiveMarketingEmails`, `openOrgInvite` ignored)",
-        "response": "metadata only; 204 empty (mail mode); or a 200 token as JSON string (`Accept: application/json`) or text/plain"
+        "response": "server-issued credential: 200 registration token as JSON string (`Accept: application/json`) or text/plain; no response fields: 204 empty (mail mode). R2 A.2, A.8 F-A-13/F-A-14."
       },
       "fixtureIds": ["F-A-13-start-offline", "F-A-14-offline"],
       "gap": null

@@ -1,5 +1,9 @@
 # Architecture decision records
 
+For product direction, see the [README roadmap](../../README.md#roadmap). These records
+remain the authority for architecture rationale and supersession, including historical
+future-release and deferred-design notes; they are not an implementation or release schedule.
+
 These records describe the architecture decisions behind the server: what we decided,
 why, what we rejected, and what follows. All of them have status **Accepted (v0)**: the
 first accepted set, written before most features shipped. Records are numbered in the

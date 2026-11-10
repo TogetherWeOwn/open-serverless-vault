@@ -216,31 +216,13 @@ const exactCidrPattern =
   /(?<![\w:])(\d{1,3}\.){3}\d{1,3}\/\d{1,2}|[0-9a-fA-F:]+:\/\/|\b[0-9a-fA-F]{0,4}:[0-9a-fA-F:]+\/\d{1,3}/g;
 const secretShapedPattern = /(?:secret|csrf|token)[-_][0-9a-z]{6,}|bearer\s+\S|akia[0-9a-z]{6,}/gi;
 
-function collectLiteralStrings(value: unknown, out: Set<string>): void {
-  if (typeof value === "string") {
-    out.add(value);
-    return;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) collectLiteralStrings(item, out);
-    return;
-  }
-  if (typeof value === "object" && value !== null) {
-    for (const item of Object.values(value)) collectLiteralStrings(item, out);
-  }
-}
-
-// Literal-only exemptions for the secret-shaped detector: declared enum and
-// projection marker names (for example the redacted "secret_changed"
-// projection kind) are contract labels, not secret material. Anything not an
-// exact declared literal still fails. Exact CIDRs get no such exemption —
-// only the declared allowed prefixes are permitted.
-function declaredScanExemptions(scanCorpus: Corpus): Set<string> {
-  const literals = new Set<string>();
-  collectLiteralStrings(scanCorpus.closedEnums, literals);
-  collectLiteralStrings(scanCorpus.futureProjections, literals);
-  return literals;
-}
+// Literal-only exemptions for the secret-shaped detector: "secret_changed" is
+// the redacted projection kind declared in the fixture — a contract label, not
+// secret material. The set is a fixed reviewed literal owned by this code, not
+// harvested from scanned input, and matches complete detector results only:
+// "secret_changed123" or any appended content still fails. Exact CIDRs get no
+// such exemption — only the declared allowed prefixes are permitted.
+const GENERIC_SCAN_EXEMPTIONS = new Set(["secret_changed"]);
 
 // Applies every applicable absence check to every promised artifact: the
 // corpus JSON minus the denylist declaration itself (so rows, scenarios,
@@ -257,7 +239,6 @@ function findScanViolations(scanCorpus: Corpus, readmeText: string): string[] {
     ["corpus.json", JSON.stringify(scannedCorpus)],
     ["README.md", readmeText],
   ];
-  const exemptions = declaredScanExemptions(scanCorpus);
   const violations: string[] = [];
   for (const [name, artifact] of artifacts) {
     for (const forbidden of scanCorpus.secretScan.forbiddenSubstrings) {
@@ -271,7 +252,10 @@ function findScanViolations(scanCorpus: Corpus, readmeText: string): string[] {
       }
     }
     for (const match of artifact.match(secretShapedPattern) ?? []) {
-      if (!exemptions.has(match) && !scanCorpus.secretScan.forbiddenSubstrings.includes(match)) {
+      if (
+        !GENERIC_SCAN_EXEMPTIONS.has(match) &&
+        !scanCorpus.secretScan.forbiddenSubstrings.includes(match)
+      ) {
         violations.push(`${name}: secret-shaped value ${match}`);
       }
     }
@@ -728,21 +712,51 @@ describe("admin-foundation offline corpus (TWO-4814 rev 633b6df1; m5-contracts B
 
   it("rejects planted secrets and unlisted CIDRs in every scanned surface", () => {
     // Negative controls for the absence sweep: each planted value must be
-    // rejected, proving no scanned surface silently skips a detector.
+    // rejected on its own fresh corpus copy, proving no scanned surface
+    // silently skips a detector and no planted exemption token can
+    // self-declare a pass.
     const readme = readFileSync(
       new URL("../fixtures/admin-foundation/README.md", import.meta.url),
       "utf8",
     );
-    const doctored = JSON.parse(JSON.stringify(corpus)) as Corpus;
-    const firstError = doctored.viewErrorCases[0];
+    const freshCorpus = () => JSON.parse(JSON.stringify(corpus)) as Corpus;
+
+    // Clean baseline: the unmodified corpus and README scan clean.
+    expect(findScanViolations(corpus, readme)).toEqual([]);
+
+    // Planted token in a view error-case field is flagged.
+    const errorCorpus = freshCorpus();
+    const firstError = errorCorpus.viewErrorCases[0];
     if (!firstError) throw new Error("missing error case");
     (firstError as unknown as Record<string, unknown>).reason = "token-synthetic12345";
-    const firstPending = doctored.pending[0];
+    expect(findScanViolations(errorCorpus, readme)).not.toEqual([]);
+
+    // Planted token in a pending reason is flagged, independently of the
+    // error-case control.
+    const pendingCorpus = freshCorpus();
+    const firstPending = pendingCorpus.pending[0];
     if (!firstPending) throw new Error("missing pending entry");
     firstPending.reason = "csrf-token-synthetic99";
-    expect(findScanViolations(doctored, readme)).not.toEqual([]);
+    expect(findScanViolations(pendingCorpus, readme)).not.toEqual([]);
+
+    // A projection note cannot self-declare an exemption: planting a
+    // secret-shaped token under futureProjections is still flagged.
+    const projectionCorpus = freshCorpus();
+    const firstProjection = projectionCorpus.futureProjections[0];
+    if (!firstProjection) throw new Error("missing future projection");
+    firstProjection.note = "token-synthetic12345";
+    expect(findScanViolations(projectionCorpus, readme)).not.toEqual([]);
+
+    // The benign marker is exact-match only: appended suffix content is
+    // flagged.
+    const markerCorpus = freshCorpus();
+    const markerProjection = markerCorpus.futureProjections[0];
+    if (!markerProjection) throw new Error("missing future projection");
+    markerProjection.note = "secret_changed123";
+    expect(findScanViolations(markerCorpus, readme)).not.toEqual([]);
+
+    // README controls: unlisted CIDR and secret-shaped token are flagged.
     expect(findScanViolations(corpus, `${readme}\n203.0.113.7/32\n`)).not.toEqual([]);
     expect(findScanViolations(corpus, `${readme}\ncsrf-token-deadbeef\n`)).not.toEqual([]);
-    expect(findScanViolations(doctored, `${readme}\n203.0.113.7/32\n`)).not.toEqual([]);
   });
 });

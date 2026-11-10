@@ -15,7 +15,9 @@
  * 0003 M2 columns (users kdf_legacy/mfa_epoch, device family/remember
  * fields, rate_counters expires_at) and the ciphers/folders tables. The v1
  * code path is frozen: v0001.sql and v0002.sql must regenerate byte-identical
- * forever (the MT-4 parity test pins this).
+ * forever (the MT-4 parity test pins this). Generator v3 adds the 0004
+ * files, Sends and session-class MFA state after the frozen v2 stream.
+ * Generator v4 adds the 0005 organization files after the frozen v3 stream.
  *
  * R-1 seeding boundary (A3 section 7.1, migration 0003): no deployed build
  * (routes, admin, generator) may create 2FA provider rows. Provider rows are
@@ -29,13 +31,17 @@
  * import it with plain Node type-stripping.
  */
 
-export const FIXTURE_GENERATOR_VERSION = 2;
+export const FIXTURE_GENERATOR_VERSION = 4;
 
 /** Generator version that emits each fixture version's bytes (v1 path frozen). */
 export const FIXTURE_GENERATOR_VERSIONS_BY_VERSION: Record<string, number> = {
   "0001": 1,
   "0002": 1,
   "0003": 2,
+  "0004": 3,
+  "0005": 4,
+  // 0006 adds an empty audit envelope and a migration-seeded singleton only.
+  "0006": 4,
 };
 
 /** Fixed seed: output stability is a tested property, not an accident. */
@@ -147,9 +153,35 @@ export const ENCRYPTED_COLUMNS: string[] = [
   "auth_requests.access_code_hash",
   "auth_requests.enc_key",
   "auth_requests.master_password_hash",
-  "twofactor.data",
+  "twofactor.secret_aead",
+  "twofactor.recovery_code_hash",
   "success_markers.key",
   "mail_outbox.token_hash",
+  // Migration 0004: opaque file/Send metadata and session comparison state.
+  "attachments.file_name",
+  "attachments.akey",
+  "attachments.content_sha256",
+  "sends.name",
+  "sends.notes",
+  "sends.data",
+  "sends.akey",
+  "sends.password_hash",
+  "sends.password_salt",
+  "sends.content_sha256",
+  "webauthn_challenges.challenge",
+  "webauthn_challenges.library_state",
+  "duo_states.state_hash",
+  "duo_states.nonce_hash",
+  "user_verification_tokens.token_hash",
+  // Migration 0005: organization key material and names. Fixture values are
+  // opaque PRNG bytes; membership keys carry a type-3 label only (storage
+  // corpus), they are not decryptable vectors.
+  "organizations.public_key",
+  "organizations.private_key_wrapped",
+  "memberships.akey",
+  "memberships.reset_password_key",
+  "collections.name",
+  "org_api_keys.api_key_wrapped",
 ];
 
 /** Migrations whose documented purpose is to transform crypto material. */
@@ -167,7 +199,12 @@ export const CRYPTO_MIGRATION_ALLOWLIST: string[] = [];
  *   secret material. Its `value` column is admin-editable settings, never
  *   secrets in clear by the same section.
  */
-export const ENCRYPTED_COLUMN_EXCLUSIONS: string[] = ["config_overrides.key"];
+// twofactor.data is public provider metadata under the M2 compatibility minute.
+export const ENCRYPTED_COLUMN_EXCLUSIONS: string[] = [
+  "config_overrides.key",
+  "twofactor.data",
+  "org_policies.data", // ADR-002 policy configuration JSON, not vault ciphertext.
+];
 
 const T = (minutes: number): number => FIXTURE_BASE_US + minutes * 60_000_000;
 
@@ -444,7 +481,9 @@ export function generateFixtureTables(version: string): FixtureTable[] {
   ];
 
   if (version === "0001" || version === "0002") return tables;
-  if (version !== "0003") throw new Error(`unknown fixture version: ${version}`);
+  if (version !== "0003" && version !== "0004" && version !== "0005" && version !== "0006") {
+    throw new Error(`unknown fixture version: ${version}`);
+  }
 
   // v0003 extras: drawn after the frozen v1 stream, so v1 bytes never move.
   const family1 = hexBytes(rand, 8);
@@ -543,9 +582,618 @@ export function generateFixtureTables(version: string): FixtureTable[] {
       ],
     },
   );
-  // No twofactor/auth_requests/refresh_records/one-shot/challenge/counter/
-  // outbox rows in the default fixture (R-1: providers seedable in the
-  // harness only; the other tables start empty and fill at runtime).
+  if (version === "0003") return tables;
+
+  // v0004 draws only after the frozen v2 stream. Values are opaque synthetic
+  // bytes, not real ciphertext, hashes or usable credentials (MT-4 stays wired).
+  const attachment1 = uuidLike(rand, 14);
+  const attachment2 = uuidLike(rand, 15);
+  const send1 = uuidLike(rand, 16);
+  const send2 = uuidLike(rand, 17);
+  const sendFile = uuidLike(rand, 18);
+  const deviceId = String(devices.rows[0]?.[1]);
+  tables.push(
+    {
+      name: "attachments",
+      columns: [
+        "id",
+        "cipher_id",
+        "file_name",
+        "akey",
+        "declared_size",
+        "size",
+        "status",
+        "r2_key",
+        "content_sha256",
+        "pending_expires_at",
+        "created_at",
+      ],
+      rows: [
+        [
+          attachment1,
+          cipher1,
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enckey"),
+          128,
+          128,
+          "available",
+          `att/${cipher1}/${attachment1}`,
+          rawBytes(rand, 32),
+          T(30),
+          T(12),
+        ],
+        [
+          attachment2,
+          cipher1,
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enckey"),
+          256,
+          null,
+          "pending",
+          `att/${cipher1}/${attachment2}`,
+          null,
+          T(30),
+          T(12),
+        ],
+      ],
+    },
+    {
+      name: "sends",
+      columns: [
+        "id",
+        "user_id",
+        "type",
+        "name",
+        "notes",
+        "data",
+        "akey",
+        "password_hash",
+        "password_salt",
+        "password_iter",
+        "max_access_count",
+        "access_count",
+        "deletion_at",
+        "expiration_at",
+        "created_at",
+        "updated_at",
+      ],
+      rows: [
+        [
+          send1,
+          user1,
+          0,
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enckey"),
+          rawBytes(rand, 32),
+          rawBytes(rand, 64),
+          100000,
+          5,
+          2,
+          T(1440),
+          T(720),
+          T(12),
+          T(12),
+        ],
+      ],
+    },
+    {
+      name: "sends",
+      columns: [
+        "id",
+        "user_id",
+        "type",
+        "name",
+        "data",
+        "akey",
+        "file_id",
+        "declared_file_size",
+        "file_size",
+        "file_status",
+        "r2_key",
+        "content_sha256",
+        "pending_expires_at",
+        "deletion_at",
+        "created_at",
+        "updated_at",
+      ],
+      rows: [
+        [
+          send2,
+          user1,
+          1,
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enckey"),
+          sendFile,
+          512,
+          512,
+          "available",
+          `send/${send2}/${sendFile}`,
+          rawBytes(rand, 32),
+          T(30),
+          T(1440),
+          T(12),
+          T(12),
+        ],
+      ],
+    },
+    {
+      name: "short_code_challenges",
+      columns: [
+        "challenge_id",
+        "purpose",
+        "user_id",
+        "subject",
+        "code_hash",
+        "kid",
+        "attempts",
+        "created_at",
+        "expires_at",
+        "consumed_at",
+        "invalidated_at",
+      ],
+      rows: [
+        [
+          uuidLike(rand, 19),
+          "email-2fa-login:v1",
+          user1,
+          null,
+          rawBytes(rand, 32),
+          wrapKid,
+          0,
+          T(10),
+          T(20),
+          null,
+          null,
+        ],
+        [
+          uuidLike(rand, 20),
+          "email-2fa-enrol:v1",
+          user1,
+          "fixture-mfa@example.test",
+          rawBytes(rand, 32),
+          wrapKid,
+          1,
+          T(10),
+          T(20),
+          null,
+          T(11),
+        ],
+      ],
+    },
+    {
+      name: "webauthn_challenges",
+      columns: [
+        "challenge_id",
+        "user_id",
+        "kind",
+        "challenge",
+        "library_state",
+        "expires_at",
+        "consumed_at",
+      ],
+      rows: [[uuidLike(rand, 21), user1, "register", hexBytes(rand, 32), null, T(15), null]],
+    },
+    {
+      name: "duo_states",
+      columns: [
+        "state_hash",
+        "nonce_hash",
+        "user_id",
+        "device_identifier",
+        "expires_at",
+        "consumed_at",
+      ],
+      rows: [
+        [rawBytes(rand, 32), rawBytes(rand, 32), user1, "fixture-pending-device", T(15), null],
+      ],
+    },
+    {
+      name: "user_verification_tokens",
+      columns: ["token_hash", "user_id", "device_id", "purpose", "expires_at"],
+      rows: [[rawBytes(rand, 32), user1, deviceId, "2fa-manage", T(20)]],
+    },
+    {
+      name: "delayed_object_deletions",
+      columns: ["r2_key", "trash_key", "delete_after", "created_at"],
+      rows: [
+        [
+          "att/fixture-deleted/fixture-object",
+          "trash/att/fixture-deleted/fixture-object",
+          T(30 * 1440),
+          T(10),
+        ],
+      ],
+    },
+  );
+  if (version === "0004") return tables;
+
+  // v0005 draws only after the frozen v3 stream. Opaque synthetic values; the
+  // type-3-labelled membership keys are storage-shape corpus, not vectors.
+  const orgA = uuidLike(rand, 22);
+  const orgB = uuidLike(rand, 23);
+  const mAOwner = uuidLike(rand, 24);
+  const mAAccepted = uuidLike(rand, 25);
+  const mAInvited = uuidLike(rand, 26);
+  const mBAdmin = uuidLike(rand, 27);
+  const mBRevoked = uuidLike(rand, 28);
+  const colA1 = uuidLike(rand, 29);
+  const colA2 = uuidLike(rand, 30);
+  const colB1 = uuidLike(rand, 31);
+  const grpA1 = uuidLike(rand, 32);
+  const grpA2 = uuidLike(rand, 33);
+  const grpB1 = uuidLike(rand, 34);
+  const orgCipherA = uuidLike(rand, 35);
+  const orgCipherB = uuidLike(rand, 36);
+  const policyA1 = uuidLike(rand, 37);
+  const policyA2 = uuidLike(rand, 38);
+  const policyB1 = uuidLike(rand, 39);
+  const user1Id = String(users.rows[0]?.[0]);
+  const user2Id = String(users.rows[1]?.[0]);
+  tables.push(
+    {
+      name: "organizations",
+      columns: [
+        "id",
+        "name",
+        "billing_email",
+        "public_key",
+        "private_key_wrapped",
+        "created_at",
+        "updated_at",
+      ],
+      rows: [
+        [
+          orgA,
+          "Fixture Org Alpha",
+          "fixture-billing-alpha@example.test",
+          opaqueText(rand, "pub"),
+          opaqueText(rand, "priv"),
+          T(40),
+          T(41),
+        ],
+        [orgB, "Fixture Org Beta", null, null, null, T(42), T(42)],
+      ],
+    },
+    {
+      name: "org_api_keys",
+      columns: ["organization_id", "type", "api_key_wrapped", "revision"],
+      rows: [
+        [orgA, 0, opaqueText(rand, "orgapikey"), 0],
+        [orgA, 1, opaqueText(rand, "orgapikey"), 3],
+        [orgB, 0, opaqueText(rand, "orgapikey"), 1],
+      ],
+    },
+    {
+      name: "memberships",
+      columns: [
+        "id",
+        "organization_id",
+        "user_id",
+        "email",
+        "akey",
+        "status",
+        "type",
+        "access_all",
+        "permissions",
+        "reset_password_key",
+        "external_id",
+        "invited_by_email",
+        "created_at",
+        "updated_at",
+      ],
+      rows: [
+        [
+          mAOwner,
+          orgA,
+          user1Id,
+          "fixture-alice@example.test",
+          opaqueText(rand, "3"),
+          2,
+          0,
+          1,
+          null,
+          opaqueText(rand, "3"),
+          "fixture-ext-owner",
+          null,
+          T(40),
+          T(41),
+        ],
+        [
+          mAAccepted,
+          orgA,
+          user2Id,
+          "fixture-invited@example.test",
+          null,
+          1,
+          2,
+          0,
+          null,
+          null,
+          null,
+          "fixture-alice@example.test",
+          T(43),
+          T(44),
+        ],
+        [
+          mAInvited,
+          orgA,
+          null,
+          "fixture-pending@example.test",
+          null,
+          0,
+          3,
+          0,
+          '{"fixture":true}',
+          null,
+          null,
+          "fixture-alice@example.test",
+          T(45),
+          T(45),
+        ],
+        [
+          mBAdmin,
+          orgB,
+          user1Id,
+          "fixture-alice@example.test",
+          opaqueText(rand, "3"),
+          2,
+          1,
+          0,
+          null,
+          null,
+          null,
+          null,
+          T(42),
+          T(46),
+        ],
+        [
+          mBRevoked,
+          orgB,
+          user2Id,
+          "fixture-invited@example.test",
+          opaqueText(rand, "3"),
+          -1,
+          4,
+          0,
+          '{"fixture":"custom"}',
+          opaqueText(rand, "3"),
+          null,
+          "fixture-alice@example.test",
+          T(43),
+          T(47),
+        ],
+      ],
+    },
+    {
+      name: "collections",
+      columns: ["id", "organization_id", "name", "external_id", "created_at", "updated_at"],
+      rows: [
+        [colA1, orgA, opaqueText(rand, "enc"), "fixture-ext-collection", T(48), T(48)],
+        [colA2, orgA, opaqueText(rand, "enc"), null, T(48), T(49)],
+        [colB1, orgB, opaqueText(rand, "enc"), null, T(48), T(48)],
+      ],
+    },
+    {
+      name: "groups",
+      columns: [
+        "id",
+        "organization_id",
+        "name",
+        "access_all",
+        "external_id",
+        "created_at",
+        "updated_at",
+      ],
+      rows: [
+        [grpA1, orgA, "Fixture Group One", 0, "fixture-ext-group", T(48), T(48)],
+        [grpA2, orgA, "Fixture Group Two", 1, null, T(48), T(49)],
+        [grpB1, orgB, "Fixture Group Three", 0, null, T(48), T(48)],
+      ],
+    },
+    {
+      name: "collections_users",
+      columns: [
+        "organization_id",
+        "collection_id",
+        "membership_id",
+        "read_only",
+        "hide_passwords",
+        "manage",
+      ],
+      rows: [
+        [orgA, colA1, mAOwner, 0, 0, 1],
+        [orgA, colA1, mAAccepted, 1, 1, 0],
+        [orgB, colB1, mBAdmin, 0, 0, 0],
+      ],
+    },
+    {
+      name: "groups_users",
+      columns: ["organization_id", "group_id", "membership_id"],
+      rows: [
+        [orgA, grpA1, mAOwner],
+        [orgA, grpA1, mAAccepted],
+        [orgB, grpB1, mBAdmin],
+      ],
+    },
+    {
+      name: "collections_groups",
+      columns: [
+        "organization_id",
+        "collection_id",
+        "group_id",
+        "read_only",
+        "hide_passwords",
+        "manage",
+      ],
+      rows: [
+        [orgA, colA1, grpA1, 0, 0, 0],
+        [orgA, colA2, grpA1, 1, 1, 0],
+        [orgB, colB1, grpB1, 0, 0, 1],
+      ],
+    },
+    {
+      // Second ciphers entry: organization-owned rows (user_id NULL, XOR owner).
+      // Callers aggregating row counts must sum entries sharing a name.
+      name: "ciphers",
+      columns: [
+        "id",
+        "user_id",
+        "organization_id",
+        "type",
+        "name",
+        "notes",
+        "data",
+        "fields",
+        "password_history",
+        "key",
+        "reprompt",
+        "encrypted_for",
+        "deleted_at",
+        "created_at",
+        "updated_at",
+      ],
+      rows: [
+        [
+          orgCipherA,
+          null,
+          orgA,
+          1,
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enc"),
+          opaqueText(rand, "enc"),
+          null,
+          null,
+          opaqueText(rand, "enckey"),
+          0,
+          null,
+          null,
+          T(50),
+          T(50),
+        ],
+        [
+          orgCipherB,
+          null,
+          orgB,
+          2,
+          opaqueText(rand, "enc"),
+          null,
+          opaqueText(rand, "enc"),
+          null,
+          null,
+          null,
+          0,
+          null,
+          null,
+          T(50),
+          T(51),
+        ],
+      ],
+    },
+    {
+      name: "ciphers_collections",
+      columns: ["organization_id", "cipher_id", "collection_id"],
+      rows: [
+        [orgA, orgCipherA, colA1],
+        [orgA, orgCipherA, colA2],
+        [orgB, orgCipherB, colB1],
+      ],
+    },
+    {
+      name: "org_policies",
+      columns: ["id", "organization_id", "type", "enabled", "data", "updated_at"],
+      rows: [
+        [policyA1, orgA, 1, 1, '{"fixture":"policy-a1"}', T(52)],
+        [policyA2, orgA, 2, 0, null, T(52)],
+        [policyB1, orgB, 1, 1, null, T(53)],
+      ],
+    },
+    {
+      // Historical identifiers, deliberately not relations: the last row
+      // names ids that exist nowhere in the fixture.
+      name: "events",
+      columns: [
+        "id",
+        "type",
+        "user_id",
+        "organization_id",
+        "cipher_id",
+        "collection_id",
+        "group_id",
+        "membership_id",
+        "acting_user_id",
+        "policy_id",
+        "device_type",
+        "ip_address",
+        "date_at",
+      ],
+      rows: [
+        [
+          uuidLike(rand, 40),
+          1000,
+          user1Id,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          1,
+          "198.51.100.7",
+          T(54),
+        ],
+        [
+          uuidLike(rand, 41),
+          1500,
+          user2Id,
+          orgA,
+          orgCipherA,
+          colA1,
+          grpA1,
+          mAAccepted,
+          user1Id,
+          policyA1,
+          0,
+          "198.51.100.8",
+          T(55),
+        ],
+        [
+          uuidLike(rand, 42),
+          1600,
+          null,
+          uuidLike(rand, 43),
+          uuidLike(rand, 44),
+          uuidLike(rand, 45),
+          uuidLike(rand, 46),
+          uuidLike(rand, 47),
+          null,
+          uuidLike(rand, 48),
+          null,
+          null,
+          T(56),
+        ],
+      ],
+    },
+    {
+      // AZ-D17 policy-revocation mail, synthetic purpose only (no renderer).
+      name: "mail_outbox",
+      columns: ["id", "purpose", "recipient", "user_id", "token_hash", "created_at", "sent_at"],
+      rows: [
+        [
+          uuidLike(rand, 49),
+          "fixture-policy-revoked",
+          "fixture-invited@example.test",
+          user2Id,
+          null,
+          T(47),
+          null,
+        ],
+      ],
+    },
+  );
   return tables;
 }
 
@@ -617,10 +1265,31 @@ export async function seedTwoFactorForTest(
   type = 0,
 ): Promise<void> {
   const rand = prng(FIXTURE_SEED ^ 0x2fa);
+  const columns = await db.prepare("PRAGMA table_info(twofactor);").all<{ name: string }>();
+  if (!columns.results.some((c) => c.name === "secret_aead")) {
+    // Frozen M2 harness representation; migration must preserve it untouched.
+    await db
+      .prepare(
+        "INSERT INTO twofactor (user_id, type, enabled, data, kek_kid, last_used, updated_at) VALUES (?1, ?2, 1, ?3, ?4, NULL, ?5);",
+      )
+      .bind(userId, type, opaqueText(rand, "mfa"), hexBytes(rand, 8), FIXTURE_BASE_US)
+      .run();
+    return;
+  }
+  const protectsSecret = [0, 2, 8].includes(type);
   await db
     .prepare(
-      "INSERT INTO twofactor (user_id, type, enabled, data, kek_kid, last_used, updated_at) VALUES (?1, ?2, 1, ?3, ?4, NULL, ?5);",
+      "INSERT INTO twofactor (user_id, type, enabled, data, kek_kid, last_used, updated_at, id, secret_aead, recovery_code_hash) VALUES (?1, ?2, 1, ?3, ?4, NULL, ?5, ?6, ?7, ?8);",
     )
-    .bind(userId, type, opaqueText(rand, "mfa"), hexBytes(rand, 8), FIXTURE_BASE_US)
+    .bind(
+      userId,
+      type,
+      "{}",
+      protectsSecret ? hexBytes(rand, 8) : null,
+      FIXTURE_BASE_US,
+      crypto.randomUUID(),
+      protectsSecret ? opaqueText(rand, "mfa") : null,
+      type === 8 ? rawBytes(rand, 32) : null,
+    )
     .run();
 }

@@ -80,6 +80,149 @@ the default fixture for every version contains no `twofactor` rows, the MT-2
 R-1 test pins both halves, and the secret-inventory lint (`R-1`) fails CI if
 anything under `apps/server/src` references the seeder or `test/migrations`.
 
+## What 0004 contains
+
+`0004_m3_advanced_personal.sql` prepares source schema only. It does not
+activate an endpoint, apply a live migration, implement crypto or establish
+milestone/auth readiness.
+
+- `twofactor` retains its composite PK and gains a nullable unique UUID `id`,
+  `secret_aead` (types 0/2/8 only, non-null id required) and a 32-byte
+  `recovery_code_hash` (type 8 only). No row or legacy data is backfilled.
+  Existing NULL-id harness rows are inert: no secret_aead, no verification or
+  fallback to `data`. That retained column is now non-secret provider metadata;
+  `last_used` is the type-0 TOTP step count, not a timestamp.
+- Future MFA writers must pair `kek_kid` with `secret_aead`, reject missing or
+  non-canonical ids and mismatched kids, and generate an immutable fresh UUID
+  on enrolment/replacement. KEK rotation and backups preserve the id. Enrolment
+  writes both recovery halves together; no runtime writer is added here.
+  No-backfill compatibility depends on the harness-only R-1 boundary and no
+  release of 0003 without 0004; if either changes, stop for Engineering review.
+
+- `attachments`: opaque filename/key, independent declared and actual byte
+  counts, pending/available state, ciphertext integrity hash and cleanup deadline.
+- `sends`: opaque metadata/key, nullable password verifier/salt/iteration triple
+  (32/64 bytes and server-set 100,000 iterations), counts, expiry/deletion and
+  file reservation/completion fields. Account PBKDF2 remains 600,000.
+- M2's `short_code_challenges.code_hash`/`kid`/`attempts` remain the sole short-code
+  scheme; `subject` carries a pending enrolment email. Only `invalidated_at` and
+  the `(user_id, purpose, consumed_at)` lookup are added. New purposes are
+  `email-2fa-login:v1`, `email-2fa-enrol:v1`, `protected-action-otp:v1`;
+  `new-device-otp:v1` is reserved, not activated. Existing purposes are unchanged.
+- WebAuthn, Duo and user-verification state tables are session-class, excluded
+  from backups. WebAuthn challenges are public; opaque library state must be
+  reviewed for absence of key material before its runtime writer ships. Duo
+  state/nonce and UVTs retain only SHA-256 comparison values for 256-bit inputs.
+  Pending Duo state references its user, retaining the submitted device identifier
+  without requiring a device row before full authentication. Later callbacks must
+  verify that binding. Post-authentication UVTs retain the composite device FK.
+- `delayed_object_deletions` retains original/trash locators and the deletion
+  deadline after the owning row disappears. No cascading owner FK may erase it.
+- Reuse `users.mfa_epoch`, `devices.twofactor_remember_hash`/`remember_epoch`/
+  `remember_expires_at`, every existing backup seal/abort/freeze field, and
+  `system_state` freeze/restore/install/schema fields. `mail_outbox.purpose`
+  already discriminates categories; no plaintext mail-token column is added.
+
+The v0004 fixture adds files, text/password/file Sends and MFA session state;
+provider seeding remains harness-only. v0001–v0003 generator streams are frozen.
+These are opaque PRNG fixtures, not cryptographic vectors: MT-4/MT-5 retain
+pre-release fail-closed activation, and `releases.json` remains unchanged.
+
+### Upgrade and rollback
+
+0004 adds tables, indexes and nullable columns; it removes/renames no M2
+field and rewrites no existing row or secret. MT-2 and MT-3 exercise old fixtures
+through the chain, while MT-6 continues probing the old guards on the expanded
+schema. Source regen uses an ephemeral in-memory SQLite database only; Actions
+runs the D1 six-test gate and scratch-only wrangler apply path.
+
+Rollback is to the prior application build while leaving the additive schema
+in place; never run a down migration or delete retained objects. Any future
+live application still needs its own backup/bookmark and release process.
+This card neither selects a backup encryption format nor installs this schema.
+
+## What 0005 contains (offline organization subset)
+
+Inventory before editing: 0001–0004 contained no production org tables. The
+existing `ciphers.organization_id` and `sends.organization_id` were nullable
+owner columns without org FKs. `mail_outbox` already had `purpose`, recipient,
+optional user, token hash and timestamps; it needs no duplicate table/columns.
+The `offline_*` relations in the policy harness are test-only facts, not a
+second production membership model.
+
+0005 reuses ADR-002 §2.2's canonical `organizations`, `memberships`,
+`collections`, `groups`, `org_policies`, `org_api_keys`, `events` and four
+relation tables. Membership status is -1/0/1/2, type 0–4, and bound users are
+unique within an org (NULL-user invitations remain possible). Permission JSON
+stays opaque configuration; no unverified custom-role fields are added.
+`org_api_keys.revision` is a non-negative INTEGER per A2 AZ-R12, not the
+superseded `revision_at`. Monotonic compare-and-swap remains the future writer's
+responsibility. API-key type and policy-type enums are not guessed here.
+
+Every grant/link has non-null `organization_id` and two composite FKs. Parent
+`(organization_id, id)` keys are unique. This forbids cross-org endpoints even
+when both ids exist, raw user ids in place of membership ids, missing endpoints,
+and personal ciphers in org collections. Updates and parent re-scoping are
+checked too. Owned relations cascade on deletion; events intentionally do not:
+ADR-002's event ids are historical references without FKs, and survive removal
+of the described rows.
+
+### Recorded schema deltas and D1 evidence
+
+- **Full, not partial, cipher unique index.** SQLite/D1 cannot use a partial
+  unique index as an FK parent. `mt1-org-schema` includes an executable D1
+  partial-index probe that rejects even a same-org child with `foreign key
+  mismatch`, then exercises real composite FKs backed by the full index.
+  A full `(organization_id, id)` unique index is safe because `id` was already
+  globally unique; non-null relation scope excludes personal rows. No generated
+  column or composite-relation trigger fallback is needed.
+- **Existing owner-column enforcement.** D1's SQLite dialect cannot `ALTER
+  TABLE ... ADD CONSTRAINT` onto an existing column (the same test pins the
+  syntax rejection). Rebuilding `ciphers`/`sends` would violate this subset's
+  additive-only boundary. Seven additive triggers instead check org existence on
+  cipher/Send insert and owner update and RESTRICT org delete/rekey/replacement
+  while either the source or displaced destination owns those rows. The insert
+  guard runs before conflict resolution, covering `INSERT OR REPLACE`/`REPLACE`
+  without relying on recursive delete triggers (`recursive_triggers=0` in D1).
+  It conservatively rejects any insert targeting a vault-owning org id, including
+  conflict-ignore/upsert forms; update metadata with `UPDATE`, not an insert.
+  New `organizations` is `WITHOUT ROWID`, so its id is the only replacement
+  identity; hidden rowid aliases cannot bypass the id guards. MT-1 checks both
+  cipher and Send ownership, rejected-write graph preservation, rowid rejection
+  and normal metadata/empty-org operations. Cleanup must explicitly remove/move
+  the vault rows first; no migration rewrites them. This is not a claim that D1
+  lacks composite FKs.
+  Legacy orphan owner values, if a future import supplies them, are an explicit
+  importer/release prerequisite: these triggers neither repair nor certify
+  pre-existing orphan data. The known fixtures contain no such rows.
+- **Mail reuse.** The v0005 fixture adds a synthetic policy-revocation mail row
+  to the existing purpose-discriminated outbox. Same-commit policy enforcement
+  and actual mail delivery remain runtime work; there is no outbox backfill.
+
+The D1 tests and scratch wrangler apply run in Actions. No remote D1 evidence,
+live migration, route safety, lab unlock or milestone acceptance is claimed.
+
+### Classification, fixtures and rollback
+
+Org public keys are public; org private halves, membership `akey` and
+`reset_password_key` and collection names are opaque client ciphertext. Org API
+keys retain ADR-008's AUTH_KEK api-key-aead storage class. The inventories and
+MT-3 track each cell, including each `(organization_id, type)` API-key row.
+The type-3-labelled fixture wraps are PRNG storage corpus, not decryptable
+vectors; no key is generated, wrapped, unwrapped or validated here. Write-once,
+atomic confirm, escrow release and lifecycle conditions stay with their route
+cards. Offline policy predicates and their pending deny map are unchanged.
+
+The v0005 generator extends the frozen v0001–v0004 streams with two orgs,
+all relation tables, membership statuses/roles, policies, API revisions and
+historical events. MT-1 pins constraints, MT-2 checks additive upgrade and all
+old values, MT-3 checks byte preservation, and MT-4 pins fixture reproducibility.
+MT-5 retains its fail-closed released-contract hook and adds a prior personal
+SQL-shape read/write probe on the expanded schema; MT-6 keeps the old guard
+probes. These are offline compatibility checks, not released-client proof.
+`releases.json` is unchanged. Roll back the application only, retain the
+expanded schema, never run a down migration or backfill.
+
 ## Files
 
 - `0001_initial.sql` — the migration. **Never edit an applied migration.**

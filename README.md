@@ -1,13 +1,71 @@
 # Open Serverless Vault
 
-An independent, open-source password-manager server that runs on Cloudflare Workers and is
-compatible with the official Bitwarden® apps. It is written from scratch: no code from any
-other server implementation.
+An independent, open-source password-manager server being built for Cloudflare Workers,
+with official Bitwarden® app compatibility as a goal, not a verified capability. It is
+written from scratch: no code from any other server implementation.
 
 > **Status: early development. Do not store real passwords here yet.** The server answers
 > the routes an official app calls when you add a self-hosted server URL, and it has a
-> first-run admin setup. Accounts, login and sync are not built yet. The parity matrix
-> (`parity/MATRIX.md`) shows what works today.
+> first-run admin setup. Accounts, login and sync are not built yet. The required 600,000-
+> iteration verifier and M1 exit remain blocked; M2 has not passed. The
+> [client setup preparation and honest limits](docs/client-setup.md) guide distinguishes
+> source contracts from working features. The [parity matrix](parity/MATRIX.md) records
+> feature status.
+
+## Roadmap
+
+_Last reviewed: 2026-11-09._
+
+This section is the repository's entry point for product direction and non-goals. These
+are **intentions, not delivery commitments or claims of working features**. Active
+priorities, assignments and forecast dates are maintained separately, not mirrored here.
+For evidenced feature status, use the [parity matrix](parity/MATRIX.md); a merged helper or
+schema does not by itself establish client compatibility or milestone acceptance.
+
+### Direction
+
+The milestone labels describe intended outcomes, not a promise that each whole milestone
+must finish before independent preparation can begin.
+
+| Milestone                         | Intended outcome                                                                                                                                                                 | Preparation and acceptance boundary                                                                                                                                                                                                          |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M2 — Personal vault               | Accounts, login, personal items and folders, sync, account/device management and our web vault.                                                                                  | Offline contract fixtures and honest client-setup documentation can be prepared independently. Working authentication, client crypto, negative tests and client-lab evidence are still required.                                             |
+| M3 — Advanced personal use        | Attachments, Send, MFA, item-type support, file import/export, email and backup/restore.                                                                                         | Schema, inert mail interfaces, bounded outbound-fetch helpers and backup-format reconciliation are separable preparation. Live routes, delivery and backup/restore need their reviewed contracts, producers and verification.                |
+| M4 — Organizations                | Key sharing, membership, collections, groups, policies, recovery, organization sync and administration.                                                                          | Pure policy/actor-matrix tests and offline contract fixtures can advance independently. Route authorization, immediate revocation, consent and client key-sharing evidence remain acceptance requirements.                                   |
+| M5 — Remaining capabilities       | Emergency access, notifications, opt-in mobile push, advanced authentication, administration and remaining parity gaps.                                                          | Pure transition guards, metadata-only notification contracts and off-by-default synthetic push adapters are preparation, not live services. SSO and other incomplete contracts need explicit specification and review before implementation. |
+| M6 — Compatibility qualification  | Version-pinned browser, desktop, mobile, CLI and web-vault scenarios, including cross-device and organization behavior.                                                          | Offline fixtures and lab bookkeeping do not establish compatibility. Each supported-client claim needs actual client, crypto, error-path and regression evidence; unavailable hardware or accounts cannot be reported as a pass.             |
+| M7 — Credential-blind integration | A bounded MCP/OAuth interface and user-paired trusted broker with scoped grants, approvals, revocation and audit.                                                                | Joint integration specification and Security/Crypto review come before implementation. Decryption belongs only in user-unlocked clients and the paired broker on a user-controlled device, not model-visible tools or logs.                  |
+| M8 — Release readiness            | Independent assessment, security regression evidence, clean-install backup/restore, supply-chain checks, cost measurements and fresh-user deploy/upgrade/rollback documentation. | These are release-candidate acceptance obligations, not work completed by earlier offline outputs. Publication, verification deployments and production release each retain separate authorization.                                          |
+
+### Qualification and non-goals
+
+- **KDF qualification is not optional.** The required 600,000 PBKDF2 iterations must be
+  preserved and qualified on the deployed substrate with reviewed libraries and known-answer
+  vectors. Independent offline work does not clear that gate, qualify authentication or
+  make the vault ready for real passwords. No release date is committed here.
+- No invented crypto, lowered parameters or copied server implementation. Clean-room
+  contracts and reviewed crypto remain mandatory.
+- No live email, push relay, broker or deployed notification service is implied by an
+  offline interface or synthetic fixture. No credentials, paid services, installs or
+  deployments are authorized by this roadmap.
+- No full-parity, client-verified, security-assessed or production-ready claim follows from
+  a plan, merged schema or unit-tested helper. Release evidence must cover the actual built
+  system, including documented limitations.
+
+### How existing documents fit
+
+- The [parity source and generated view](parity/README.md) retain feature requirements,
+  evidence and historical milestone targets; targets are not live scheduling commitments.
+- [Architecture decisions](docs/adr/README.md) retain their accepted rationale, deferred
+  alternatives and supersession history. They are design records, not shipping promises.
+- Deploy/runbooks and the offline-module guides retain their operational and scope limits;
+  future-release wording and the extension points in [CI documentation](docs/ci.md) are
+  contextual design/maintenance notes, not a second roadmap. No historical content is removed.
+
+For non-security roadmap questions or suggestions, open a
+[repository Issue](https://github.com/TogetherWeOwn/open-serverless-vault/issues).
+For vulnerability reporting and the private-contact fallback, follow
+[SECURITY.md](SECURITY.md). Do not include vulnerability details in Issues.
 
 ## Deploy
 
@@ -42,8 +100,9 @@ such as `OSV-D106` with the fix (`docs/troubleshooting.md`).
 
 At the end you get your Worker URL and a one-time **admin setup code**, shown once on your
 terminal. Open `/admin/setup` on your Worker URL, enter the code and choose an admin
-passphrase. The setup page then closes for good, and new sign-ups stay off until you turn
-them on.
+passphrase. The setup page then closes for good. The sign-up configuration defaults to
+closed; registration itself and its admin open/close runbook are not implemented yet
+(see [registration preparation](docs/client-setup.md#admin-registration-runbook-current-state-and-intended-behaviour)).
 
 Before your first remote deploy, create the two rate-limit namespaces described in
 `docs/troubleshooting.md` and pass their IDs as above. A remote run stops with `OSV-D202`
@@ -83,26 +142,29 @@ Cloudflare billing page for your account; this table is a guide, not a quote.
 
 ## What runs where
 
-One Cloudflare Worker serves the API, the admin pages and (in a later release) our own
-web vault. D1 holds every record. A private R2 bucket holds file attachments and backups.
-Durable Objects carry live notifications to connected apps. A Queue, Workflows and a daily
-Cron trigger run background jobs. The server stores only what the apps encrypt on your
-devices: it never holds the keys that decrypt your vault. The architecture decisions are
-in `docs/adr/`.
+The foundation uses one Cloudflare Worker for first-contact API routes, admin pages and a
+placeholder web shell, with D1 for records. The intended architecture adds our own web
+vault, a private R2 bucket for attachments/backups, Durable Objects for notifications, and
+Queue/Workflow/Cron background processing. Those bindings do not mean their planned
+features are built: M2 specifies polling, not live push. The intended vault stores only
+client-encrypted data and never holds vault decryption keys. The architecture decisions
+are in `docs/adr/`; the [honest limits](docs/client-setup.md#honest-limits-of-the-planned-personal-vault)
+explain what must not be promised.
 
 ## Documentation
 
-| Document                     | What it covers                                                   |
-| ---------------------------- | ---------------------------------------------------------------- |
-| `docs/deploy.md`             | Deploy paths, API token permissions, secrets, rollback           |
-| `docs/troubleshooting.md`    | Every `OSV-Dnnn` code and its fix; restore and rotation runbooks |
-| `docs/local-dev.md`          | Running and testing the server locally                           |
-| `docs/adr/`                  | Architecture decision records                                    |
-| `docs/ci.md`                 | The required CI checks                                           |
-| `docs/third-party-assets.md` | Register of third-party assets and their licences                |
-| `parity/MATRIX.md`           | Feature-by-feature compatibility status                          |
-| `CONTRIBUTING.md`            | How to contribute: clean-room rules, DCO sign-off                |
-| `SECURITY.md`                | How to report a vulnerability                                    |
+| Document                                         | What it covers                                                              |
+| ------------------------------------------------ | --------------------------------------------------------------------------- |
+| `docs/deploy.md`                                 | Deploy paths, API token permissions, secrets, rollback                      |
+| `docs/troubleshooting.md`                        | Every `OSV-Dnnn` code and its fix; restore and rotation runbooks            |
+| `docs/local-dev.md`                              | Running and testing the server locally                                      |
+| [Client setup preparation](docs/client-setup.md) | Source-derived client URLs, planned registration controls and honest limits |
+| `docs/adr/`                                      | Architecture decision records                                               |
+| `docs/ci.md`                                     | The required CI checks                                                      |
+| `docs/third-party-assets.md`                     | Register of third-party assets and their licences                           |
+| `parity/MATRIX.md`                               | Feature-by-feature compatibility status                                     |
+| `CONTRIBUTING.md`                                | How to contribute: clean-room rules, DCO sign-off                           |
+| `SECURITY.md`                                    | How to report a vulnerability                                               |
 
 ## Contributing
 

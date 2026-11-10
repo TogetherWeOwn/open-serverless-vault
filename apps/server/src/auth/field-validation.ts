@@ -651,6 +651,16 @@ export const FIELD_INVENTORY: Record<string, RouteFieldSpec> = {
     passthrough: {},
     note: "M1 admin signout: no body fields.",
   },
+  "PUT /admin/api/config/sections/:section": {
+    fields: {},
+    passthrough: {},
+    note: "Typed public boolean/flag edits and structural revision; no §10.5 fields.",
+  },
+  "POST /admin/api/config/sections/:section/reset": {
+    fields: {},
+    passthrough: {},
+    note: "Structural expected revision only; no §10.5 fields.",
+  },
 };
 
 /**

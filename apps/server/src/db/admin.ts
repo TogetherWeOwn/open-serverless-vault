@@ -468,4 +468,7 @@ export const ADMIN_MANIFEST_FILES: readonly string[] = [
   "0001_initial.sql",
   "0002_admin_audit.sql",
   "0003_m2_personal_vault.sql",
+  "0004_m3_advanced_personal.sql",
+  "0005_m4_org_schema.sql",
+  "0006_admin_foundation.sql",
 ];

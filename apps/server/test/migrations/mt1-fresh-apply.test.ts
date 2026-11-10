@@ -27,6 +27,8 @@ import {
 const EXPECTED_TABLES = [
   "abort_guard",
   "admin_audit",
+  "admin_audit_events",
+  "admin_config_state",
   "admin_sessions",
   "admin_state",
   "auth_requests",
@@ -48,6 +50,23 @@ const EXPECTED_TABLES = [
   "twofactor",
   "user_stamp_exceptions",
   "users",
+  "attachments",
+  "sends",
+  "webauthn_challenges",
+  "duo_states",
+  "user_verification_tokens",
+  "delayed_object_deletions",
+  "organizations",
+  "org_api_keys",
+  "memberships",
+  "collections",
+  "groups",
+  "collections_users",
+  "groups_users",
+  "collections_groups",
+  "ciphers_collections",
+  "org_policies",
+  "events",
 ];
 
 /** table -> [[from column, referenced table, referenced column]] */
@@ -56,7 +75,7 @@ const EXPECTED_FKS: Record<string, Array<[string, string, string]>> = {
   devices: [["user_id", "users", "id"]],
   ops: [["user_id", "users", "id"]],
   // Migration 0003: composite device FK plus one user FK per owned table.
-  // ciphers.organization_id has no FK until the organizations table lands.
+  // 0005 enforces existing organization_id columns with expand-only triggers.
   refresh_records: [
     ["user_id", "devices", "user_id"],
     ["device_identifier", "devices", "identifier"],
@@ -70,6 +89,14 @@ const EXPECTED_FKS: Record<string, Array<[string, string, string]>> = {
   ciphers: [["user_id", "users", "id"]],
   folders: [["user_id", "users", "id"]],
   mail_outbox: [["user_id", "users", "id"]],
+  attachments: [["cipher_id", "ciphers", "id"]],
+  sends: [["user_id", "users", "id"]],
+  webauthn_challenges: [["user_id", "users", "id"]],
+  duo_states: [["user_id", "users", "id"]],
+  user_verification_tokens: [
+    ["user_id", "devices", "user_id"],
+    ["device_id", "devices", "identifier"],
+  ],
 };
 
 describe("MT-1 fresh apply", () => {
@@ -106,7 +133,7 @@ describe("MT-1 fresh apply", () => {
     });
   });
 
-  it("creates exactly the M1+M2 tables, all STRICT", async () => {
+  it("creates exactly the M1–M4 offline tables, all STRICT", async () => {
     const db = getTestDb();
     await emptyDatabase(db);
     await applyMigrations(db, MIGRATION_FILES);
@@ -246,6 +273,10 @@ describe("MT-1 fresh apply", () => {
     // kdf_legacy accepts only NULL/0/1.
     await expect(db.exec("UPDATE users SET kdf_legacy = 2 WHERE id = 'u-m2';")).rejects.toThrow(
       /CHECK/i,
+    );
+    // Keep both FK targets valid so these cases isolate the owner XOR.
+    await db.exec(
+      "INSERT INTO organizations (id, name, created_at, updated_at) VALUES ('o1', 'Fixture Org', 1, 1);",
     );
     // Ciphers need exactly one owner: both NULL and both set fail the XOR.
     await expect(

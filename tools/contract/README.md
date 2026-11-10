@@ -36,6 +36,13 @@ the integration successor boundary. `src/corpus.ts` and `test/*corpus.test.ts` v
 integrity in the existing required Actions unit job. They do not contact an endpoint,
 start Workers, certify compliance, or enroll absent routes as passing cases.
 
+## Offline organization source corpus
+
+[`src/offline/README.md`](src/offline/README.md) documents the source-pinned §D
+route/fixture corpus, shared syntax-only type-3 values and lab scenario plans.
+These are not live `CASES` or runtime parity results. Their integrity tests run in
+the existing Actions unit job; live differential, unlock and golden evidence remain pending.
+
 ## Pending cases (`pending.json`)
 
 A case OSV does not pass yet. The PR check expects it to fail and **fails if it passes**, so

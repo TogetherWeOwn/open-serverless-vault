@@ -19,6 +19,8 @@ permissions:
 env:
   GITLEAKS_VERSION: 8.30.1
   GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  SYFT_VERSION: 1.54.0
+  SYFT_SHA256: 54a87372498168b2d033e876fd41fa4e8035b872699e525a57046e1f2f09c860
   WRANGLER_SEND_METRICS: "false"
 
 jobs:
@@ -129,6 +131,38 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - name: Synthetic native policy probes and pinned acquisition verification
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/estimator"
+          python3 -I tools/contract/qualification/policy_probe.py | tee "$RUNNER_TEMP/estimator/policy.json"
+          python3 -I tools/contract/qualification/acquire.py | tee "$RUNNER_TEMP/estimator/artifact.json"
+          python3 -I -m unittest discover -s tools/contract/qualification -p 'test_*.py' -v
+          node tools/contract/qualification/effects-control.mjs
+          pnpm --filter @osv/contract typecheck
+      - name: Network-denied real estimator qualification with external ceilings
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          node_bin="$(command -v node)"
+          sudo systemd-run --quiet --wait --pipe --service-type=exec \
+            --unit="osv-estimator-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --property=MemoryMax=536870912 --property=MemorySwapMax=0 \
+            --property="WorkingDirectory=$PWD" \
+            /usr/bin/unshare --net /usr/bin/setpriv \
+            --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+            /usr/bin/env -i "PATH=$PATH" TZ=UTC \
+            /usr/bin/python3 -I tools/contract/qualification/qualify.py "$node_bin" \
+            | tee "$RUNNER_TEMP/estimator/qualification.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: offline-estimator-qualification
+          path: ${{ runner.temp }}/estimator
+          if-no-files-found: error
+          retention-days: 14
       - run: pnpm contract check --target osv --start --out "$RUNNER_TEMP/contract"
       - if: always()
         run: cat "$RUNNER_TEMP/contract/check-osv.md" >> "$GITHUB_STEP_SUMMARY" || true
@@ -191,13 +225,19 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install gitleaks
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tgz" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          download="$(mktemp -d "$RUNNER_TEMP/gitleaks-download.XXXXXX")"
+          bin="$(mktemp -d "$RUNNER_TEMP/gitleaks-bin.XXXXXX")"
+          timeout 120 gh release download "v${GITLEAKS_VERSION}" --repo gitleaks/gitleaks \
+            --pattern "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" --output "$download/gitleaks.tgz"
+          echo "${GITLEAKS_SHA256}  $download/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$download/gitleaks.tgz" --no-same-owner -C "$bin" gitleaks
+          printf 'GITLEAKS_BIN=%s/gitleaks\n' "$bin" >> "$GITHUB_ENV"
       - name: gitleaks (git history)
-        run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts=HEAD .'
+        run: '"$GITLEAKS_BIN" git --redact --no-banner --log-opts=HEAD .'
       # Built-bundle scan lands with the deploy dry-run that produces bundles.
 
   sbom:
@@ -208,12 +248,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
-        with:
-          path: ./
-          format: cyclonedx-json
-          output-file: sbom.cyclonedx.json
-          upload-artifact: false
+      - name: Install syft
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          download="$(mktemp -d "$RUNNER_TEMP/syft-download.XXXXXX")"
+          bin="$(mktemp -d "$RUNNER_TEMP/syft-bin.XXXXXX")"
+          timeout 120 gh release download "v${SYFT_VERSION}" --repo anchore/syft \
+            --pattern "syft_${SYFT_VERSION}_linux_amd64.tar.gz" --output "$download/syft.tgz"
+          echo "${SYFT_SHA256}  $download/syft.tgz" | sha256sum -c -
+          tar -xzf "$download/syft.tgz" --no-same-owner -C "$bin" syft
+          printf 'SYFT_BIN=%s/syft\n' "$bin" >> "$GITHUB_ENV"
+      - name: Generate CycloneDX SBOM
+        run: '"$SYFT_BIN" scan dir:./ -o cyclonedx-json=sbom.cyclonedx.json'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-cyclonedx

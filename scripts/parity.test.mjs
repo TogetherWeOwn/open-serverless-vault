@@ -53,10 +53,22 @@ describe("matrix in the repo", () => {
     assert.deepEqual(check(ROOT), []);
   });
 
-  it("holds the 177 baseline rows with unique IDs", () => {
+  it("keeps local-only helper tracking outside the 177 baseline rows", () => {
     const base = real.features.filter((f) => f.parity_measure === "baseline-1.37.4");
     assert.equal(base.length, 177);
     assert.equal(new Set(real.features.map((f) => f.id)).size, real.features.length);
+    const local = real.features.filter((f) => f.parity_measure === "local-only");
+    assert.deepEqual(
+      local.map((f) => f.id),
+      [id("OSV", "AUTH", "029"), id("OSV", "CONFIG", "014")],
+    );
+    for (const feature of local) assert.equal(feature.evidence, "U");
+    assert.deepEqual(validateMatrix(real), []);
+    for (const features of [real.features, [...real.features].reverse()]) {
+      const view = render({ ...real, features });
+      assert.match(view, /`baseline-1\.37\.4` 177[,.]/);
+      assert.match(view, /`local-only` 2[,.]/);
+    }
   });
 
   it("records the admin-authentication deviation", () => {
@@ -276,6 +288,7 @@ describe("schema validation", () => {
         d.features.push({
           ...structuredClone(d.features.at(-1)),
           id: id("OSV", "CONFIG", String(n).padStart(3, "0")),
+          domain: "OSV-CONFIG",
           parity_measure: "crp-1.38.0",
         });
       }),

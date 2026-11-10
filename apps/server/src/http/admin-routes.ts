@@ -2,7 +2,7 @@
 /**
  * Admin route handlers keyed by inventoried route (Hono only).
  *
- * Every handler lives in `auth/admin-flows.ts`; this module maps
+ * This module maps the auth flows and read-only HTTP diagnostics from
  * `"<METHOD> <path>"` to a `Handler<GuardedEnv>` for the shell (`app.ts`),
  * which serves each one through `registerRoute` behind its inventoried auth
  * class. It reads no binding and runs no domain logic, so the `http/` layer
@@ -29,6 +29,8 @@ import { APP_JS } from "../auth/admin-ui/app-js";
 import { STYLES_CSS } from "../auth/admin-ui/styles";
 import type { Env } from "../env";
 import { parseDomainVar } from "../services/config";
+import { adminConfigHandlers } from "./admin-config-routes";
+import { handleErrorPagesGet } from "./admin-error-pages";
 import type { GuardedEnv } from "./router";
 
 // biome-ignore lint/suspicious/noExplicitAny: handler contexts vary by route.
@@ -66,6 +68,7 @@ function staticAsset(body: string, contentType: string): Handler<GuardedEnv> {
 
 /** Admin handlers by inventoried route. One entry per served admin route. */
 export const ADMIN_HANDLERS: Record<string, Handler<GuardedEnv> | undefined> = {
+  ...adminConfigHandlers(adminSite),
   "GET /admin/app.js": staticAsset(APP_JS, "text/javascript; charset=utf-8"),
   "GET /admin/styles.css": staticAsset(STYLES_CSS, "text/css; charset=utf-8"),
 
@@ -89,4 +92,5 @@ export const ADMIN_HANDLERS: Record<string, Handler<GuardedEnv> | undefined> = {
   "POST /admin/api/session/keepalive": wrap(handleKeepalivePost),
   "POST /admin/api/signout": wrap(handleSignoutPost),
   "GET /admin/api/diagnostics": wrap(handleDiagnosticsGet),
+  "GET /admin/api/diagnostics/error-pages": handleErrorPagesGet,
 };

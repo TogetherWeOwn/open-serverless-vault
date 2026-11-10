@@ -156,39 +156,206 @@ describe("feature flags (OSV-CONFIG-002, OSV-CONFIG-005)", () => {
   });
 });
 
-describe("bool parsing and precedence (OSV-CONFIG-005)", () => {
-  it("defaults SIGNUPS_ALLOWED to closed and CLIENT_SUPPRESS_ONBOARDING to false", async () => {
+const absentConfigVars = {
+  DOMAIN: undefined,
+  SIGNUPS_ALLOWED: undefined,
+  CLIENT_SUPPRESS_ONBOARDING: undefined,
+  EXPERIMENTAL_CLIENT_FEATURE_FLAGS: undefined,
+  SERVER_VERSION: undefined,
+  GIT_HASH: undefined,
+};
+const overrideConfigVars = {
+  DOMAIN: "https://over.example.test/vw",
+  SIGNUPS_ALLOWED: "true",
+  CLIENT_SUPPRESS_ONBOARDING: "true",
+  EXPERIMENTAL_CLIENT_FEATURE_FLAGS: "pm-32009-new-item-types",
+  SERVER_VERSION: "synthetic-override-version",
+  GIT_HASH: "synthetic-override-hash",
+};
+const deployConfigVars = {
+  DOMAIN: ORIGIN,
+  SIGNUPS_ALLOWED: "false",
+  CLIENT_SUPPRESS_ONBOARDING: "false",
+  EXPERIMENTAL_CLIENT_FEATURE_FLAGS: "enable-basic-auth-response",
+  SERVER_VERSION: "synthetic-deploy-version",
+  GIT_HASH: "synthetic-deploy-hash",
+};
+
+async function seedConfigOverrides(db: D1Database): Promise<void> {
+  for (const [key, value] of Object.entries(overrideConfigVars)) {
+    await seedOverride(db, key, value);
+  }
+}
+
+describe.each([
+  ["load", loadServerConfig],
+  ["validate", validateConfig],
+] as const)("%s parsing and precedence (OSV-CONFIG-005)", (_name, resolve) => {
+  it("uses defaults when both sources are absent, but still requires DOMAIN", async () => {
     const db = await resetAuthDb();
-    const config = await loadServerConfig(testEnv(db, { SIGNUPS_ALLOWED: undefined }), db);
+    const config = await resolve(testEnv(db, { ...absentConfigVars, DOMAIN: ORIGIN }), db);
+    expect(config).toEqual({
+      domain: ORIGIN,
+      origin: ORIGIN,
+      basePath: "",
+      signupsAllowed: false,
+      suppressOnboarding: false,
+      featureFlags: [FORCED_FEATURE_FLAG],
+      serverVersion: "",
+      gitHash: "",
+    });
+    await expect(resolve(testEnv(db, absentConfigVars), db)).rejects.toThrowError(/DOMAIN/);
+  });
+
+  it("prefers Worker vars over D1 config_overrides for all six keys", async () => {
+    const db = await resetAuthDb();
+    await seedConfigOverrides(db);
+    expect(await resolve(testEnv(db, deployConfigVars), db)).toEqual({
+      domain: ORIGIN,
+      origin: ORIGIN,
+      basePath: "",
+      signupsAllowed: false,
+      suppressOnboarding: false,
+      featureFlags: ["enable-basic-auth-response", FORCED_FEATURE_FLAG],
+      serverVersion: "synthetic-deploy-version",
+      gitHash: "synthetic-deploy-hash",
+    });
+  });
+
+  it("uses D1 config_overrides when Worker vars are undefined", async () => {
+    const db = await resetAuthDb();
+    await seedConfigOverrides(db);
+    expect(await resolve(testEnv(db, absentConfigVars), db)).toEqual({
+      domain: "https://over.example.test/vw",
+      origin: "https://over.example.test",
+      basePath: "/vw",
+      signupsAllowed: true,
+      suppressOnboarding: true,
+      featureFlags: [FORCED_FEATURE_FLAG, "pm-32009-new-item-types"],
+      serverVersion: "synthetic-override-version",
+      gitHash: "synthetic-override-hash",
+    });
+  });
+
+  it.each(["", null])("does not fall through to overrides for present %s values", async (raw) => {
+    const db = await resetAuthDb();
+    await seedConfigOverrides(db);
+    const bindings = {
+      ...testEnv(db, deployConfigVars),
+      SIGNUPS_ALLOWED: raw,
+      CLIENT_SUPPRESS_ONBOARDING: raw,
+      EXPERIMENTAL_CLIENT_FEATURE_FLAGS: raw,
+      SERVER_VERSION: raw,
+      GIT_HASH: raw,
+    } as unknown as Env;
+    const config = await resolve(bindings, db);
     expect(config.signupsAllowed).toBe(false);
     expect(config.suppressOnboarding).toBe(false);
+    expect(config.featureFlags).toEqual([FORCED_FEATURE_FLAG]);
+    expect(config.serverVersion).toBe("");
+    expect(config.gitHash).toBe("");
+    await expect(resolve({ ...bindings, DOMAIN: raw } as Env, db)).rejects.toThrowError(/DOMAIN/);
   });
 
-  it("rejects non-strict booleans", async () => {
+  it.each([
+    ["DOMAIN", "not-a-url"],
+    ["SIGNUPS_ALLOWED", "yes"],
+    ["CLIENT_SUPPRESS_ONBOARDING", "yes"],
+  ])("rejects invalid winning %s in either source, never falling back", async (key, value) => {
     const db = await resetAuthDb();
+    await seedConfigOverrides(db);
     await expect(
-      loadServerConfig(testEnv(db, { SIGNUPS_ALLOWED: "yes" }), db),
-    ).rejects.toThrowError(/SIGNUPS_ALLOWED/);
+      resolve(testEnv(db, { ...deployConfigVars, [key]: value }), db),
+    ).rejects.toThrowError(new RegExp(key));
+    await db
+      .prepare("UPDATE config_overrides SET value = ?1 WHERE key = ?2;")
+      .bind(value, key)
+      .run();
+    await expect(resolve(testEnv(db, absentConfigVars), db)).rejects.toThrowError(new RegExp(key));
   });
 
-  it("prefers D1 config_overrides over Worker vars", async () => {
+  it.each([false, 0])("does not treat a malformed falsy boolean %s as absent", async (raw) => {
     const db = await resetAuthDb();
     await seedOverride(db, "SIGNUPS_ALLOWED", "true");
-    await seedOverride(db, "DOMAIN", "https://over.example.test/vw");
-    const config = await loadServerConfig(testEnv(db, { SIGNUPS_ALLOWED: "false" }), db);
-    expect(config.signupsAllowed).toBe(true);
-    expect(config.domain).toBe("https://over.example.test/vw");
+    const bindings = { ...testEnv(db), SIGNUPS_ALLOWED: raw } as unknown as Env;
+    await expect(resolve(bindings, db)).rejects.toThrowError(/SIGNUPS_ALLOWED/);
   });
 
-  it("ignores unknown override keys and fails closed without a database", async () => {
+  it("ignores invalid lower-source values and unknown override keys", async () => {
     const db = await resetAuthDb();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await seedOverride(db, "DOMAIN", "not-a-url");
+    await seedOverride(db, "SIGNUPS_ALLOWED", "yes");
+    await seedOverride(db, "CLIENT_SUPPRESS_ONBOARDING", "yes");
+    await seedOverride(db, "EXPERIMENTAL_CLIENT_FEATURE_FLAGS", "unknown-synthetic-flag");
     await seedOverride(db, "FUTURE_KEY", "anything");
-    const config = await loadServerConfig(testEnv(db), db);
+    const config = await resolve(testEnv(db, deployConfigVars), db);
     expect(config.domain).toBe(ORIGIN);
-    await expect(loadServerConfig(testEnv(undefined), undefined)).rejects.toThrowError(
+    expect(config.signupsAllowed).toBe(false);
+    expect(config.suppressOnboarding).toBe(false);
+    expect(config.featureFlags).toEqual(["enable-basic-auth-response", FORCED_FEATURE_FLAG]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on a missing or unreadable DB after a successful load", async () => {
+    const db = await resetAuthDb();
+    await resolve(testEnv(db, deployConfigVars), db);
+    await expect(resolve(testEnv(undefined, deployConfigVars), undefined)).rejects.toThrowError(
       /D1 binding/,
     );
+    const broken = throwingDb();
+    await expect(resolve(testEnv(broken, deployConfigVars), broken)).rejects.toThrow();
   });
+});
+
+describe("effective-source cache and flags (OSV-CONFIG-005)", () => {
+  it("recomputes on effective-source changes, not masked override changes", async () => {
+    const db = await resetAuthDb();
+    await seedConfigOverrides(db);
+    const override = await loadServerConfig(testEnv(db, absentConfigVars), db);
+    const deploy = await loadServerConfig(testEnv(db, deployConfigVars), db);
+    expect(deploy).not.toEqual(override);
+    await db
+      .prepare("UPDATE config_overrides SET value = ?1 WHERE key = ?2;")
+      .bind("synthetic-updated-version", "SERVER_VERSION")
+      .run();
+    expect(await loadServerConfig(testEnv(db, deployConfigVars), db)).toBe(deploy);
+    const updated = await loadServerConfig(testEnv(db, absentConfigVars), db);
+    expect(updated).toEqual({ ...override, serverVersion: "synthetic-updated-version" });
+    expect(await validateConfig(testEnv(db, absentConfigVars), db)).toEqual(updated);
+    await db.prepare("DELETE FROM config_overrides;").run();
+    const defaults = await loadServerConfig(
+      testEnv(db, { ...absentConfigVars, DOMAIN: ORIGIN }),
+      db,
+    );
+    expect(defaults.signupsAllowed).toBe(false);
+    expect(defaults.serverVersion).toBe("");
+    expect(defaults.featureFlags).toEqual([FORCED_FEATURE_FLAG]);
+    await expect(loadServerConfig(testEnv(db, absentConfigVars), db)).rejects.toThrowError(
+      /DOMAIN/,
+    );
+  });
+
+  it.each(["deploy", "override"])(
+    "warns on load and rejects on validate for winning %s flags",
+    async (source) => {
+      const db = await resetAuthDb();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      await seedOverride(db, "EXPERIMENTAL_CLIENT_FEATURE_FLAGS", "unknown-override-flag");
+      const bindings = testEnv(db, {
+        EXPERIMENTAL_CLIENT_FEATURE_FLAGS: source === "deploy" ? "unknown-deploy-flag" : undefined,
+      });
+      const config = await loadServerConfig(bindings, db);
+      expect(config.featureFlags).toEqual([FORCED_FEATURE_FLAG]);
+      expect(await loadServerConfig(bindings, db)).toBe(config);
+      expect(warn.mock.calls).toEqual([
+        [`config: ignoring unknown EXPERIMENTAL_CLIENT_FEATURE_FLAGS: unknown-${source}-flag`],
+      ]);
+      await expect(validateConfig(bindings, db)).rejects.toThrowError(
+        new RegExp(`unknown-${source}-flag`),
+      );
+    },
+  );
 });
 
 describe("GET /api/config (OSV-CONFIG-001, OSV-CONFIG-002, OSV-CONFIG-008)", () => {
@@ -291,11 +458,44 @@ describe("GET /api/config (OSV-CONFIG-001, OSV-CONFIG-002, OSV-CONFIG-008)", () 
     });
   });
 
-  it("fails closed on an invalid DOMAIN (OSV-CONFIG-005)", async () => {
-    const res = await edgeFetch(`${ORIGIN}/api/config`, undefined, await resetAuthDb(), {
-      DOMAIN: "ftp://vault.example.test",
-    });
-    expect(res.status).toBe(500);
+  it.each([
+    [undefined, "unset; configure an absolute http(s) origin"],
+    ["not-a-url-secret-marker", "not a parseable absolute URL"],
+    ["ftp://vault.example.test", "scheme must be http or https"],
+    ["https://user:domain-secret-marker@vault.example.test", "must not carry credentials"],
+    ["https://vault.example.test/?domain-secret-marker", "must not carry a query or fragment"],
+    [
+      "https://vault.example.test/a/domain-secret-marker",
+      "path prefix must be a single segment without a trailing slash",
+    ],
+  ])("logs only the cause for invalid DOMAIN %s (OSV-CONFIG-005)", async (domain, reason) => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await edgeFetch(
+        `${ORIGIN}/api/config?request-secret-marker`,
+        {
+          method: "POST",
+          headers: {
+            authorization: "Bearer header-secret-marker",
+            cookie: "session=cookie-secret-marker",
+          },
+          body: "body-secret-marker",
+        },
+        undefined,
+        { DOMAIN: domain },
+      );
+      expect(res.status).toBe(500);
+      expect(await res.text()).toBe('{"error":"internal"}');
+      expect([...res.headers.entries()]).toEqual([
+        ["cache-control", "no-store"],
+        ["content-type", "application/json"],
+      ]);
+      expect(errSpy.mock.calls).toEqual([
+        [`request failed: ConfigError: invalid DOMAIN: ${reason}`],
+      ]);
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it("serves a trailing slash like the route (OSV-CONFIG-001)", async () => {
@@ -655,6 +855,37 @@ describe("edge rewrite (OSV-CONFIG-004)", () => {
 });
 
 describe("error handler diagnostics", () => {
+  it("keeps the edge 500 shape when logging throws (OSV-CONFIG-005)", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {
+      throw new Error("logger unavailable");
+    });
+    try {
+      const res = await edgeFetch(`${ORIGIN}/api/config`, undefined, undefined, { DOMAIN: "" });
+      expect(res.status).toBe(500);
+      expect(await res.text()).toBe('{"error":"internal"}');
+      expect([...res.headers.entries()]).toEqual([
+        ["cache-control", "no-store"],
+        ["content-type", "application/json"],
+      ]);
+      expect(errSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it("does not log a config failure for a valid DOMAIN (OSV-CONFIG-004)", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await edgeFetch(`${ORIGIN}/outside`, undefined, undefined, {
+        DOMAIN: `${ORIGIN}/vw`,
+      });
+      expect(res.status).toBe(404);
+      expect(errSpy).not.toHaveBeenCalled();
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
   it("keeps the 500 internal shape and logs a secret-free summary", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {

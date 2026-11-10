@@ -42,6 +42,9 @@ importers:
 
   tools/contract:
     devDependencies:
+      zxcvbn:
+        specifier: 4.4.2
+        version: 4.4.2
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
@@ -1035,7 +1038,12 @@ packages:
   zod@4.6.6:
     resolution: {integrity: sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==}
 
+  zxcvbn@4.4.2:
+    resolution: {integrity: sha512-Bq0B+ixT/DMyG8kgX2xWcI5jUvCwqrMxSFam7m0lAf78nf04hv6lNCsyLYdyYTrCVMqNDY/206K7eExYCeSyUQ==}
+
 snapshots:
+
+  zxcvbn@4.4.2: {}
 
   '@biomejs/biome@2.6.4':
     optionalDependencies:

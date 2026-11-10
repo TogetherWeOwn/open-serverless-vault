@@ -1504,6 +1504,39 @@
       "ux_ref": []
     },
     {
+      "id": "OSV-AUTH-029",
+      "name": "Inert offline Access assertion verifier",
+      "domain": "OSV-AUTH",
+      "side": "S",
+      "scope": "in",
+      "status": "In development",
+      "evidence": "U",
+      "reference_version": "None; local-only clean-room contract (reviewed 2026-11-08)",
+      "sources": [
+        "Clean-room offline Access assertion verification contract, sections 1-3 and applicable pure section 4.1 matrix (reviewed 2026-11-08)",
+        "RFC 7515 Appendix A.2, RFC 7518 and RFC 7519",
+        "apps/server/src/auth/access-assertion.ts",
+        "apps/server/test/auth-access-assertion.test.ts"
+      ],
+      "api_endpoints": "None; pure offline helper with no runtime caller",
+      "expected_behaviour": "Validate explicit clock, active issuer/audience config and a bounded offline public-key bundle before verifying the original RS256 assertion signing bytes and signed issuer/audience/time claims. Invalid inputs fail closed with fixed reasons and precedence. Return only a boolean proof or a fixed rejection reason, with no identity or reusable authority.",
+      "authorization": "Offline verification only; no authentication, runtime enforcement, session, admin credential or reusable grant",
+      "crypto": "Existing WebCrypto RS256 verification helpers; synthetic signing fixtures and RFC 7515 Appendix A.2 primitive control",
+      "supported_clients": "None; offline helper only",
+      "implementation_owner": "Software Engineer 2",
+      "test_coverage": [
+        {
+          "kind": "unit",
+          "path": "apps/server/test/auth-access-assertion.test.ts"
+        }
+      ],
+      "security_review": "In review",
+      "known_limitations": "Synthetic offline contract coverage only; implementation and tests await merge. No runtime wiring, enforcement, configuration writer, key acquisition, persistence, activation, recovery, reference-server or client parity, or full Access acceptance is claimed. Contract review does not constitute implementation Security approval.",
+      "parity_measure": "local-only",
+      "depends_on": [],
+      "ux_ref": []
+    },
+    {
       "id": "OSV-MFA-001",
       "name": "2FA provider list and disable",
       "domain": "OSV-MFA",
@@ -5197,7 +5230,7 @@
       "security_review": "Not started",
       "known_limitations": "CRP row from the weekly upstream review (2026-11-02). Behaviour not yet researched against a 1.37.5 reference instance; the pinned baseline remains 1.37.4.",
       "parity_measure": "crp-1.37.5",
-      "depends_on": ["OSV-CONFIG-005", "OSV-CONFIG-006"],
+      "depends_on": ["OSV-CONFIG-005", "OSV-CONFIG-006", "OSV-EA-001", "OSV-EA-003", "OSV-EA-005"],
       "ux_ref": []
     },
     {
@@ -5267,6 +5300,110 @@
       "known_limitations": "CRP row from the weekly upstream review (2026-11-02). Behaviour not yet researched against a 1.37.5 reference instance; the pinned baseline remains 1.37.4.",
       "parity_measure": "crp-1.37.5",
       "depends_on": ["OSV-CONFIG-001", "OSV-CONFIG-002"],
+      "ux_ref": []
+    },
+    {
+      "id": "OSV-CONFIG-014",
+      "name": "Offline full-address IP allow-list matcher",
+      "domain": "OSV-CONFIG",
+      "side": "S",
+      "scope": "in",
+      "status": "In development",
+      "evidence": "U",
+      "reference_version": "None; local-only clean-room contract (reviewed 2026-11-08)",
+      "sources": [
+        "Clean-room full-address IP matching contract, N1-N5 (reviewed 2026-11-08)",
+        "apps/server/src/policy/ip-allow-list.ts",
+        "apps/server/test/ip-allow-list.test.ts"
+      ],
+      "api_endpoints": "None; pure offline helper with no runtime caller",
+      "expected_behaviour": "Strict full-address IPv4/IPv6 literal and CIDR validation; mapped IPv6 identities normalize to IPv4 before network masking, with mapped /96-/128 converted to IPv4 /0-/32 and shorter mapped prefixes rejected. Canonicalization is deterministic and idempotent. Native IPv6 stays separate. Empty lists, malformed requests and any invalid candidate entry deny the entire predicate result without coercion or partial-list salvage.",
+      "authorization": "Offline boolean predicate only; no enforcement, dry-run route or admin bypass",
+      "crypto": "None",
+      "supported_clients": "None; offline helper only",
+      "implementation_owner": "Software Engineer 1",
+      "test_coverage": [
+        {
+          "kind": "unit",
+          "path": "apps/server/test/ip-allow-list.test.ts"
+        }
+      ],
+      "security_review": "Not started",
+      "known_limitations": "Synthetic offline contract coverage only; implementation and tests await merge. No reference-server parity, runtime enforcement, configuration writer, persistence, activation, recovery, trusted-ingress proof, client verification or full-feature acceptance is claimed. Contract review does not constitute implementation Security approval.",
+      "parity_measure": "local-only",
+      "depends_on": [],
+      "ux_ref": []
+    },
+    {
+      "id": "OSV-CONFIG-015",
+      "name": "Fill Assist targeting-rules client flag documented (crp-main)",
+      "domain": "OSV-CONFIG",
+      "side": "S",
+      "scope": "in",
+      "status": "Not researched",
+      "evidence": "U",
+      "reference_version": "main @ 17b159b (unreleased; after 1.37.5)",
+      "sources": ["VW #7928 (commit 286499781a)", "CRP-032, weekly upstream review 2026-11-09"],
+      "api_endpoints": "GET /api/config",
+      "expected_behaviour": "EXPERIMENTAL_CLIENT_FEATURE_FLAGS documents and accepts \"fill-assist-targeting-rules\" (browser >= 2026.6.0); when set it appears in the /api/config feature states. Completes the Fill Assist work of #7791 (OSV-CONFIG-013)",
+      "authorization": "—",
+      "crypto": "—",
+      "supported_clients": "pending R3",
+      "implementation_owner": "unassigned",
+      "test_coverage": [],
+      "security_review": "Not started",
+      "known_limitations": "CRP row from the weekly upstream review (2026-11-09). On Vaultwarden main, not yet in a release; the pinned baseline remains 1.37.4.",
+      "parity_measure": "crp-main",
+      "depends_on": ["OSV-CONFIG-002", "OSV-CONFIG-013"],
+      "ux_ref": []
+    },
+    {
+      "id": "OSV-ADMIN-010",
+      "name": "Redact query values in request logs (crp-main)",
+      "domain": "OSV-ADMIN",
+      "side": "S",
+      "scope": "in",
+      "status": "Not researched",
+      "evidence": "U",
+      "reference_version": "main @ 17b159b (unreleased; after 1.37.5)",
+      "sources": ["VW #7929 (commit 82fc47e83e)", "CRP-033, weekly upstream review 2026-11-09"],
+      "api_endpoints": "— (request logging on every route)",
+      "expected_behaviour": "Request log lines replace every query-string value with an ellipsis and keep only the parameter names, capped at 100 bytes (for example GET /api/example?first=…&second=…), instead of the first 30 bytes of the raw query. Security hardening: no query values reach logs",
+      "authorization": "— (applies to log output, including unauthenticated paths)",
+      "crypto": "—",
+      "supported_clients": "pending R3",
+      "implementation_owner": "unassigned",
+      "test_coverage": [],
+      "security_review": "Not started",
+      "known_limitations": "CRP row from the weekly upstream review (2026-11-09). On Vaultwarden main, not yet in a release; the pinned baseline remains 1.37.4.",
+      "parity_measure": "crp-main",
+      "depends_on": ["OSV-ADMIN-009"],
+      "ux_ref": []
+    },
+    {
+      "id": "OSV-ORG-037",
+      "name": "Experimental Custom member role foundation (crp-main)",
+      "domain": "OSV-ORG",
+      "side": "S",
+      "scope": "in",
+      "status": "Not researched",
+      "evidence": "U",
+      "reference_version": "main @ 17b159b (unreleased; after 1.37.5)",
+      "sources": [
+        "VW #7847 (commit 904b80115d), split from VW #7397",
+        "CRP-034, weekly upstream review 2026-11-09"
+      ],
+      "api_endpoints": "Organization member routes (role and permissions on invite and edit); admin users page",
+      "expected_behaviour": "New server-enforced flag EXPERIMENTAL_CUSTOM_ROLES (default false, unrelated to client feature flags) enables the Custom member role with granular per-member permissions, stored through new migrations. Only the permissions this version enforces can be granted; the remaining permissions land in follow-up PRs (cipher admin, collections, manage users, groups and policies). Legacy Manager role and access_all stay. Turning the flag off keeps stored Custom roles and permissions but they grant nothing",
+      "authorization": "Extends OSV-ORG-006 role checks; every new permission needs its own authorization research (confirm on research)",
+      "crypto": "No new crypto expected (confirm on research)",
+      "supported_clients": "pending R3",
+      "implementation_owner": "unassigned",
+      "test_coverage": [],
+      "security_review": "Not started",
+      "known_limitations": "CRP row from the weekly upstream review (2026-11-09). Experimental and off by default upstream; first PR of a multi-PR series, so behaviour will keep changing. Not yet in a release; the pinned baseline remains 1.37.4.",
+      "parity_measure": "crp-main",
+      "depends_on": ["OSV-ORG-006", "OSV-ORG-011", "OSV-ADMIN-002"],
       "ux_ref": []
     }
   ],

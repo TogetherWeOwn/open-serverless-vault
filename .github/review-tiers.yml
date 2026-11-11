@@ -35,10 +35,6 @@ tiers:
     - "docs/**/*.md"
     - "parity/README.md"
     - "parity/MATRIX.md"
-    - "docker/README.md"
-    - "oracle/README.md"
-    - "tools/contract/README.md"
-    - "tools/lab/README.md"
   ordinary:
     # Intentionally empty: every server module in this repo handles untrusted
     # input, sensitive output, permissions, persistence or a trust boundary
@@ -52,7 +48,7 @@ tiers:
     - ".github/workflows/**"
     - ".github/actions/**"
     - ".github/**"
-    - "CODEOWNERS"
+    - "**/CODEOWNERS"
     - ".gitleaks.toml"
     # Agent / tool-permission surface.
     - "AGENTS.md"

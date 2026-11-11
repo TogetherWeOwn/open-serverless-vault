@@ -50,9 +50,11 @@ tiers:
     - ".github/**"
     - "**/CODEOWNERS"
     - ".gitleaks.toml"
-    # Agent / tool-permission surface.
-    - "AGENTS.md"
-    - ".claude/**"
+    # Agent / tool-permission surface (at any depth, so nested
+    # instruction files cannot resolve to the `low` docs tier).
+    - "**/AGENTS.md"
+    - "**/CLAUDE.md"
+    - "**/.claude/**"
     # Dependency manifests, lockfiles and install/build scripts.
     - "package.json"
     - "pnpm-lock.yaml"

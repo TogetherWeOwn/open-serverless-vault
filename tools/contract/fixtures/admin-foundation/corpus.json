@@ -1,0 +1,898 @@
+{
+  "kind": "offline-contract-corpus",
+  "schema": "admin-foundation.corpus.v1",
+  "claim": "synthetic-expectations-only",
+  "runtimeParity": "pending",
+  "sources": {
+    "contract": {
+      "issue": "TWO-4814",
+      "document": "admin-foundation-contract",
+      "revisionId": "633b6df1-fba6-407f-b418-433d253c3028",
+      "sections": ["3", "4", "5", "6.5"],
+      "release": "native Security approval pins this exact revision and subset"
+    },
+    "m5Contracts": {
+      "issue": "TWO-4389",
+      "document": "m5-contracts",
+      "revisionId": "f28fc2de-001a-41c0-9e39-6aa7a1335ae1",
+      "section": "B.4 OC-B1"
+    }
+  },
+  "closedEnums": {
+    "sections": [
+      "access.who-can-join",
+      "access.sign-in-rules",
+      "access.admin-protection",
+      "features",
+      "integrations",
+      "email",
+      "backups.schedule",
+      "audit",
+      "admin-auth",
+      "admin-recovery"
+    ],
+    "legacyEvents": [
+      "setup_failed",
+      "setup_disabled",
+      "sealed",
+      "login_failed",
+      "login_throttled",
+      "login_ok",
+      "signout",
+      "recover_armed"
+    ],
+    "v2Events": ["config_set", "config_remove", "config_reset", "audit_export"],
+    "legacySectionByEvent": {
+      "recover_armed": "admin-recovery"
+    },
+    "legacyDefaultSection": "admin-auth",
+    "writableSectionsByKey": {
+      "SIGNUPS_ALLOWED": "access.who-can-join",
+      "EXPERIMENTAL_CLIENT_FEATURE_FLAGS": "integrations"
+    },
+    "settingLabels": {
+      "SIGNUPS_ALLOWED": "Who can create an account",
+      "EXPERIMENTAL_CLIENT_FEATURE_FLAGS": "Client feature flags"
+    },
+    "riskPanel": ["not_required", "completed"],
+    "credentialKind": ["admin_passphrase", "legacy_unknown"],
+    "forcedFeatureFlag": "pm-19148-innovation-archive",
+    "sortRule": "at descending, then namespaced row id descending in binary byte order; frozen at view capture"
+  },
+  "actionCardinality": [
+    {
+      "action": "set absent override or change stored override",
+      "rowsPerChangedKey": 1,
+      "event": "config_set",
+      "sharedOperationIdPerCommit": true,
+      "note": "same-as-default is an explicit audited override, not a no-op"
+    },
+    {
+      "action": "per-key remove",
+      "rowsPerChangedKey": 1,
+      "event": "config_remove"
+    },
+    {
+      "action": "section reset",
+      "rowsPerChangedKey": 1,
+      "event": "config_reset",
+      "note": "one row per removed owned override, including deploy-shadowed rows; B-04-M2"
+    },
+    {
+      "action": "true no-op",
+      "rowsPerChangedKey": 0,
+      "note": "session+revision guards still checked; revision unchanged"
+    },
+    {
+      "action": "failed validation",
+      "rowsPerChangedKey": 0
+    },
+    {
+      "action": "stale CAS (revision conflict)",
+      "rowsPerChangedKey": 0,
+      "note": "concurrent-writer loser; no partial commit"
+    },
+    {
+      "action": "expired/deleted session or unsealed state",
+      "rowsPerChangedKey": 0
+    },
+    {
+      "action": "audit insert failure inside commit",
+      "rowsPerChangedKey": 0,
+      "note": "rolls back all N edits and the revision bump"
+    },
+    {
+      "action": "completed export response preparation",
+      "rowsPerChangedKey": 1,
+      "event": "audit_export",
+      "note": "inserted after snapshot capture, before CSV bytes; excluded from its own view"
+    },
+    {
+      "action": "legacy auth/recovery writer",
+      "rowsPerChangedKey": 1,
+      "note": "unchanged legacy events visible through the normaliser"
+    },
+    {
+      "action": "AD-21 read-only diagnostic",
+      "rowsPerChangedKey": 0,
+      "pending": true
+    }
+  ],
+  "rows": [
+    {
+      "rowRef": "L1",
+      "store": "legacy",
+      "id": "legacy:a1f0c2d4-1111-4000-8000-000000000001",
+      "timestampUtc": "2026-11-08T12:00:00.000000Z",
+      "event": "login_throttled",
+      "credentialKind": "legacy_unknown",
+      "section": "admin-auth",
+      "operationId": null,
+      "target": null,
+      "settingKey": null,
+      "change": null,
+      "riskPanel": "not_required",
+      "ipPrefix": "198.51.100.0/24",
+      "rawDetailRetained": false
+    },
+    {
+      "rowRef": "L2",
+      "store": "legacy",
+      "id": "legacy:b2e1d3c5-2222-4000-8000-000000000002",
+      "timestampUtc": "2026-11-08T12:00:00.000000Z",
+      "event": "recover_armed",
+      "credentialKind": "legacy_unknown",
+      "section": "admin-recovery",
+      "operationId": null,
+      "target": null,
+      "settingKey": null,
+      "change": null,
+      "riskPanel": "not_required",
+      "ipPrefix": null,
+      "rawDetailRetained": false
+    },
+    {
+      "rowRef": "L3",
+      "store": "legacy",
+      "id": "legacy:c3d2e4f6-3333-4000-8000-000000000003",
+      "timestampUtc": "2026-11-08T12:10:00.000000Z",
+      "event": "sealed",
+      "credentialKind": "legacy_unknown",
+      "section": "admin-auth",
+      "operationId": null,
+      "target": null,
+      "settingKey": null,
+      "change": null,
+      "riskPanel": "not_required",
+      "ipPrefix": null,
+      "rawDetailRetained": false
+    },
+    {
+      "rowRef": "N1",
+      "store": "v2",
+      "id": "v2:1aa0f1e2-4444-4000-8000-000000000004",
+      "timestampUtc": "2026-11-08T12:00:00.000000Z",
+      "event": "config_set",
+      "credentialKind": "admin_passphrase",
+      "section": "integrations",
+      "operationId": "9c7e6d5b-4a3f-4e1d-9c8b-7a6f5e4d3c2b",
+      "target": {
+        "kind": "setting",
+        "id": "EXPERIMENTAL_CLIENT_FEATURE_FLAGS",
+        "label": "Client feature flags"
+      },
+      "settingKey": "EXPERIMENTAL_CLIENT_FEATURE_FLAGS",
+      "change": {
+        "v": 1,
+        "key": "EXPERIMENTAL_CLIENT_FEATURE_FLAGS",
+        "before": {
+          "override": null,
+          "source": "default",
+          "effective": ["pm-19148-innovation-archive"]
+        },
+        "after": {
+          "override": ["ssh-agent-v2"],
+          "source": "admin",
+          "effective": ["pm-19148-innovation-archive", "ssh-agent-v2"]
+        }
+      },
+      "riskPanel": "not_required",
+      "ipPrefix": "198.51.100.0/24"
+    },
+    {
+      "rowRef": "N2",
+      "store": "v2",
+      "id": "v2:2bb1f2e3-5555-4000-8000-000000000005",
+      "timestampUtc": "2026-11-08T12:05:00.000000Z",
+      "event": "config_set",
+      "credentialKind": "admin_passphrase",
+      "section": "access.who-can-join",
+      "operationId": "8d6f5c4a-3b2e-4d0c-8b7a-6f5e4d3c2b1a",
+      "target": {
+        "kind": "setting",
+        "id": "SIGNUPS_ALLOWED",
+        "label": "Who can create an account"
+      },
+      "settingKey": "SIGNUPS_ALLOWED",
+      "change": {
+        "v": 1,
+        "key": "SIGNUPS_ALLOWED",
+        "before": {
+          "override": null,
+          "source": "default",
+          "effective": false
+        },
+        "after": {
+          "override": false,
+          "source": "admin",
+          "effective": false
+        }
+      },
+      "riskPanel": "not_required",
+      "ipPrefix": "198.51.100.0/24"
+    },
+    {
+      "rowRef": "N3",
+      "store": "v2",
+      "id": "v2:3cc2f3e4-6666-4000-8000-000000000006",
+      "timestampUtc": "2026-11-08T12:15:00.000000Z",
+      "event": "config_remove",
+      "credentialKind": "admin_passphrase",
+      "section": "integrations",
+      "operationId": "7e5f4a3b-2c1d-4e0f-7a6b-5c4d3e2f1a0b",
+      "target": {
+        "kind": "setting",
+        "id": "EXPERIMENTAL_CLIENT_FEATURE_FLAGS",
+        "label": "Client feature flags"
+      },
+      "settingKey": "EXPERIMENTAL_CLIENT_FEATURE_FLAGS",
+      "change": {
+        "v": 1,
+        "key": "EXPERIMENTAL_CLIENT_FEATURE_FLAGS",
+        "before": {
+          "override": ["ssh-agent-v2"],
+          "source": "admin",
+          "effective": ["pm-19148-innovation-archive", "ssh-agent-v2"]
+        },
+        "after": {
+          "override": null,
+          "source": "default",
+          "effective": ["pm-19148-innovation-archive"]
+        }
+      },
+      "riskPanel": "not_required",
+      "ipPrefix": null
+    },
+    {
+      "rowRef": "N4",
+      "store": "v2",
+      "id": "v2:4dd3f4e5-7777-4000-8000-000000000007",
+      "timestampUtc": "2026-11-08T12:20:00.000000Z",
+      "event": "config_reset",
+      "credentialKind": "admin_passphrase",
+      "section": "access.who-can-join",
+      "operationId": "6f4e3d2c-1b0a-4f9e-8c7d-6e5f4a3b2c1d",
+      "target": {
+        "kind": "setting",
+        "id": "SIGNUPS_ALLOWED",
+        "label": "Who can create an account"
+      },
+      "settingKey": "SIGNUPS_ALLOWED",
+      "change": {
+        "v": 1,
+        "key": "SIGNUPS_ALLOWED",
+        "before": {
+          "override": false,
+          "source": "admin",
+          "effective": false
+        },
+        "after": {
+          "override": null,
+          "source": "default",
+          "effective": false
+        }
+      },
+      "riskPanel": "not_required",
+      "ipPrefix": "2001:db8:abcd:12::/64"
+    },
+    {
+      "rowRef": "N5",
+      "store": "v2",
+      "id": "v2:5ee4f5e6-8888-4000-8000-000000000008",
+      "timestampUtc": "2026-11-08T12:30:00.000000Z",
+      "event": "config_reset",
+      "credentialKind": "admin_passphrase",
+      "section": "integrations",
+      "operationId": "5e4d3c2b-1a0f-4e9d-8b7c-6d5e4f3a2b1c",
+      "target": {
+        "kind": "setting",
+        "id": "EXPERIMENTAL_CLIENT_FEATURE_FLAGS",
+        "label": "Client feature flags"
+      },
+      "settingKey": "EXPERIMENTAL_CLIENT_FEATURE_FLAGS",
+      "change": {
+        "v": 1,
+        "key": "EXPERIMENTAL_CLIENT_FEATURE_FLAGS",
+        "before": {
+          "override": ["ssh-agent-v2"],
+          "source": "deploy",
+          "effective": ["pm-19148-innovation-archive"]
+        },
+        "after": {
+          "override": null,
+          "source": "deploy",
+          "effective": ["pm-19148-innovation-archive"]
+        }
+      },
+      "riskPanel": "not_required",
+      "ipPrefix": null
+    },
+    {
+      "rowRef": "N6",
+      "store": "v2",
+      "id": "v2:6ff5f6e7-9999-4000-8000-000000000009",
+      "timestampUtc": "2026-11-08T12:45:00.000000Z",
+      "event": "audit_export",
+      "credentialKind": "admin_passphrase",
+      "section": "audit",
+      "operationId": "4f3e2d1c-0b9a-4e8d-9c7b-5a4f3e2d1c0b",
+      "target": {
+        "kind": "audit_view",
+        "id": null,
+        "label": "Audit log"
+      },
+      "settingKey": null,
+      "change": null,
+      "riskPanel": "not_required",
+      "ipPrefix": "198.51.100.0/24",
+      "insertedAfterCapture": true
+    },
+    {
+      "rowRef": "NL",
+      "store": "v2",
+      "id": "v2:0aa9f8e7-aaaa-4000-8000-00000000000a",
+      "timestampUtc": "2026-11-08T12:10:00.000000Z",
+      "event": "config_set",
+      "credentialKind": "admin_passphrase",
+      "section": "integrations",
+      "operationId": "3e2d1c0b-9a8f-4e7d-8b6c-5d4e3f2a1b0c",
+      "target": {
+        "kind": "setting",
+        "id": "EXPERIMENTAL_CLIENT_FEATURE_FLAGS",
+        "label": "Client feature flags"
+      },
+      "settingKey": "EXPERIMENTAL_CLIENT_FEATURE_FLAGS",
+      "change": {
+        "v": 1,
+        "key": "EXPERIMENTAL_CLIENT_FEATURE_FLAGS",
+        "before": {
+          "override": null,
+          "source": "default",
+          "effective": ["pm-19148-innovation-archive"]
+        },
+        "after": {
+          "override": ["pm-30529-webauthn-related-origins"],
+          "source": "admin",
+          "effective": ["pm-19148-innovation-archive", "pm-30529-webauthn-related-origins"]
+        }
+      },
+      "riskPanel": "not_required",
+      "ipPrefix": "198.51.100.0/24",
+      "insertedAfterCapture": true,
+      "backdated": true
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "sc-set-flag-list",
+      "kind": "success",
+      "operationId": "9c7e6d5b-4a3f-4e1d-9c8b-7a6f5e4d3c2b",
+      "description": "save integrations section sets flag list; one config_set row; resolver-added forced flag is in effective only",
+      "expectedRows": ["N1"],
+      "error": null
+    },
+    {
+      "id": "sc-set-same-as-default",
+      "kind": "success",
+      "operationId": "8d6f5c4a-3b2e-4d0c-8b7a-6f5e4d3c2b1a",
+      "description": "explicit override equal to the default is an audited change of source, not a no-op",
+      "expectedRows": ["N2"],
+      "error": null
+    },
+    {
+      "id": "sc-remove",
+      "kind": "success",
+      "operationId": "7e5f4a3b-2c1d-4e0f-7a6b-5c4d3e2f1a0b",
+      "description": "per-key remove of the stored flag list",
+      "expectedRows": ["N3"],
+      "error": null
+    },
+    {
+      "id": "sc-reset-one-owned",
+      "kind": "success",
+      "operationId": "6f4e3d2c-1b0a-4f9e-8c7d-6e5f4a3b2c1d",
+      "description": "section reset removes the who-can-join override",
+      "expectedRows": ["N4"],
+      "error": null
+    },
+    {
+      "id": "sc-reset-shadowed",
+      "kind": "success",
+      "operationId": "5e4d3c2b-1a0f-4e9d-8b7c-6d5e4f3a2b1c",
+      "description": "reset removes a deploy-shadowed override; effective deploy value is unchanged but the stored-state change is audited",
+      "expectedRows": ["N5"],
+      "error": null
+    },
+    {
+      "id": "sc-export",
+      "kind": "success",
+      "operationId": "4f3e2d1c-0b9a-4e8d-9c7b-5a4f3e2d1c0b",
+      "description": "export response prepared; row lands after the view snapshot and appears only in later views",
+      "expectedRows": ["N6"],
+      "error": null
+    },
+    {
+      "id": "sc-noop",
+      "kind": "noop",
+      "error": null,
+      "description": "true no-op: same already-stored override re-submitted; guards checked, zero audit rows, revision unchanged",
+      "expectedRows": []
+    },
+    {
+      "id": "sc-invalid-value",
+      "kind": "failure",
+      "error": {
+        "status": 422,
+        "code": "validation"
+      },
+      "description": "candidate fails typed validation; zero rows, no mutation",
+      "expectedRows": []
+    },
+    {
+      "id": "sc-stale-cas",
+      "kind": "failure",
+      "error": {
+        "status": 409,
+        "code": "revision_conflict"
+      },
+      "description": "two writers race one revision; winner commits all of its changes, loser conflicts whole",
+      "expectedRows": []
+    },
+    {
+      "id": "sc-expired-session",
+      "kind": "failure",
+      "error": {
+        "status": 401,
+        "code": "session_expired"
+      },
+      "description": "session deleted/expired/recovered between admission and commit; batch aborts",
+      "expectedRows": []
+    },
+    {
+      "id": "sc-audit-insert-fails",
+      "kind": "failure",
+      "error": {
+        "status": 503,
+        "code": "audit_store"
+      },
+      "description": "audit insert failure inside the batch rolls back every edit and the revision bump",
+      "expectedRows": []
+    },
+    {
+      "id": "sc-export-audit-fails",
+      "kind": "failure",
+      "error": {
+        "status": 503,
+        "code": "audit_store"
+      },
+      "description": "export audit insert failure returns a safe error and no CSV bytes",
+      "expectedRows": []
+    }
+  ],
+  "views": [
+    {
+      "id": "v-all",
+      "description": "empty filters over universe A",
+      "universe": ["L1", "L2", "L3", "N1", "N2", "N3", "N4", "N5"],
+      "filters": {},
+      "status": 200,
+      "totalRows": 8,
+      "expectedMembers": ["N5", "N4", "N3", "L3", "N2", "N1", "L2", "L1"],
+      "note": "12:00:00 tie resolves N1 then L2 then L1 by namespaced id descending in binary byte order (v2: > legacy:b > legacy:a)"
+    },
+    {
+      "id": "v-section",
+      "filters": {
+        "section": "integrations"
+      },
+      "universe": ["L1", "L2", "L3", "N1", "N2", "N3", "N4", "N5"],
+      "status": 200,
+      "totalRows": 3,
+      "expectedMembers": ["N5", "N3", "N1"],
+      "note": "N5's integrations reset row matches even though its override was deploy-shadowed"
+    },
+    {
+      "id": "v-event",
+      "filters": {
+        "event": "config_reset"
+      },
+      "universe": ["L1", "L2", "L3", "N1", "N2", "N3", "N4", "N5"],
+      "status": 200,
+      "totalRows": 2,
+      "expectedMembers": ["N5", "N4"]
+    },
+    {
+      "id": "v-legacy-event",
+      "filters": {
+        "event": "login_throttled"
+      },
+      "universe": ["L1", "L2", "L3", "N1", "N2", "N3", "N4", "N5"],
+      "status": 200,
+      "totalRows": 1,
+      "expectedMembers": ["L1"],
+      "note": "closed enum includes legacy logical events"
+    },
+    {
+      "id": "v-time-boundary",
+      "filters": {
+        "start": "2026-11-08T12:00:00.000000Z",
+        "end": "2026-11-08T12:15:00.000000Z"
+      },
+      "universe": ["L1", "L2", "L3", "N1", "N2", "N3", "N4", "N5"],
+      "status": 200,
+      "totalRows": 5,
+      "expectedMembers": ["L3", "N2", "N1", "L2", "L1"],
+      "note": "start inclusive, end exclusive: L3 at 12:10:00 is in; N3 at exactly 12:15:00 is out; 12:00:00 tie sorts by namespaced id descending"
+    },
+    {
+      "id": "v-from-operation",
+      "filters": {
+        "from": "5e4d3c2b-1a0f-4e9d-8b7c-6d5e4f3a2b1c"
+      },
+      "universe": ["L1", "L2", "L3", "N1", "N2", "N3", "N4", "N5"],
+      "status": 200,
+      "totalRows": 1,
+      "expectedMembers": ["N5"],
+      "note": "exact operation UUID, ANDed; every released save/reset produces one row per operation today"
+    },
+    {
+      "id": "v-target-email",
+      "filters": {
+        "targetEmail": "user@example.test"
+      },
+      "universe": ["L1", "L2", "L3", "N1", "N2", "N3", "N4", "N5"],
+      "status": 200,
+      "totalRows": 0,
+      "expectedMembers": [],
+      "note": "initial corpus has no account targets; exact-match filter returns empty, never parses legacy detail"
+    },
+    {
+      "id": "v-filtered-empty",
+      "filters": {
+        "section": "email"
+      },
+      "universe": ["L1", "L2", "L3", "N1", "N2", "N3", "N4", "N5"],
+      "status": 200,
+      "expectedMembers": [],
+      "totalRows": 0,
+      "note": "underlying events exist; zero matches is a valid filtered-empty view"
+    },
+    {
+      "id": "v-empty-log",
+      "filters": {},
+      "universe": [],
+      "status": 503,
+      "code": "audit_unavailable",
+      "note": "an entirely empty underlying log is an error, not an empty-history success"
+    },
+    {
+      "id": "v-unknown-filter",
+      "filters": {
+        "bogus": "x"
+      },
+      "universe": ["L1"],
+      "status": 400,
+      "code": "malformed"
+    },
+    {
+      "id": "v-bad-range",
+      "filters": {
+        "start": "2026-11-08T13:00:00.000000Z",
+        "end": "2026-11-08T12:00:00.000000Z"
+      },
+      "universe": ["L1"],
+      "status": 400,
+      "code": "validation",
+      "note": "requires start < end when both exist"
+    },
+    {
+      "id": "v-target-conflict",
+      "filters": {
+        "targetEmail": "a@b.test",
+        "organisationId": "11111111-2222-3333-4444-555555555555"
+      },
+      "universe": ["L1"],
+      "status": 400,
+      "code": "validation",
+      "note": "targetEmail and organisationId may not both be set"
+    },
+    {
+      "id": "v-later",
+      "description": "universe B: same filters as v-all, captured after the export commit and backdated insert",
+      "universe": ["L1", "L2", "L3", "N1", "N2", "N3", "N4", "N5", "N6", "NL"],
+      "filters": {},
+      "status": 200,
+      "totalRows": 10,
+      "expectedMembers": ["N6", "N5", "N4", "N3", "NL", "L3", "N2", "N1", "L2", "L1"],
+      "note": "NL shares 12:10:00 with L3 and sorts first by namespaced id descending"
+    },
+    {
+      "id": "v-frozen-exclusion",
+      "filters": {},
+      "universe": ["L1", "L2", "L3", "N1", "N2", "N3", "N4", "N5"],
+      "status": 200,
+      "totalRows": 8,
+      "expectedMembers": ["N5", "N4", "N3", "L3", "N2", "N1", "L2", "L1"],
+      "excludedEvenThoughMatching": ["NL", "N6"],
+      "note": "membership is frozen at capture: a concurrent/backdated insert and the later export row never enter an existing view"
+    }
+  ],
+  "viewErrorCases": [
+    {
+      "id": "e-cross-session",
+      "status": 404,
+      "code": "not_found",
+      "note": "same non-disclosing 404 as an unknown view; UUID possession is not ownership"
+    },
+    {
+      "id": "e-unknown-view",
+      "status": 404,
+      "code": "not_found"
+    },
+    {
+      "id": "e-expired-view",
+      "status": 410,
+      "code": "view_expired"
+    },
+    {
+      "id": "e-revoked-session",
+      "status": 401,
+      "code": "session_expired"
+    },
+    {
+      "id": "e-capacity",
+      "status": 429,
+      "code": "view_capacity"
+    },
+    {
+      "id": "e-oversize",
+      "status": 413,
+      "code": "narrow_filters",
+      "note": "no partial membership or truncated success"
+    },
+    {
+      "id": "e-missing-member",
+      "status": 409,
+      "code": "view_invalidated",
+      "note": "a missing referenced row invalidates; never a short export"
+    },
+    {
+      "id": "e-bad-page",
+      "status": 400,
+      "code": "malformed",
+      "note": "unknown/duplicate params, negative or fractional after/limit"
+    },
+    {
+      "id": "e-after-past-total",
+      "status": 400,
+      "code": "malformed",
+      "note": "after > totalRows rejects; after == totalRows returns an empty terminal page"
+    }
+  ],
+  "csv": {
+    "columns": [
+      "ordinal",
+      "id",
+      "timestamp_utc",
+      "credential_kind",
+      "event",
+      "section",
+      "target_kind",
+      "target_id",
+      "target_label",
+      "ip_prefix",
+      "setting_key",
+      "change",
+      "risk_panel",
+      "operation_id"
+    ],
+    "format": {
+      "bom": true,
+      "delimiter": ",",
+      "recordSeparator": "\r\n",
+      "finalCrlf": true,
+      "quoteAllCells": true,
+      "quoteEscape": "\"\"",
+      "integerColumns": ["ordinal"],
+      "textSentinel": "'",
+      "sentinelRule": "every non-null text cell, after escaping, before quoting; null cells are empty quoted cells",
+      "escapes": [
+        "literal backslash becomes \\\\ first",
+        "each C0/C1 control U+0000..001F and U+007F..009F becomes \\uXXXX uppercase",
+        "empty-but-present text stays distinguishable from null via the sentinel"
+      ]
+    },
+    "exportView": {
+      "viewId": "v-all",
+      "universe": ["L1", "L2", "L3", "N1", "N2", "N3", "N4", "N5"],
+      "file": "audit-export.csv"
+    },
+    "textVectors": [
+      {
+        "name": "eq-formula",
+        "value": "=1+1"
+      },
+      {
+        "name": "plus-formula",
+        "value": "+1+1"
+      },
+      {
+        "name": "minus-formula",
+        "value": "-1+1"
+      },
+      {
+        "name": "at-formula",
+        "value": "@SUM(1,1)"
+      },
+      {
+        "name": "leading-spaces",
+        "value": "  padded"
+      },
+      {
+        "name": "nonascii-space",
+        "value": " x"
+      },
+      {
+        "name": "tab-formula",
+        "value": "\t=1+1"
+      },
+      {
+        "name": "cr-formula",
+        "value": "\r=1+1"
+      },
+      {
+        "name": "lf-formula",
+        "value": "\n=1+1"
+      },
+      {
+        "name": "c1-formula",
+        "value": "=1+1"
+      },
+      {
+        "name": "embedded-quote",
+        "value": "say \"hi\""
+      },
+      {
+        "name": "comma",
+        "value": "a,b"
+      },
+      {
+        "name": "backslash",
+        "value": "a\\b"
+      },
+      {
+        "name": "literal-escape-text",
+        "value": "\\u0009"
+      },
+      {
+        "name": "apostrophe",
+        "value": "'quoted"
+      },
+      {
+        "name": "empty",
+        "value": ""
+      },
+      {
+        "name": "null",
+        "value": null
+      },
+      {
+        "name": "nonascii-email",
+        "value": "üser+tag@example.test"
+      },
+      {
+        "name": "multicodepoint",
+        "value": "José 👩🏽‍💻"
+      }
+    ],
+    "vectorColumns": [
+      "id",
+      "timestamp_utc",
+      "credential_kind",
+      "event",
+      "section",
+      "target_kind",
+      "target_id",
+      "target_label",
+      "ip_prefix",
+      "setting_key",
+      "change",
+      "risk_panel",
+      "operation_id"
+    ]
+  },
+  "pending": [
+    {
+      "id": "pend-signups-save",
+      "feature": "SIGNUPS_ALLOWED ordinary save",
+      "reason": "held for server-side Who-can-join step-up; reads, resets and corpus rows are unaffected"
+    },
+    {
+      "id": "pend-ad10-sso",
+      "feature": "AD-10 / SSO settings actions",
+      "reason": "no accepted API or action contract; no pretend audit rows"
+    },
+    {
+      "id": "pend-ip-allowlist",
+      "feature": "IP allow-list edits",
+      "reason": "keys, recovery, dry-run and enforcement contract missing; count-only projection is fixed but the writer is not admitted"
+    },
+    {
+      "id": "pend-access",
+      "feature": "Access settings actions",
+      "reason": "no accepted API"
+    },
+    {
+      "id": "pend-ad21",
+      "feature": "AD-21 diagnostic",
+      "reason": "read-only diagnostic is conditional and not implemented; no mutation-style event"
+    },
+    {
+      "id": "pend-live-export",
+      "feature": "live export route",
+      "reason": "B-EX-M2 Product answer required; offline CSV expectations are not a route integration claim"
+    },
+    {
+      "id": "pend-view-route",
+      "feature": "operational snapshot/page/export routes",
+      "reason": "needs a separately admitted bounded producer with D1 transaction proof"
+    }
+  ],
+  "futureProjections": [
+    {
+      "id": "fp-secret",
+      "status": "future-not-admitted",
+      "variant": "secret_changed",
+      "example": {
+        "v": 1,
+        "kind": "secret_changed"
+      },
+      "note": "marker only: no previous/new value, length, hash or presence fingerprint"
+    },
+    {
+      "id": "fp-cidr-counts",
+      "status": "future-not-admitted",
+      "variant": "redacted_counts",
+      "example": {
+        "v": 1,
+        "kind": "redacted_counts",
+        "added": 2,
+        "removed": 1
+      },
+      "note": "added/removed entry counts only; never exact CIDR old/new audit values"
+    }
+  ],
+  "secretScan": {
+    "forbiddenSubstrings": [
+      "s3cr3t-passphrase",
+      "csrf-token-deadbeef",
+      "AKIAIOSFODNN7EXAMPLE",
+      "setup-generation-9f8e7d",
+      "192.0.2.10/32",
+      "10.1.2.3/32",
+      "fe80::a00:27ff:fe4e:66a1"
+    ],
+    "allowedPrefixes": ["198.51.100.0/24", "2001:db8:abcd:12::/64"],
+    "scope": "all files in this directory are scanned; labels and JSON projections must never carry secret material or exact CIDR values"
+  }
+}

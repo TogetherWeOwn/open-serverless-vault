@@ -12,6 +12,7 @@ import {
   ADMIN_FEATURE_FLAGS,
   ADMIN_FORCED_FEATURE_FLAG,
   type AdminWriteContext,
+  canonicalLegacyMutation,
   canonicalPublicChange,
   type PublicChange,
 } from "../../src/db/admin-foundation-types";
@@ -42,13 +43,18 @@ const boolChange = (before: boolean | null, after: boolean | null): PublicChange
   },
 });
 
+function mutation(change: PublicChange) {
+  const { v: _version, ...value } = change;
+  return value;
+}
+
 async function input(change = boolChange(null, true)): Promise<AdminConfigCommitInput> {
   return {
     context: context(),
     state: await readAdminConfigState(env()),
     section: "access.who-can-join",
     mode: "save",
-    changes: [{ event: "config_set", change }],
+    changes: [{ event: "config_set", mutation: mutation(change) }],
   };
 }
 
@@ -202,8 +208,7 @@ describe("guarded admin config store", () => {
     request.changes = [
       {
         event: "config_reset",
-        change: {
-          v: 1,
+        mutation: {
           key: "SIGNUPS_ALLOWED",
           before: { override: false, source: "deploy", effective: true },
           after: { override: null, source: "deploy", effective: true },
@@ -238,7 +243,7 @@ describe("guarded admin config store", () => {
     };
     const request = await input();
     request.section = "integrations";
-    request.changes = [{ event: "config_set", change: flags }];
+    request.changes = [{ event: "config_set", mutation: mutation(flags) }];
     expect(await runAdminConfigCommit(env(), buildAdminConfigCommit(request))).toMatchObject({
       ok: true,
       auditCount: 1,
@@ -250,15 +255,15 @@ describe("guarded admin config store", () => {
       changes: [
         {
           event: "config_set" as const,
-          change: {
+          mutation: mutation({
             ...flags,
             before: flags.after,
             after: {
               override: ["enable-basic-auth-response", "ssh-agent-v2"],
-              source: "admin" as const,
+              source: "admin",
               effective: ["enable-basic-auth-response", FORCED_FEATURE_FLAG, "ssh-agent-v2"],
             },
-          },
+          }),
         },
       ],
     };
@@ -274,7 +279,7 @@ describe("guarded admin config store", () => {
   it("per-key remove deletes the row, and empty resets remain guarded no-ops", async () => {
     await runAdminConfigCommit(env(), buildAdminConfigCommit(await input()));
     const request = await input(boolChange(true, null));
-    request.changes = [{ event: "config_remove", change: boolChange(true, null) }];
+    request.changes = [{ event: "config_remove", mutation: mutation(boolChange(true, null)) }];
     expect(await runAdminConfigCommit(env(), buildAdminConfigCommit(request))).toMatchObject({
       ok: true,
       auditCount: 1,
@@ -310,8 +315,7 @@ describe("guarded admin config store", () => {
         changes: [
           {
             event: "config_set",
-            change: {
-              v: 1,
+            mutation: {
               key: "SIGNUPS_ALLOWED",
               before: { override: null, source: "deploy", effective: false },
               after: { override: true, source: "deploy", effective: false },
@@ -329,6 +333,70 @@ describe("guarded admin config store", () => {
         changes: [],
       }),
     ).toThrow("invalid_input");
+  });
+
+  it("derives the identical v1 audit bytes from a separate closed mutation", async () => {
+    const change = boolChange(null, true);
+    const request = await input(change);
+    await runAdminConfigCommit(env(), buildAdminConfigCommit(request));
+    const row = await getTestDb()
+      .prepare("SELECT change_json, schema_version FROM admin_audit_events;")
+      .first<{ change_json: string; schema_version: number }>();
+    expect(row).toEqual({ change_json: JSON.stringify(change), schema_version: 1 });
+    const item = request.changes[0];
+    for (const invalid of [
+      { event: "config_set", change },
+      { ...item, change },
+      { ...item, policy: { beforeRequired: false, afterRequired: true } },
+      { ...item, mutation: change },
+      { ...item, mutation: { ...mutation(change), rawValue: "synthetic-canary" } },
+      { ...item, mutation: { ...mutation(change), key: "CF_ACCESS_REQUIRED" } },
+      { ...item, mutation: { ...mutation(change), key: "CF_ACCESS_TRUST_BUNDLE" } },
+    ]) {
+      expect(() => buildAdminConfigCommit({ ...request, changes: [invalid] } as never)).toThrow(
+        "invalid_input",
+      );
+    }
+  });
+
+  it("rejects a changed raw stored pre-state even without a revision bump", async () => {
+    await getTestDb().exec("INSERT INTO config_overrides VALUES ('SIGNUPS_ALLOWED', 'false', 1);");
+    const built = buildAdminConfigCommit(await input(boolChange(false, true)));
+    await getTestDb().exec(
+      "UPDATE config_overrides SET value = 'true' WHERE key = 'SIGNUPS_ALLOWED';",
+    );
+    expect(await runAdminConfigCommit(env(), built)).toEqual({
+      ok: false,
+      error: "store_unavailable",
+    });
+    expect(await counts()).toEqual({ config: 1, audit: 0, revision: "0" });
+  });
+
+  it("copies and freezes flag mutations without handing raw objects to audit", async () => {
+    const flags = ["ssh-agent-v2"];
+    const effective = [FORCED_FEATURE_FLAG, ...flags];
+    const raw = {
+      key: "EXPERIMENTAL_CLIENT_FEATURE_FLAGS" as const,
+      before: { override: null, source: "default" as const, effective: [FORCED_FEATURE_FLAG] },
+      after: { override: flags, source: "admin" as const, effective },
+    };
+    const copy = canonicalLegacyMutation(raw);
+    expect(Object.isFrozen(copy)).toBe(true);
+    expect(Object.isFrozen(copy.after)).toBe(true);
+    expect(Object.isFrozen(copy.after.override)).toBe(true);
+    expect(Object.isFrozen(copy.after.effective)).toBe(true);
+    const request = await input();
+    request.section = "integrations";
+    request.changes = [{ event: "config_set", mutation: raw }];
+    const built = buildAdminConfigCommit(request);
+    flags.push("synthetic-raw-canary");
+    effective.push("synthetic-effective-canary");
+    expect(copy.after.override).toEqual(["ssh-agent-v2"]);
+    expect(await runAdminConfigCommit(env(), built)).toMatchObject({ ok: true, auditCount: 1 });
+    expect((await readAdminConfigState(env())).overrides.get(raw.key)).toBe("ssh-agent-v2");
+    const rows = await readAdminAuditRows(env());
+    expect(JSON.stringify(rows)).not.toContain("synthetic-raw-canary");
+    expect(JSON.stringify(rows)).not.toContain("synthetic-effective-canary");
   });
 
   it("freezes statement order, params and captured inputs; forged batches cannot run", async () => {

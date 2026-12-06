@@ -1,27 +1,5 @@
-<!--
-This repo is private. Do not put internal card IDs, threat-model detail, secrets,
-.dev.vars values, or customer data in the title, the body, a commit message or the
-branch name. Open PRs as drafts; mark ready only when complete.
--->
+## What
 
-## What changed
+## Why
 
--
-
-## Clean-room checklist (required)
-
-- [ ] I did not copy from reference implementations (Vaultwarden, NodeWarden, Vaultur,
-  Bitwarden server, or anything under `/bitwarden_license/`).
-- [ ] Sources consulted (research docs, specs, standards):
-- [ ] Every source file I added carries `SPDX-License-Identifier: AGPL-3.0-or-later`.
-- [ ] No secret, `.dev.vars`, or `node_modules/` is in the diff.
-
-## DCO
-
-- [ ] Every commit is signed off (`git commit -s`).
-
-## Verification
-
-<!-- Commands you ran and their results, so a reviewer can repeat them. -->
-
--
+## How tested

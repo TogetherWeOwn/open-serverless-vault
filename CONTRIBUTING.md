@@ -70,7 +70,7 @@ Clean-room log
   `docs/third-party-assets.md`.
 - **Contracts recorded in:** where the behaviour you implemented is described.
 
-The pull request template also has a clean-room checklist. Both are required.
+Keep the clean-room log in the pull request description.
 
 ## Developer Certificate of Origin (DCO)
 
@@ -105,12 +105,7 @@ licence. Every source file starts with an SPDX header in its comment syntax:
    parity-matrix feature ID (for example `OSV-CONFIG-001`) in the tests it covers.
 4. Run `pnpm lint`, `pnpm typecheck` and `pnpm test`, plus any check from the table in
    `docs/local-dev.md` that covers what you touched.
-5. Open the pull request as a **draft**, fill in the template, and mark it ready when the
-   work is complete. Pull request titles follow
-   [Conventional Commits](https://www.conventionalcommits.org/) (`feat: …`, `fix: …`,
-   `docs: …`). Pull requests are squash-merged.
-6. Every required CI check must pass (`docs/ci.md`), and every review comment needs an
-   answer: fixed (with the commit), or not changed (with the reason).
+5. Open the pull request and fill in the template. Pull requests are squash-merged.
 
 Never commit secrets, `.dev.vars` files, deploy receipts (`.deploy/`) or real user data.
 CI scans the whole history for secrets.

@@ -97,20 +97,11 @@ licence. Every source file starts with an SPDX header in its comment syntax:
 // SPDX-License-Identifier: AGPL-3.0-or-later
 ```
 
-## Making a change
+## Development and verification
 
-1. Read `docs/local-dev.md` and get `pnpm test` passing locally.
-2. Make one change per pull request, on a branch named after the change.
-3. Add or update tests. A behaviour change needs a test that fails without it. Cite the
-   parity-matrix feature ID (for example `OSV-CONFIG-001`) in the tests it covers.
-4. Run `pnpm lint`, `pnpm typecheck` and `pnpm test`, plus any check from the table in
-   `docs/local-dev.md` that covers what you touched.
-5. Open the pull request as a **draft**, fill in the template, and mark it ready when the
-   work is complete. Pull request titles follow
-   [Conventional Commits](https://www.conventionalcommits.org/) (`feat: …`, `fix: …`,
-   `docs: …`). Pull requests are squash-merged.
-6. Every required CI check must pass (`docs/ci.md`), and every review comment needs an
-   answer: fixed (with the commit), or not changed (with the reason).
+[Local development](docs/local-dev.md) describes the project checks.
+The parity matrix links behaviour tests to feature IDs such as `OSV-CONFIG-001`.
+[CI](docs/ci.md) lists the automated checks.
 
 Never commit secrets, `.dev.vars` files, deploy receipts (`.deploy/`) or real user data.
 CI scans the whole history for secrets.

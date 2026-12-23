@@ -1,12 +1,22 @@
 <!--
 This repo is private. Do not put internal card IDs, threat-model detail, secrets,
 .dev.vars values, or customer data in the title, the body, a commit message or the
-branch name. Open PRs as drafts; mark ready only when complete.
+branch name.
+
+https://github.com/backnotprop/pstack/blob/main/skills/poteto-mode/playbooks/opening-a-pr.md
 -->
+
+## Why
 
 ## What changed
 
--
+## Scope
+
+## Tradeoffs
+
+## Blast Radius
+
+## Verification
 
 ## Clean-room checklist (required)
 
@@ -19,9 +29,3 @@ branch name. Open PRs as drafts; mark ready only when complete.
 ## DCO
 
 - [ ] Every commit is signed off (`git commit -s`).
-
-## Verification
-
-<!-- Commands you ran and their results, so a reviewer can repeat them. -->
-
--

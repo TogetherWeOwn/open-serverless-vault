@@ -16,7 +16,7 @@ import {
   isSettingKey,
   isStoredRevision,
   isTimeUs,
-  type PublicChange,
+  type LegacyMutationChange,
   SETTING_METADATA,
   type SectionId,
   type SettingEdit,
@@ -331,8 +331,7 @@ async function writeSection(
           : edit.op === "set"
             ? "config_set"
             : "config_remove") as ConfigAuditEvent,
-        change: {
-          v: 1,
+        mutation: {
           key: edit.key,
           before: {
             override: prior.savedOverride,
@@ -340,7 +339,7 @@ async function writeSection(
             effective: prior.effective,
           },
           after: { override: next.savedOverride, source: next.source, effective: next.effective },
-        } as PublicChange,
+        } as LegacyMutationChange,
       };
     });
     const context = authorization.captureCommitContext();

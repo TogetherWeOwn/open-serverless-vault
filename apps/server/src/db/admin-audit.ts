@@ -5,12 +5,14 @@ import {
   AdminFoundationError,
   type AuditRow,
   type ConfigAuditEvent,
+  canonicalLegacyMutation,
   canonicalPublicChange,
   isIpPrefix,
   isRecord,
   isSettingKey,
   isTimeUs,
   isUuid,
+  type LegacyMutationChange,
   type PublicChange,
   requireFoundation,
   SETTING_METADATA,
@@ -26,6 +28,25 @@ const LEGACY_EVENTS = [
   "signout",
   "recover_armed",
 ] as const;
+
+/** The guarded builder derives the legacy v1 envelope, never accepts one as a mutation. */
+export function legacyMutationAudit(value: LegacyMutationChange): PublicChange {
+  const mutation = canonicalLegacyMutation(value);
+  return canonicalPublicChange({
+    v: 1,
+    key: mutation.key,
+    before: {
+      override: mutation.before.override,
+      source: mutation.before.source,
+      effective: mutation.before.effective,
+    },
+    after: {
+      override: mutation.after.override,
+      source: mutation.after.source,
+      effective: mutation.after.effective,
+    },
+  });
+}
 
 export interface ConfigAuditInsert {
   id: string;

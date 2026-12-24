@@ -2,17 +2,19 @@
 /** DB-only config CAS. Services validate the deployment/candidate projection;
  * only these closed mutations may enter the frozen, session-guarded batch. */
 import type { Env } from "../env";
-import { buildConfigAuditInsert } from "./admin-audit";
+import { buildConfigAuditInsert, legacyMutationAudit } from "./admin-audit";
 import {
   AdminFoundationError,
   type AdminWriteContext,
   type ConfigAuditEvent,
-  canonicalPublicChange,
+  canonicalLegacyMutation,
+  exactKeys,
   isIpPrefix,
+  isRecord,
   isStoredRevision,
   isTimeUs,
+  type LegacyMutationChange,
   MAX_STORED_REVISION,
-  type PublicChange,
   requireFoundation,
   SETTING_METADATA,
   type SectionId,
@@ -60,7 +62,7 @@ export interface AdminConfigCommitInput {
   section: SectionId;
   mode: "save" | "reset";
   /** Typed, validated before/after projections from the service resolver. */
-  changes: readonly { event: ConfigAuditEvent; change: PublicChange }[];
+  changes: readonly { event: ConfigAuditEvent; mutation: LegacyMutationChange }[];
 }
 
 type Part = { readonly sql: string; readonly params: readonly unknown[] };
@@ -126,11 +128,12 @@ export function buildAdminConfigCommit(input: AdminConfigCommitInput): BuiltAdmi
   const seen = new Set<string>();
   const operationId = crypto.randomUUID();
   for (const item of input.changes) {
-    const change = canonicalPublicChange(item.change);
+    requireFoundation(isRecord(item) && exactKeys(item, ["event", "mutation"]));
+    const mutation = canonicalLegacyMutation(item.mutation);
     requireFoundation(
-      !seen.has(change.key) && SETTING_METADATA[change.key].section === input.section,
+      !seen.has(mutation.key) && SETTING_METADATA[mutation.key].section === input.section,
     );
-    seen.add(change.key);
+    seen.add(mutation.key);
     requireFoundation(
       item.event === "config_set" ||
         item.event === "config_remove" ||
@@ -141,25 +144,28 @@ export function buildAdminConfigCommit(input: AdminConfigCommitInput): BuiltAdmi
     );
     requireFoundation(
       item.event === "config_set"
-        ? change.after.override !== null && change.before.source !== "deploy"
-        : change.after.override === null,
+        ? mutation.after.override !== null && mutation.before.source !== "deploy"
+        : mutation.after.override === null,
     );
-    requireFoundation((change.before.override !== null) === overrides.has(change.key));
-    const before = overrides.get(change.key) ?? null;
-    const after = storedValue(change.after.override);
+    requireFoundation((mutation.before.override !== null) === overrides.has(mutation.key));
+    const before = overrides.get(mutation.key) ?? null;
+    const after = storedValue(mutation.after.override);
     // CAS covers participating writers. Exact pre-state guards also prevent
     // silent success if an older/out-of-band override changed without a bump.
     parts.push({
       sql: "INSERT INTO abort_guard SELECT 1 WHERE NOT ((?2 IS NULL AND NOT EXISTS (SELECT 1 FROM config_overrides WHERE key = ?1)) OR EXISTS (SELECT 1 FROM config_overrides WHERE key = ?1 AND value = ?2));",
-      params: [change.key, before],
+      params: [mutation.key, before],
     });
     if (before === after) continue;
     if (after === null) {
-      mutations.push({ sql: "DELETE FROM config_overrides WHERE key = ?1;", params: [change.key] });
+      mutations.push({
+        sql: "DELETE FROM config_overrides WHERE key = ?1;",
+        params: [mutation.key],
+      });
     } else {
       mutations.push({
         sql: "INSERT INTO config_overrides (key, value, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;",
-        params: [change.key, after, nowUs],
+        params: [mutation.key, after, nowUs],
       });
     }
     audits.push(
@@ -169,7 +175,7 @@ export function buildAdminConfigCommit(input: AdminConfigCommitInput): BuiltAdmi
         at: nowUs,
         ipPrefix: input.context.ipPrefix,
         event: item.event,
-        change,
+        change: legacyMutationAudit(mutation),
       }),
     );
   }
